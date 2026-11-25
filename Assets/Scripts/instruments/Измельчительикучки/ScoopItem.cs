@@ -33,6 +33,11 @@ namespace CatCooks.Food.Tools
     /// </summary>
     public class ScoopItem : PickupItem
     {
+        /// <summary>v39: кто-то забирает ЛКМ лопаты (котлета: перевернуть / отскрести). true — не черпать.</summary>
+        public static System.Func<Camera, bool> ClaimLmb;
+        /// <summary>v42: кто-то забирает ПКМ лопаты (котлета: перевернуть по дуге). true — не кидать.</summary>
+        public static System.Func<Camera, bool> ClaimRmb;
+
         [Header("Вместимость")]
         [Tooltip("Порций за раз. Лопата ~6, мастерок ~2.")]
         [Range(1, 40)][SerializeField] private int _capacity = 6;
@@ -249,6 +254,7 @@ namespace CatCooks.Food.Tools
 
             // ── рёбра: ЛКМ зажал на рёбрах со специями — растирать (камера стоит, мышь водит по мясу) ──
             bool rubbing = RubInput(cam);
+            if (!rubbing && ClaimLmb != null && ClaimLmb(cam)) rubbing = true;     // v39: целишься в котлету — ЛКМ у неё (перевернуть / отскрести)
 
             // ── ЛКМ: зачерпнуть ──
             if (!rubbing && Input.GetMouseButtonDown(0) && Time.time >= _nextScoop && _loadCount.Value < _capacity)
@@ -259,7 +265,8 @@ namespace CatCooks.Food.Tools
                 else if (_log) Debug.Log("[Лопата] " + WhyNothing(ray), this);
             }
 
-            // ── ПКМ: бросок / рогатка ──
+            // ── ПКМ: бросок / рогатка ──  (v42: целишься в котлету — ПКМ переворачивает её, не кидает)
+            if (ClaimRmb != null && ClaimRmb(cam)) { _rmbDown = false; _localCharge = 0f; return; }
             if (Input.GetMouseButtonDown(1))
             {
                 _rmbDown = true;
@@ -346,7 +353,8 @@ namespace CatCooks.Food.Tools
         private NetworkObject FindSource(Ray ray, out Vector3 point)
         {
             point = default;
-            int n = Physics.RaycastNonAlloc(ray, _hits, _range, ~0, QueryTriggerInteraction.Ignore);
+            // v33d: и зоны-триггеры источников (винт мульчера без коллайдера — у него зона «снять мастерком»)
+            int n = Physics.RaycastNonAlloc(ray, _hits, _range, ~0, QueryTriggerInteraction.Collide);
             float best = float.MaxValue;
             RaycastHit nearest = default;
             bool any = false;
@@ -354,6 +362,8 @@ namespace CatCooks.Food.Tools
             {
                 RaycastHit h = _hits[i];
                 if (h.transform.IsChildOf(transform)) continue;
+                if (h.collider.isTrigger && h.collider.GetComponentInParent<IScoopSource>() == null) continue;
+                if (h.collider.isTrigger && h.collider.gameObject.layer == 2) continue;                 // щупы руки экскаватора
                 if (h.collider.GetComponentInParent<PlayerInteractor>() != null) continue;
                 if (h.distance >= best) continue;
                 best = h.distance; nearest = h; any = true;

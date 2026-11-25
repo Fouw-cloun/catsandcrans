@@ -36,6 +36,8 @@ public class NozzleGunItem : InteractableItem
     [Header("Ограничение длины шланга")]
     [Tooltip("Максимальная длина шланга, м — дальше не пускает (и вверх тоже)")]
     [SerializeField] private float _maxHoseLength = 6f;
+    [Tooltip("v49: шланг БЕЗ ОГРАНИЧЕНИЯ длины (пока) — с брандспойтом можно уйти куда угодно, вода идёт")]
+    [SerializeField] private bool _unlimitedHose = true;
 
     [Header("Реактивная тяга ДЕРЖАТЕЛЮ (полёт на струе)")]
     [Tooltip("ВЫКЛ по умолчанию: в руках отдачи нет, ствол пляшет только когда " +
@@ -103,6 +105,12 @@ public class NozzleGunItem : InteractableItem
         base.Awake();
         _canPickup = true;
         if (_jet == null) _jet = GetComponentInChildren<WaterJet>(true);
+        // v29.8: пистолет моет еду — мойка струёй есть всегда (если в префабе забыли)
+        if (_jet != null && GetComponentInChildren<CatCooks.Food.FoodJetWasher>(true) == null)
+        {
+            _jet.gameObject.AddComponent<CatCooks.Food.FoodJetWasher>();
+            Debug.Log($"[Пистолет] «{name}»: добавил мойку еды (FoodJetWasher)", this);
+        }
     }
 
     public void ServerSetRing(HoseRingItem ring) => _ring = ring;
@@ -252,7 +260,7 @@ public class NozzleGunItem : InteractableItem
     /// реактивной тяге можно улететь в небо).</summary>
     private void EnforceHoseLength()
     {
-        if (!IsConnected) return;
+        if (_unlimitedHose || !IsConnected) return;
         HydrantNut outlet = _ring.AttachedOutlet;
         if (outlet == null) return;
 

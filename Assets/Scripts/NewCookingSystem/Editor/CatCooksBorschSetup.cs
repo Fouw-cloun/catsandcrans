@@ -69,49 +69,7 @@ namespace CatCooks.Food
                 DS.AddByName(go, "NetworkTransform", log);
                 ClientAuthNT(go, log);
 
-                // полость, коллайдеры, горка, жидкость — сборка тары одной кнопкой
-                CookwareAutoSetup au = go.GetComponent<CookwareAutoSetup>();
-                bool fresh = au == null;
-                if (fresh) au = Undo.AddComponent<CookwareAutoSetup>(go);
-                // Замер сами: дно — самые нижние вершины (ручка до низа не достаёт), край — медиана по секторам
-                // (ручка торчит в паре секторов и в медиану не попадает). Дальше — «Собрать по размерам».
-                if (!MeasurePan(go, out PanSize ps, log)) { log.AppendLine("  ✖ не смог замерить — сковорода должна стоять ровно, дном вниз"); continue; }
-                var aso = new SerializedObject(au);
-                SerializedProperty f = aso.FindProperty("_form"); if (f != null) f.intValue = 1;          // круглая
-                DS.SetF(aso, "_wall", ps.Wall);
-                DS.SetF(aso, "_bottom", ps.Bottom);
-                DS.SetF(aso, "_bottomRadiusFactor", Mathf.Clamp(ps.RBot / ps.RTop, 0.5f, 1.2f));
-                SerializedProperty segs = aso.FindProperty("_roundSegments"); if (segs != null) segs.intValue = 16;
-                DS.SetV3(aso, "_innerSize", new Vector3(ps.RTop * 2f, ps.Depth, ps.RTop * 2f));
-                DS.SetV3(aso, "_innerBottomLocal", go.transform.InverseTransformPoint(ps.BottomW));
-                DS.SetF(aso, "_radiusTop", ps.RTop);
-                SerializedProperty liq = aso.FindProperty("_makeLiquid"); if (liq != null) liq.boolValue = true;
-                SerializedProperty heap = aso.FindProperty("_makeHeap"); if (heap != null) heap.boolValue = true;
-                SerializedProperty col = aso.FindProperty("_makeColliders"); if (col != null) col.boolValue = true;
-                SerializedProperty sp = aso.FindProperty("_scanProfile"); if (sp != null) sp.arraySize = 0;      // хвост от «По форме модели»
-                aso.ApplyModifiedProperties();
-                // ось «вверх» у Cookware — та ось корня, что сейчас смотрит вверх (старый «скан» мог поставить другую)
-                var cso = new SerializedObject(cw);
-                SerializedProperty upP = cso.FindProperty("_upAxis");
-                if (upP != null) { upP.intValue = UpAxisOf(go.transform); cso.ApplyModifiedProperties(); }
-                FieldInfo ff = typeof(CookwareAutoSetup).GetField("_form", BindingFlags.Instance | BindingFlags.NonPublic);
-                if (ff != null) ff.SetValue(au, CookwareAutoSetup.Form.Round);                          // точно круглая (иначе Build уходит в «скан»)
-                MethodInfo build = typeof(CookwareAutoSetup).GetMethod("Build", BindingFlags.Instance | BindingFlags.NonPublic);
-                try
-                {
-                    if (build != null) build.Invoke(au, null);
-                    foreach (CookwareLiquidVisual lv in go.GetComponentsInChildren<CookwareLiquidVisual>(true))
-                    {
-                        var lso = new SerializedObject(lv);
-                        SerializedProperty bp = lso.FindProperty("_boxProfile"); if (bp != null && bp.arraySize > 0) { bp.arraySize = 0; lso.ApplyModifiedProperties(); }
-                    }
-                    log.AppendLine($"  ✔ замер: чаша Ø{ps.RTop * 2f:0.00} м у края, Ø{ps.RBot * 2f:0.00} у дна, глубина {ps.Depth:0.00}, " +
-                                   $"стенка {ps.Wall * 100f:0.#} см, дно {ps.Bottom * 100f:0.#} см, центр смещён от опоры на {ps.Offset:0.00} м" +
-                                   (ps.HandleSectors > 0 ? $" · ручка в {ps.HandleSectors} секторах — не учтена" : ""));
-                    log.AppendLine("  ✔ собрано по замеру: AutoColliders (дно + 16 стенок), Receive, Mouth, HeapAnchor, LiquidAnchor — всё по центру ЧАШИ");
-                }
-                catch (System.Exception e) { log.AppendLine($"  ✖ сборка Auto Setup не удалась ({e.GetBaseException().Message}) — горку и жидкость ставлю сам"); }
-                PanVisuals(go, ps, log);
+                if (!RefitBowl(go, cw, log)) continue;
                 EditorUtility.SetDirty(go);
             }
             AcceptInDocks(def, log);
@@ -121,6 +79,59 @@ namespace CatCooks.Food
             log.AppendLine("Подправить руками: поля Inner Size / Inner Bottom Local / Radius Top у Auto Setup → ⋮ → «Собрать по размерам (без замера)».");
             log.AppendLine("Сохрани сцену (и префаб сковороды руками, если нужно).");
             DS.Done("Борщ — сковорода", log);
+        }
+
+
+        /// <summary>
+        /// v49e: ЗАМЕР ЧАШИ И СБОРКА ПОЛОСТИ (общий для сковороды и кастрюли): дно/край/глубина по вершинам модели (ручки не в счёт) →
+        /// Cookware Auto Setup «круглая»: AutoColliders (дно + стенки), Receive (полость), Mouth, HeapAnchor, LiquidAnchor; горка и жидкость — по чаше.
+        /// </summary>
+        internal static bool RefitBowl(GameObject go, Cookware cw, StringBuilder log)
+        {
+                // полость, коллайдеры, горка, жидкость — сборка тары одной кнопкой
+            CookwareAutoSetup au = go.GetComponent<CookwareAutoSetup>();
+            bool fresh = au == null;
+            if (fresh) au = Undo.AddComponent<CookwareAutoSetup>(go);
+            // Замер сами: дно — самые нижние вершины (ручка до низа не достаёт), край — медиана по секторам
+            // (ручка торчит в паре секторов и в медиану не попадает). Дальше — «Собрать по размерам».
+            if (!MeasurePan(go, out PanSize ps, log)) { log.AppendLine("  ✖ не смог замерить — тара должна стоять ровно, дном вниз"); return false; }
+            var aso = new SerializedObject(au);
+            SerializedProperty f = aso.FindProperty("_form"); if (f != null) f.intValue = 1;          // круглая
+            DS.SetF(aso, "_wall", ps.Wall);
+            DS.SetF(aso, "_bottom", ps.Bottom);
+            DS.SetF(aso, "_bottomRadiusFactor", Mathf.Clamp(ps.RBot / ps.RTop, 0.5f, 1.2f));
+            SerializedProperty segs = aso.FindProperty("_roundSegments"); if (segs != null) segs.intValue = 16;
+            DS.SetV3(aso, "_innerSize", new Vector3(ps.RTop * 2f, ps.Depth, ps.RTop * 2f));
+            DS.SetV3(aso, "_innerBottomLocal", go.transform.InverseTransformPoint(ps.BottomW));
+            DS.SetF(aso, "_radiusTop", ps.RTop);
+            SerializedProperty liq = aso.FindProperty("_makeLiquid"); if (liq != null) liq.boolValue = true;
+            SerializedProperty heap = aso.FindProperty("_makeHeap"); if (heap != null) heap.boolValue = true;
+            SerializedProperty col = aso.FindProperty("_makeColliders"); if (col != null) col.boolValue = true;
+            SerializedProperty sp = aso.FindProperty("_scanProfile"); if (sp != null) sp.arraySize = 0;      // хвост от «По форме модели»
+            aso.ApplyModifiedProperties();
+            // ось «вверх» у Cookware — та ось корня, что сейчас смотрит вверх (старый «скан» мог поставить другую)
+            var cso = new SerializedObject(cw);
+            SerializedProperty upP = cso.FindProperty("_upAxis");
+            if (upP != null) { upP.intValue = UpAxisOf(go.transform); cso.ApplyModifiedProperties(); }
+            FieldInfo ff = typeof(CookwareAutoSetup).GetField("_form", BindingFlags.Instance | BindingFlags.NonPublic);
+            if (ff != null) ff.SetValue(au, CookwareAutoSetup.Form.Round);                          // точно круглая (иначе Build уходит в «скан»)
+            MethodInfo build = typeof(CookwareAutoSetup).GetMethod("Build", BindingFlags.Instance | BindingFlags.NonPublic);
+            try
+            {
+                if (build != null) build.Invoke(au, null);
+                foreach (CookwareLiquidVisual lv in go.GetComponentsInChildren<CookwareLiquidVisual>(true))
+                {
+                    var lso = new SerializedObject(lv);
+                    SerializedProperty bp = lso.FindProperty("_boxProfile"); if (bp != null && bp.arraySize > 0) { bp.arraySize = 0; lso.ApplyModifiedProperties(); }
+                }
+                log.AppendLine($"  ✔ замер: чаша Ø{ps.RTop * 2f:0.00} м у края, Ø{ps.RBot * 2f:0.00} у дна, глубина {ps.Depth:0.00}, " +
+                               $"стенка {ps.Wall * 100f:0.#} см, дно {ps.Bottom * 100f:0.#} см, центр смещён от опоры на {ps.Offset:0.00} м" +
+                               (ps.HandleSectors > 0 ? $" · ручка в {ps.HandleSectors} секторах — не учтена" : ""));
+                log.AppendLine("  ✔ собрано по замеру: AutoColliders (дно + 16 стенок), Receive, Mouth, HeapAnchor, LiquidAnchor — всё по центру ЧАШИ");
+            }
+            catch (System.Exception e) { log.AppendLine($"  ✖ сборка Auto Setup не удалась ({e.GetBaseException().Message}) — горку и жидкость ставлю сам"); }
+            PanVisuals(go, ps, log);
+            return true;
         }
 
         private struct PanSize { public Vector3 BottomW; public float RTop, RBot, Depth, Wall, Bottom, Offset; public int HandleSectors; }

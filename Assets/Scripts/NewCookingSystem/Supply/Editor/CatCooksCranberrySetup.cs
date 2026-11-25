@@ -66,12 +66,15 @@ namespace CatCooks.Food.SupplyEditor
                 if (food >= 0) go.layer = food;
                 go.AddComponent<MeshFilter>().sharedMesh = mesh;
                 go.AddComponent<MeshRenderer>().sharedMaterials = new[] { berry, calyx };
-                var col = go.AddComponent<SphereCollider>();
-                col.center = new Vector3(0f, 0.032f, 0f) * Size;
-                col.radius = 0.048f * Size;
+                // v55: коробка, а не шар — горсть не катится и не прыгает
+                var col = go.AddComponent<BoxCollider>();
+                col.center = mesh.bounds.center;
+                col.size = mesh.bounds.size;
                 Rigidbody rb = go.AddComponent<Rigidbody>();
                 rb.mass = 0.15f * Size;
                 rb.interpolation = RigidbodyInterpolation.Interpolate;
+                rb.linearDamping = 1.5f; rb.angularDamping = 4f;
+                go.AddComponent<BerryHandfulLook>();
                 DS.AddByName(go, "NetworkObject", log);
                 DS.AddByName(go, "NetworkTransform", log);
                 FoodPiece fp = go.AddComponent<FoodPiece>();

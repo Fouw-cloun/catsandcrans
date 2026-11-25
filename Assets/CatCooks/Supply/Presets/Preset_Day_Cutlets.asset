@@ -54,29 +54,39 @@ MonoBehaviour:
   - Product: {fileID: 11400000, guid: 0231f5b8db8dfe94d8bcdbbce6dbe7a8, type: 2}
     Amount: 4
     Unit: 1
-    Note: "\u0444\u0430\u0440\u0448 \u0438 \u043F\u044E\u0440\u0435"
+    Note: "\u0444\u0430\u0440\u0448"
   - Product: {fileID: 11400000, guid: ef87a794de807b644969aeeab0c2d685, type: 2}
     Amount: 2
     Unit: 1
     Note: "\u0444\u0430\u0440\u0448"
   - Product: {fileID: 11400000, guid: fd96c6055fd826f468dad0fe258dc0d0, type: 2}
-    Amount: 8
+    Amount: 139.13043
     Unit: 1
-    Note: "\u043F\u0430\u043D\u0438\u0440\u043E\u0432\u043A\u0430"
+    Note: "\u043F\u0430\u043D\u0438\u0440\u043E\u0432\u043A\u0430: 4 \u043F\u043E\u0440\u0446.
+      \u043D\u0430 \u043A\u043E\u0442\u043B\u0435\u0442\u0443 (12 \u043F\u043E\u0440\u0446.
+      \u2014 48)"
   - Product: {fileID: 11400000, guid: 6fc25cc7315ec4446bbe35fe835ef8e7, type: 2}
     Amount: 16
     Unit: 1
     Note: "\u0436\u0430\u0440\u043A\u0430"
   - Product: {fileID: 11400000, guid: a461203306aa6ae458abab0e32582af4, type: 2}
-    Amount: 11
+    Amount: 69.565216
     Unit: 0
-    Note: "\u043F\u044E\u0440\u0435 (8 \u0447\u0430\u0441\u0442\u0435\u0439)"
-  - Product: {fileID: 11400000, guid: bd5ec5da35656fd41970e7d50fbf456b, type: 2}
-    Amount: 12
+    Note: "\u043F\u044E\u0440\u0435: 2 \u0448\u0442. \u043D\u0430 \u043F\u043E\u0440\u0446\u0438\u044E
+      (12 \u043F\u043E\u0440\u0446. \u2014 24 \u0448\u0442.)"
+  - Product: {fileID: 11400000, guid: 937a21879cdc07442baec95c58d5e01e, type: 2}
+    Amount: 52.173916
     Unit: 1
-    Note: "\u043F\u044E\u0440\u0435 (2 \u0447\u0430\u0441\u0442\u0438)"
-  - Product: {fileID: 11400000, guid: bd5ec5da35656fd41970e7d50fbf456b, type: 2}
-    Amount: 72
+    Note: "\u043F\u044E\u0440\u0435: 0.75 \u043F\u043E\u0440\u0446. \u043D\u0430
+      \u043A\u0430\u0440\u0442\u043E\u0444\u0435\u043B\u0438\u043D\u0443 (12 \u043F\u043E\u0440\u0446.
+      \u2014 18)"
+  - Product: {fileID: 11400000, guid: 87f8b892b2c188b4191c8617b50be2f7, type: 2}
+    Amount: 139.13043
     Unit: 1
-    Note: "\u2192 \u0441\u043B\u0438\u0432\u043A\u0438 \u2192 \u043C\u0430\u0441\u043B\u043E
-      \u0432 \u043F\u044E\u0440\u0435"
+    Note: "\u043F\u044E\u0440\u0435: 2 \u043F\u043E\u0440\u0446. \u043D\u0430 \u043A\u0430\u0440\u0442\u043E\u0444\u0435\u043B\u0438\u043D\u0443
+      (12 \u043F\u043E\u0440\u0446. \u2014 48)"
+  - Product: {fileID: 11400000, guid: 0231f5b8db8dfe94d8bcdbbce6dbe7a8, type: 2}
+    Amount: 17.391304
+    Unit: 1
+    Note: "\u043F\u044E\u0440\u0435: 0.25 \u0434\u043E\u0437\u044B \u043D\u0430 \u043A\u0430\u0440\u0442\u043E\u0444\u0435\u043B\u0438\u043D\u0443
+      (12 \u043F\u043E\u0440\u0446. \u2014 6)"

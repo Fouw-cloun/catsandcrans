@@ -678,9 +678,18 @@ namespace CatCooks.Food.SupplyEditor
             //   буханки — из теста: замес = вода 1 ведро (гидрант) + мука 8 маст. + дрожжи 1 доза + соль 1 маст.
             const float MilkPerCream = 3f, CreamPerButter = 3f;
             const int LoavesPerBatch = 3;
-            float butterHot = 8f;                                  // в пюре; жарка — на подсолнечном
-            float butterDessert = 10f;                             // шоколадная масса
-            float creamDessert = 70f;                              // мороженое
+            // v44: ПЮРЕ — РОВНО, без лишнего: 2 картофелины на порцию; на картофелину 0.75 порц. сливочного масла, 2 порц. сливок (v53), 0.25 дозы соли.
+            //   Масло и сливки для пюре ВЕЗЁМ ГОТОВЫМИ (из молока это было бы ~540 порц. молока на 40 порций).
+            //   Запас пресета (Reserve 15%) для этих строк снят делением: приедет ровно 24 / 40 / 60 / 80 картофелин на 12 / 20 / 30 / 40 порций.
+            const float Res = 1.15f;
+            const float PotatoPer40 = 80f;
+            float butterPuree = PotatoPer40 * 0.75f;               // 60 порц. на 40 (12 порц. → 18 = 9 мастерков)
+            float creamPuree = PotatoPer40 * 2f;                   // v53: 160 порц. на 40 (12 порц. → 48 = 24 мастерка ≈ 2.4 ведра)
+            float saltPuree = PotatoPer40 * 0.25f;                 // 20 доз на 40 (12 порц. → 6)
+            float crumbsPer40 = 40f * 4f;                          // панировка: 1 котлета на порцию × 4 порц. сухарей (2 на сторону)
+            float butterHot = 0f;                                  // жарка — на подсолнечном
+            float butterDessert = 0f;                              // v81: шоколадной массы в Аляске больше нет (какао из бобов)
+            float creamDessert = 0f;                               // v81: сливки для мороженого везём готовыми (строка в пресете Аляски)
             float creamTotal = creamDessert + (butterHot + butterDessert) * CreamPerButter;
             int batches = Mathf.CeilToInt(3f / LoavesPerBatch);
             log.AppendLine($"  полуфабрикаты: масло {butterHot + butterDessert} порц. ← сливки {(butterHot + butterDessert) * CreamPerButter}; " +
@@ -693,26 +702,31 @@ namespace CatCooks.Food.SupplyEditor
                 new PL("Соль", 2 * batches, SupplyUnit.Portions, "тесто на хлеб"),
                 new PL(milk, 8, SupplyUnit.Portions, "хлебная масса"),
                 new PL("Лук репчатый", 3, SupplyUnit.Pieces, "фарш 1 часть"),
-                new PL("Соль", 4, SupplyUnit.Portions, "фарш и пюре"),
+                new PL("Соль", 4, SupplyUnit.Portions, "фарш"),
                 new PL("Перец чёрный", 2, SupplyUnit.Portions, "фарш"),
-                new PL(crumbs, 8, SupplyUnit.Portions, "панировка"),
+                new PL(crumbs, crumbsPer40 / Res, SupplyUnit.Portions, "панировка: 4 порц. на котлету (12 порц. — 48)"),
                 new PL("Масло подсолнечное", 16, SupplyUnit.Portions, "жарка"),
-                new PL("Картофель", 11, SupplyUnit.Pieces, "пюре (8 частей)"),
-                new PL(milk, 12, SupplyUnit.Portions, "пюре (2 части)"),
-                new PL(milk, butterHot * CreamPerButter * MilkPerCream, SupplyUnit.Portions, "→ сливки → масло в пюре"));
+                new PL("Картофель", PotatoPer40 / Res, SupplyUnit.Pieces, "пюре: 2 шт. на порцию (12 порц. — 24 шт.)"),
+                new PL("Сливочное масло", butterPuree / Res, SupplyUnit.Portions, "пюре: 0.75 порц. на картофелину (12 порц. — 18)"),
+                new PL("Сливки", creamPuree / Res, SupplyUnit.Portions, "пюре: 2 порц. на картофелину (12 порц. — 48)"),
+                new PL("Соль", saltPuree / Res, SupplyUnit.Portions, "пюре: 0.25 дозы на картофелину (12 порц. — 6)"));
+            // v82: АЛЯСКА — по соотношениям из CookRecipeBook.Alaska (те же числа, что в рецептах «на глаз»). Шоколад не возим: какао из бобов.
+            int cubes = AlaskaCubesPerTray(log);
+            var ap = CookRecipeBook.Alaska.For(40, cubes);
+            log.AppendLine($"  Аляска ×40: опалубок {ap.Trays} (по {cubes} кубиков), яиц {ap.Eggs} (бисквит {ap.BatterEggs}, белков в меренгу {ap.Whites}, " +
+                           $"желтков в мороженое {ap.Yolks}); сахар {ap.Sugar:0}, мука {ap.Flour:0}, какао {ap.CocoaPortions:0} (бобов {ap.Pods}), сливки {ap.CreamPortions:0} порц.");
             SupplyPreset dessert = MakePreset("Запечённая Аляска", "Preset_Day_Alaska", SupplyCourse.Dessert, 40, 40, log,
-                new PL("Яйцо", 56, SupplyUnit.Pieces, "24 — бисквит, 32 — меренга (желтки → мороженое)"),
-                new PL(sugar, 16, SupplyUnit.Portions, "яичная масса"),
-                new PL(sugar, 32, SupplyUnit.Portions, "меренга ×8 партий"),
-                new PL(sugar, 14, SupplyUnit.Portions, "мороженое"),
-                new PL("Шоколад", 30, SupplyUnit.Portions, "шоколадная масса ×5"),
-                new PL("Мука пшеничная", 24, SupplyUnit.Portions, "бисквит ×4 опалубки"),
-                new PL(milk, butterDessert * CreamPerButter * MilkPerCream, SupplyUnit.Portions, "→ сливки → масло в шоколадную массу"),
-                new PL(milk, creamDessert * MilkPerCream, SupplyUnit.Portions, "→ сливки для мороженого"));
+                new PL("Яйцо", ap.Eggs, SupplyUnit.Pieces, $"бисквит {ap.BatterEggs} + меренга {ap.Whites} белков (их желтки → мороженое {ap.Yolks})"),
+                new PL(sugar, ap.Sugar, SupplyUnit.Portions, "бисквит 1/яйцо + меренга 1/белок + мороженое ½/сливки"),
+                new PL(CookRecipeBook.Alaska.Flour, ap.Flour, SupplyUnit.Portions, "бисквит: 1 на яйцо"),
+                new PL(CookRecipeBook.Alaska.Pod, ap.Pods, SupplyUnit.Pieces, $"тёртое какао {ap.CocoaPortions:0} порц. (½ на яйцо; 1 боб = {CookRecipeBook.Alaska.CocoaPerPod})"),
+                new PL(CookRecipeBook.Alaska.Cream, ap.CreamPortions, SupplyUnit.Portions, "мороженое: 2 порц. на тарелку = 1 сливок (сливки — готовые)"));
             SupplyPreset drink = MakePreset("Морс клюквенный", "Preset_Day_Mors", SupplyCourse.Drink, 40, 40, log,
-                new PL("Клюква", 40, SupplyUnit.Portions, "сок + отвар жмыха"),
-                new PL(sugar, 20, SupplyUnit.Portions, "в отвар"));
+                // v54: ровно по рецепту (запас 15 % снят делением): 12 порц. морса — клюква 12 (≈2.5 горсти), сахар 6 (3 мастерка); вода — гидрант
+                new PL("Клюква", 40f / Res, SupplyUnit.Portions, "морс: 1 порц. клюквы на порцию (12 порц. — 12)"),
+                new PL(sugar, 20f / Res, SupplyUnit.Portions, "морс: полмастерка на порцию (12 порц. — 3 мастерка)"));
             foreach (SupplyPreset pr in new[] { hot, dessert, drink }) if (pr != null) pr.ReservePercent = 15;
+            if (dessert != null) dessert.ReservePercent = 10;                    // v81: Аляска посчитана партиями — запас 10 % на разбитые яйца и скорлупу
             AssetDatabase.SaveAssets();
             SupplyDelivery sd = Object.FindFirstObjectByType<SupplyDelivery>(FindObjectsInactive.Include);
             if (sd != null)
@@ -730,6 +744,21 @@ namespace CatCooks.Food.SupplyEditor
             log.AppendLine("  Вода для морса — из гидранта, в поставку не входит.");
             Selection.activeObject = hot;
             Done(log);
+        }
+
+        /// <summary>v81: сколько кубиков даёт опалубка — по пласту опалубки в сцене (иначе по умолчанию).</summary>
+        static int AlaskaCubesPerTray(StringBuilder log)
+        {
+            foreach (BakeTray t in Object.FindObjectsByType<BakeTray>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+            {
+                var so = new SerializedObject(t);
+                SerializedProperty sp = so.FindProperty("_slabPrefab");
+                GameObject slab = sp != null ? sp.objectReferenceValue as GameObject : null;
+                FoodGridSlab g = slab != null ? slab.GetComponent<FoodGridSlab>() : null;
+                if (g != null && g.CellCount > 0) { log.AppendLine($"  опалубка «{t.name}»: пласт {g.CountX}×{g.CellCount / Mathf.Max(1, g.CountX)} = {g.CellCount} кубиков"); return g.CellCount; }
+            }
+            log.AppendLine($"  ⚠ опалубки с пластом в сцене не нашёл — считаю {CookRecipeBook.Alaska.CubesPerTrayDefault} кубиков на опалубку");
+            return CookRecipeBook.Alaska.CubesPerTrayDefault;
         }
 
         static SupplyPreset MakePreset(string title, string file, SupplyCourse course, int portions, int baseServ, StringBuilder log, params PL[] lines)

@@ -81,6 +81,8 @@ namespace CatCooks.Food
             BuildStroganoffDefaults(_recipes);
             // Котлеты: хлебная масса (мякиш + молоко), фарш для котлет, отбитый фарш.
             BuildCutletDefaults(_recipes);
+            // v54: Морс клюквенный: давить в рюмке → сок + жмых → отвар в бетономешалке → сок и сахар, кипятить.
+            BuildMorsDefaults(_recipes);
             if (Log) Debug.Log($"[Рецепты] в книге: {_recipes.Count}" + (_recipes.Count > 0 ? " (" + string.Join(", ", _recipes.ConvertAll(r => r.Title)) + ")" : ""));
         }
 
@@ -120,6 +122,13 @@ namespace CatCooks.Food
                 return true;
             }
 
+            // v35b: начал портиться в бурду — уже не спасти, досыпай не досыпай: мешаешь дальше — будет бурда
+            if ((kind == CookStepKind.Mix || kind == CookStepKind.Grind) && SlopStarted(cw))
+            {
+                if (j.Recipe != null) j.ResetRecipe();
+                return ServerSlop(cw, j, kind, dt, 0);
+            }
+
             // Идёт рецепт — держится ли он ещё?
             if (j.Recipe != null)
             {
@@ -148,7 +157,7 @@ namespace CatCooks.Food
                 // v23.2 (FPS): состав тот же, что и при прошлой неудачной попытке (меньше 0.3 с назад) — не перебираем все рецепты заново
                 int hsh = CookwareLiquidVisual.ViewHash(cw);
                 KeyValuePair<int, float> nm;
-                if (_noMatch.TryGetValue((cw, kind), out nm) && nm.Key == hsh && Time.time < nm.Value) return false;
+                if (_noMatch.TryGetValue((cw, kind), out nm) && nm.Key == hsh && Time.time < nm.Value) return ServerSlop(cw, j, kind, dt, hsh);
                 string bestWhy = null;
                 foreach (CookRecipeDef r in _recipes)
                 {
@@ -157,6 +166,7 @@ namespace CatCooks.Food
                     {
                         j.Recipe = r; j.StepIndex = 0; j.StepProgress = 0f; j.Batches = batches; j.Score = score;
                         j.ChangedSinceStep = false; j.Hint = null; j.StirAt = Time.time; j.Lumps = 0f;
+                        _slop.Remove(cw);                                    // v54: сошлось (варка) — порча не копится
                         if (Log) Debug.Log($"[Рецепты] «{cw.name}»: {r.Title} ×{batches} — начали «{CookwareJournal.KindName(kind)}», оценка {score:0}", cw);
                         break;
                     }
@@ -170,7 +180,7 @@ namespace CatCooks.Food
                         j.Hint = bestWhy;
                         if (Log) Debug.Log($"[Рецепты] «{cw.name}»: не по рецепту — {bestWhy}", cw);
                     }
-                    return false;
+                    return ServerSlop(cw, j, kind, dt, hsh);
                 }
             }
 
@@ -187,6 +197,72 @@ namespace CatCooks.Food
             if (Log && after / 25 > before / 25 && after < 100)                 // v23.1 (FPS): в лог — по четвертям, а не каждый процент
                 Debug.Log($"[Рецепты] «{cw.name}»: {j.Recipe.Title} — {CookwareJournal.KindName(kind)} {after}%", cw);
             if (j.StepProgress >= step.Seconds) CompleteStep(cw, j);
+            return true;
+        }
+
+        // ───────────────────────── v35: БУРДА ─────────────────────────
+
+        /// <summary>Сколько секунд мешать не по рецепту, пока всё не превратится в «Бурду».</summary>
+        public const float SlopSeconds = 8f;
+        public const string Slop = "Бурда";
+        private static readonly Dictionary<Cookware, KeyValuePair<int, float>> _slop = new Dictionary<Cookware, KeyValuePair<int, float>>();
+        private static ProductDef _slopDef;
+
+        /// <summary>v35b: смесь в этой таре уже начала портиться (выбросишь всё — забудется).</summary>
+        private static bool SlopStarted(Cookware cw)
+        {
+            if (!_slop.TryGetValue(cw, out KeyValuePair<int, float> sv) || sv.Value <= 0f) return false;
+            if (cw.TotalCount <= 0) { _slop.Remove(cw); return false; }
+            return true;
+        }
+
+        /// <summary>
+        /// v35. Мешают то, что похоже на рецепт с «FailsToSlop» (фарш для котлет: хотя бы 2 его компонента в таре), но не сходится
+        /// даже с плохим вариантом (за ±50%, лишнее в таре, перелили молока) — через SlopSeconds ВСЁ в таре становится «Бурдой»:
+        /// густая вонючая неправильная смесь. v35b: начало портиться — уже не спасти (досыпать бесполезно), только вывалить. true — обработка идёт (портит).
+        /// </summary>
+        private static bool ServerSlop(Cookware cw, CookwareJournal j, CookStepKind kind, float dt, int hash)
+        {
+            if (_slopDef == null)
+            {
+                FoodDatabase db = Db();
+                if (db != null) _slopDef = FindExact(db, "бурда");
+                if (_slopDef == null) return false;                          // продукта нет — меню Котлеты → 1
+            }
+            if (cw.CountOf(_slopDef.Id) > 0 && cw.ViewCount <= 1) { _slop.Remove(cw); return false; }   // уже бурда
+            bool started = SlopStarted(cw);
+            CookRecipeDef near = null;
+            foreach (CookRecipeDef r in _recipes)
+            {
+                if (r == null || !r.FailsToSlop || r.Steps.Count == 0 || r.Steps[0].Kind != kind) continue;
+                // v54: варка идёт сама (огонь горит, пока досыпаешь) — бурдой становится, только когда в таре ВСЁ из рецепта,
+                // но мимо пропорций (досыпал сахар — не портится, пересыпал вдвое — портится). Мешать/молоть — как было: 2 компонента.
+                int needClose = kind == CookStepKind.Heat ? Components(r) : 2;
+                if ((started && kind != CookStepKind.Heat) || Closeness(j, r) >= needClose) { near = r; break; }
+            }
+            if (near == null) { _slop.Remove(cw); return false; }
+            // v35b: счёт НЕ сбрасывается, если поправили состав — начало портиться, значит будет бурда
+            float t = started ? _slop[cw].Value : 0f;
+            int before = Mathf.FloorToInt(t / SlopSeconds * 4f);
+            t += dt;
+            _slop[cw] = new KeyValuePair<int, float>(hash, t);
+            if (Log && Mathf.FloorToInt(t / SlopSeconds * 4f) > before && t < SlopSeconds)
+                Debug.Log($"[Рецепты] «{cw.name}»: мешаешь не по рецепту «{near.Title}» — смесь портится {Mathf.RoundToInt(t / SlopSeconds * 100f)}% " +
+                          "(уже не спасти — будет бурда)", cw);
+            j.Hint = $"не по рецепту «{near.Title}» — портится в бурду {Mathf.RoundToInt(Mathf.Clamp01(t / SlopSeconds) * 100f)}%";
+            if (t < SlopSeconds) return true;
+
+            int total = 0;
+            var snap = new List<BagView>();
+            for (int i = 0; i < cw.ViewCount; i++) snap.Add(cw.GetView(i));
+            foreach (BagView v in snap)
+                if (v.Count > 0 && v.Product != _slopDef.Id) total += cw.ServerTake(v.Product, v.Count);
+            if (total > 0) cw.ServerAddPinch(_slopDef.Id, _slopDef.StartState, total, 0, false);
+            _slop.Remove(cw);
+            j.Sync();
+            j.LastResult = $"{Slop} ×{total} порц. — намешали не пойми что";
+            j.Hint = null;
+            if (Log) Debug.Log($"[Рецепты] «{cw.name}»: ВСЁ В БУРДУ ({total} порц.) — «{near.Title}» перепутан совсем. Ведро — в помойку (или крысам).", cw);
             return true;
         }
 
@@ -245,10 +321,18 @@ namespace CatCooks.Food
         }
 
         /// <summary>Сколько компонентов рецепта уже лежит в таре.</summary>
+        /// <summary>v54: сколько всего компонентов у рецепта (основа + ингредиенты).</summary>
+        private static int Components(CookRecipeDef r)
+        {
+            int n = r.Base != null ? 1 : 0;
+            foreach (CookRecipeDef.Ingredient i in r.Ingredients) if (i.Product != null) n++;
+            return Mathf.Max(2, n);
+        }
+
         private static int Closeness(CookwareJournal j, CookRecipeDef r)
         {
             int n = 0;
-            if (r.Base != null && j.CountOf(r.Base.Id) > 0) n++;
+            if (r.Base != null && (j.CountOf(r.Base.Id) > 0 || (r.BaseAlt != null && j.CountOf(r.BaseAlt.Id) > 0))) n++;
             foreach (CookRecipeDef.Ingredient i in r.Ingredients)
                 if (i.Product != null && (j.CountOf(i.Product.Id) > 0 || (i.Alt != null && j.CountOf(i.Alt.Id) > 0))) n++;
             return n;
@@ -267,7 +351,7 @@ namespace CatCooks.Food
             foreach (CookRecipeDef r in _recipes)
             {
                 if (r == null || r.Driver != CookDriver.Book || r.Steps.Count == 0 || r.Steps[0].Kind != kind || r.Base == null) continue;
-                if (cw.CountOf(r.Base.Id) > 0) return true;
+                if (cw.CountOf(r.Base.Id) > 0 || (r.BaseAlt != null && cw.CountOf(r.BaseAlt.Id) > 0)) return true;
             }
             return false;
         }
@@ -307,7 +391,7 @@ namespace CatCooks.Food
             {
                 if (!ing.Reduces || ing.Product == null) continue;
                 int have = Have(cw, j, ing, out _);
-                int need = Mathf.Max(1, ing.ToPortions(ing.Amount * Mathf.Max(1, j.Batches)));
+                int need = Mathf.Max(1, NeedOf(ing, Mathf.Max(1, j.Batches)));
                 int extra = have - need;
                 if (extra <= 0) continue;
                 any = true;
@@ -387,16 +471,43 @@ namespace CatCooks.Food
                 var snap = new List<BagView>();
                 for (int i = 0; i < cw.ViewCount; i++) snap.Add(cw.GetView(i));
                 bool onlyBase = last && r.OnlyBaseBecomesResult && r.Base != null;
+                // v35: вкус — соль и перец относительно нормы (до того, как всё смешается в один продукт)
+                float tSalt = -1f, tPepper = -1f;
+                // v52: вкус меряем на ПЕРВОМ шаге (пока соль ещё отдельно); дальше он переходит с промежуточного (Carry)
+                if (j.StepIndex == 0)
+                foreach (CookRecipeDef.Ingredient ing in r.Ingredients)
+                {
+                    if (ing.Product == null) continue;
+                    int need = Mathf.Max(1, ing.ToPortions(ing.Amount * Mathf.Max(1, j.Batches)));
+                    if (CookwareTaste.IsSalt(ing.Product)) tSalt = Have(cw, j, ing, out _) / (float)need;
+                    else if (CookwareTaste.IsPepper(ing.Product)) tPepper = Have(cw, j, ing, out _) / (float)need;
+                }
                 foreach (BagView v in snap)
                 {
                     if (v.Count <= 0 || v.Product == into.Id) continue;
-                    if (onlyBase ? v.Product != r.Base.Id : !r.Uses(v.Product)) continue;
+                    if (onlyBase ? !r.IsBase(v.Product) : (!r.Uses(v.Product) && !r.IsSmallExtra(v.Product))) continue;   // v31: немного молока вмешивается
+                    CookwareTaste.Carry(cw, v.Product, into.Id);                // вкус переходит дальше (фарш → отбитый)
                     total += cw.ServerTake(v.Product, v.Count);
                 }
                 // объём после шага: взбитое пышнее (×2), перебитое оседает (×0.6)
                 float vk = step.VolumeK > 0.01f ? step.VolumeK : 1f;
                 int outN = Mathf.Max(total > 0 ? 1 : 0, Mathf.RoundToInt(total * vk));
+                // v84: результат не добавка (пена, масса, тесто) и не влезает в тару (взбили 30 яиц в банке) — лишнее мягко
+                // вылезает через край кучкой у тары, а не раздувает тару втрое (было: «банка взорвалась»)
+                int spill = 0;
+                if (outN > 0 && !FoodUnits.IsAdditive(into, into.StartState))
+                {
+                    int free = Mathf.Max(0, cw.Capacity - cw.TotalCount);
+                    if (outN > free) { spill = outN - free; outN = free; }
+                }
                 if (outN > 0) cw.ServerAddPinch(into.Id, into.StartState, outN, 0, false);
+                if (spill > 0)
+                {
+                    cw.ServerSpillOver(into.Id, into.StartState, spill, 0);
+                    j.Hint = $"{into.Title}: тара мала — {spill} порц. полезло через край. Бери тару побольше";
+                    if (Log) Debug.Log($"[Рецепты] «{cw.name}»: {into.Title} не влезло — {spill} порц. через край (вместимость {cw.Capacity})", cw);
+                }
+                if (tSalt >= 0f || tPepper >= 0f) CookwareTaste.Mark(cw, into.Id, tSalt, tPepper);     // v35: вкус результата
                 if (Log && total > 0 && !Mathf.Approximately(vk, 1f))
                     Debug.Log($"[Рецепты] «{cw.name}»: объём {total} → {outN} порц. (×{vk:0.##})", cw);
             }
@@ -408,7 +519,7 @@ namespace CatCooks.Food
             j.ChangedSinceStep = false;
             if (last)
             {
-                j.LastResult = $"{r.Result.Title} ×{j.Batches}, оценка {j.Score:0}/100";
+                j.LastResult = $"{r.Result.Title} ×{j.Batches}, оценка {j.Score:0}/100" + CookwareTaste.Note(cw, r.Result.Id);
                 if (Log) Debug.Log($"[Рецепты] «{cw.name}»: ГОТОВО — {j.LastResult}", cw);
                 j.ResetRecipe();
             }
@@ -507,12 +618,13 @@ namespace CatCooks.Food
                 if (ing.Product == null) continue;
                 int have = Have(cw, j, ing, out int dirty);
                 if (have > 0 || dirty > 0) kinds++;
-                int need = ing.ToPortions(ing.Amount * batches);
-                int slack = Mathf.FloorToInt(need * r.Tolerance + 1e-4f);
-                if (need > 0) { devSum += Mathf.Abs(have - need) / (float)need; devN++; }
+                int need = NeedOf(ing, batches);
+                int slack = SlackOf(r, ing, need);
+                if (need > 0) { devSum += Mathf.Min(1f, Mathf.Abs(have - need) / (float)Mathf.Max(need, slack * 2)); devN++; }   // специи: ошибка в щепотку — не «100% мимо»
                 if (dirty > 0)
                     sb.Append($"{ing.Product.Title}: {ing.Describe(dirty)} грязные/гнилые — не в счёт; ");
                 if (ing.Reduces && have > need) { if (need > 0) devSum -= Mathf.Abs(have - need) / (float)need; }   // перебор уварится — не в минус
+                if (IsHidden(ing)) continue;                                        // v85: деталь с чертежа — только оценка
                 if (have < need - slack)
                     sb.Append($"{ing.Product.Title}: {ing.Describe(have)}, нужно {ing.Describe(need)}" + (ing.Reduces ? " (больше — можно, лишнее уварится)" : "") + "; ");
                 else if (have > need + slack && !ing.Reduces)
@@ -523,9 +635,9 @@ namespace CatCooks.Food
                 for (int i = 0; i < cw.ViewCount; i++)
                 {
                     BagView v = cw.GetView(i);
-                    if (v.Count == 0 || r.Uses(v.Product)) continue;
+                    if (v.Count == 0 || r.Uses(v.Product) || SmallExtraOk(cw, r, v)) continue;
                     ProductDef d = db != null ? db.Get(v.Product) : null;
-                    sb.Append($"лишнее: {(d != null ? d.Title : "?")}; ");
+                    sb.Append(r.IsSmallExtra(v.Product) ? $"многовато: {(d != null ? d.Title : "?")} (немного — можно); " : $"лишнее: {(d != null ? d.Title : "?")}; ");
                 }
 
             if (r.OrderMatters && !OrderOk(j, r, out string ow)) sb.Append(ow + "; ");
@@ -543,8 +655,9 @@ namespace CatCooks.Food
         /// </summary>
         private static int BaseHave(Cookware cw, CookwareJournal j, CookRecipeDef r)
         {
-            if (r.BaseState == FoodState.None) return j.CountOf(r.Base.Id);
-            int n = 0;
+            int alt = r.BaseAlt != null ? j.CountOf(r.BaseAlt.Id) : 0;           // v33: вторая основа (свиной фарш к говяжьему)
+            if (r.BaseState == FoodState.None) return j.CountOf(r.Base.Id) + alt;
+            int n = alt;
             for (int i = 0; i < cw.ViewCount; i++)
             {
                 BagView v = cw.GetView(i);
@@ -557,7 +670,34 @@ namespace CatCooks.Food
         {
             if (have == want) return true;
             if (want == FoodState.Puree) return have == FoodState.Boiled || have == FoodState.Overcooked;
+            if (want == FoodState.Grated) return have == FoodState.Puree || have == FoodState.Minced;   // v33: тёртый лук = перемолотый в кашу (блендер, мульчер)
             return false;
+        }
+
+        /// <summary>
+        /// v85: ДЕТАЛЬ С ЧЕРТЕЖА — в подсказке над тарой не показывается и рецепт без неё не стоит (только оценка ниже).
+        /// Отмеченные Secret (ваниль, щепотка соли в меренге), а ещё соль и перец в любом рецепте.
+        /// </summary>
+        public static bool IsHidden(CookRecipeDef.Ingredient ing)
+        {
+            if (ing.Product == null) return false;
+            return ing.Secret || CookwareTaste.IsSalt(ing.Product) || CookwareTaste.IsPepper(ing.Product);   // дрожжи, закваска, уксус — не детали, а суть
+        }
+
+        /// <summary>v31: сколько порций ингредиента нужно (с минимумом — соль хоть щепотку).</summary>
+        private static int NeedOf(CookRecipeDef.Ingredient ing, int batches) => Mathf.Max(ing.MinPortions, ing.ToPortions(ing.Amount * batches));
+
+        /// <summary>v31: допуск в порциях: свой у ингредиента (специи) или рецепта, не меньше Min Slack.</summary>
+        private static int SlackOf(CookRecipeDef r, CookRecipeDef.Ingredient ing, int need) =>
+            Mathf.Max(ing.MinSlack, Mathf.FloorToInt(need * (ing.OwnTolerance > 0f ? ing.OwnTolerance : r.Tolerance) + 1e-4f));
+
+        /// <summary>v31: этого лишнего чуть-чуть — можно (молоко в фарше).</summary>
+        private static bool SmallExtraOk(Cookware cw, CookRecipeDef r, BagView v)
+        {
+            if (!r.IsSmallExtra(v.Product)) return false;
+            int total = 0;
+            for (int i = 0; i < cw.ViewCount; i++) total += cw.GetView(i).Count;
+            return v.Count <= Mathf.Max(1, Mathf.FloorToInt(total * r.SmallExtraShare));
         }
 
         /// <summary>Сколько порций ингредиента в таре (с заменой Alt). CleanOnly — без грязных и гнилых (их — в dirty).</summary>
@@ -746,7 +886,7 @@ namespace CatCooks.Food
             int bestKinds = 0;
             foreach (CookRecipeDef r in _recipes)
             {
-                if (r == null || r.IsMistake || r.Base == null || j.CountOf(r.Base.Id) <= 0) continue;
+                if (r == null || r.IsMistake || r.Base == null || (j.CountOf(r.Base.Id) <= 0 && (r.BaseAlt == null || j.CountOf(r.BaseAlt.Id) <= 0))) continue;
                 if (r.Result != null && cw.CountOf(r.Result.Id) > 0 && r.OnlyBaseBecomesResult) continue;   // бульон уже сварен — подсказываем следующее (борщ)
                 int kinds = 1;
                 foreach (CookRecipeDef.Ingredient ing in r.Ingredients)
@@ -790,8 +930,8 @@ namespace CatCooks.Food
             {
                 if (ing.Product == null) continue;
                 int have = Have(cw, j, ing, out int dirty);
-                int need = ing.ToPortions(ing.Amount * batches);
-                int slack = Mathf.FloorToInt(need * best.Tolerance + 1e-4f);
+                int need = NeedOf(ing, batches);
+                int slack = SlackOf(best, ing, need);
                 if (dirty > 0) { ok = false; sb.Append($"{ing.Product.Title}: {ing.Describe(dirty)} грязные — сначала помыть/почистить; "); }
                 if (have < need - slack) { ok = false; sb.Append($"ещё {ing.Product.Title}: {ing.Describe(need - have)}; "); }
                 else if (have > need + slack && ing.Reduces) sb.Append($"{ing.Product.Title}: лишние {ing.Describe(have - need)} уварятся на огне; ");
@@ -801,6 +941,229 @@ namespace CatCooks.Food
             if (ok && best.Steps.Count > 0)
                 todo = " → теперь: " + StepTool(best.Steps[0].Kind, best.Driver);
             return $"Рецепт «{best.Title}»: " + (sb.Length > 0 ? sb.ToString() : "всё есть") + todo;
+        }
+
+        // ═══════════════════════ v33: РАЗБОР ТАРЫ ДЛЯ НОВОЙ ПОДСКАЗКИ ═══════════════════════
+
+        /// <summary>Строка подсказки: ингредиент, сколько есть / нужно, допуск, статус.</summary>
+        public struct TipRow
+        {
+            public string Title;
+            public int Have, Need, Min, Max;
+            public string HaveText, NeedText, RangeText;
+            /// <summary>-1 мало, 0 в норме, 1 перебор, 2 грязное/нечищеное, 3 основа (задаёт количество).</summary>
+            public int Status;
+            public bool Reduces;
+            /// <summary>Ещё лежит кусками (мясо — смолоть, лук — натереть): столько порций.</summary>
+            public int Pending;
+            /// <summary>v85: деталь с чертежа — подсказка над тарой её не показывает, рецепт без неё идёт.</summary>
+            public bool Hidden;
+        }
+
+        /// <summary>Разбор одного рецепта для тары.</summary>
+        public sealed class TipView
+        {
+            public CookRecipeDef Recipe;
+            public int Batches, Kinds;
+            public bool Running, Ready;
+            public int Step, Steps;
+            public float StepPct;
+            public string NextAction;
+            public float Score;
+            public readonly List<TipRow> Rows = new List<TipRow>();
+            public readonly List<string> Extras = new List<string>();
+            public readonly List<string> Allowed = new List<string>();
+        }
+
+        /// <summary>Сколько порций продукта ещё лежит кусками, которые станут им (мясо → фарш, лук → тёртый, мякиш → набухший).</summary>
+        private static int Pending(Cookware cw, ushort product, FoodState want)
+        {
+            int n = 0;
+            foreach (FoodPiece p in cw.Loose)
+            {
+                if (p == null || p.IsConsumed || p.IsHeld) continue;
+                if (Tools.ShredderStation.MinceOf(p, out ushort mp, out _, out int portions) && mp == product) { n += portions; continue; }
+                if (p.ProductId != product) continue;
+                if (want == FoodState.Puree && !(p.State == FoodState.Boiled || p.State == FoodState.Overcooked || p.State == FoodState.Puree)) continue;   // v46: сырую картошку не мнут
+                if (want == FoodState.Grated || want == FoodState.PileSwollen || want == FoodState.Puree) n += FoodMeasure.PiecePortions(p);
+            }
+            return n;
+        }
+
+        /// <summary>v46: сколько кусков продукта лежит в таре ещё не сваренными (картошка для пюре).</summary>
+        private static int RawPieces(Cookware cw, ushort product)
+        {
+            int n = 0;
+            foreach (FoodPiece p in cw.Loose)
+            {
+                if (p == null || p.IsConsumed || p.IsHeld || p.ProductId != product) continue;
+                if (p.State == FoodState.Boiled || p.State == FoodState.Overcooked || p.State == FoodState.Puree || p.State == FoodState.Burnt) continue;
+                n++;
+            }
+            return n;
+        }
+
+        /// <summary>
+        /// v33: что можно сделать в этой таре — до max рецептов, лучший первым (идущий рецепт — всегда первый).
+        /// Для каждого: строки ингредиентов с допуском и статусом, лишнее, что делать дальше.
+        /// </summary>
+        public static List<TipView> Analyze(Cookware cw, CookwareJournal j, int max = 3)
+        {
+            var res = new List<TipView>();
+            if (cw == null || j == null) return res;
+            Ensure();
+            var cands = new List<(CookRecipeDef r, int kinds)>();
+            foreach (CookRecipeDef r in _recipes)
+            {
+                if (r == null || r.IsMistake || r.Base == null) continue;
+                if (j.Recipe != null && r != j.Recipe) continue;
+                if (r.Result != null && cw.CountOf(r.Result.Id) > 0 && r.OnlyBaseBecomesResult) continue;
+                int kinds = 0;
+                if (j.CountOf(r.Base.Id) > 0 || Pending(cw, r.Base.Id, r.BaseState) > 0 ||
+                    (r.BaseAlt != null && (j.CountOf(r.BaseAlt.Id) > 0 || Pending(cw, r.BaseAlt.Id, FoodState.None) > 0))) kinds++;
+                foreach (CookRecipeDef.Ingredient ing in r.Ingredients)
+                {
+                    if (ing.Product == null) continue;
+                    if (j.CountOf(ing.Product.Id) > 0 || (ing.Alt != null && j.CountOf(ing.Alt.Id) > 0) || Pending(cw, ing.Product.Id, ing.State) > 0) kinds++;
+                }
+                if ((kinds == 0 && j.Recipe != r) || (kinds < 2 && j.Recipe == null && r.Ingredients.Count > 0)) continue;   // v46: идущий рецепт (2-й шаг) — всегда
+                cands.Add((r, kinds));
+            }
+            // v33b: сначала — рецепт, где совпало БОЛЬШЕ всего компонентов (корыто с фаршем, мякишем и луком — котлеты, а не
+            // «хлебная масса» по одному мякишу); при равенстве — где доля совпавших больше; лишнее в таре — минус
+            cands.Sort((a, b) =>
+            {
+                int c = b.kinds.CompareTo(a.kinds);
+                if (c != 0) return c;
+                float ka = a.kinds / (float)(a.r.Ingredients.Count + 1), kb = b.kinds / (float)(b.r.Ingredients.Count + 1);
+                return kb.CompareTo(ka);
+            });
+            for (int i = 0; i < cands.Count && res.Count < max; i++) res.Add(Tip(cw, j, cands[i].r, cands[i].kinds));
+            return res;
+        }
+
+        private static TipView Tip(Cookware cw, CookwareJournal j, CookRecipeDef r, int kinds)
+        {
+            var v = new TipView { Recipe = r, Kinds = kinds, Steps = r.Steps.Count };
+            FoodDatabase db = Db();
+            int full = cw.Def != null ? cw.Def.Capacity : FoodUnits.Bucket;
+            int baseHave = BaseHave(cw, j, r);
+            int basePending = Pending(cw, r.Base.Id, r.BaseState) + (r.BaseAlt != null ? Pending(cw, r.BaseAlt.Id, FoodState.None) : 0);
+            int baseNeed = r.BaseFillsContainer ? Mathf.CeilToInt(full * r.BaseMinFill) : FoodUnits.ToPortions(r.BaseAmount, r.BaseUnit);
+            bool running = j.Recipe == r;
+            int batches = running ? Mathf.Max(1, j.Batches) : r.BatchesFor(cw, Mathf.Max(baseHave, 1));
+            v.Batches = batches; v.Running = running;
+            var todo = new List<string>();
+
+            var bRow = new TipRow { Title = r.Base.Title + (r.BaseAlt != null ? " + " + r.BaseAlt.Title.ToLowerInvariant() : ""), Have = baseHave, Need = baseNeed, Pending = basePending, Status = 3 };
+            bRow.HaveText = FoodUnits.Describe(baseHave, r.BaseUnit);
+            bRow.NeedText = FoodUnits.Describe(baseNeed, r.BaseUnit);
+            bRow.RangeText = r.BaseFillsContainer ? "полная тара" : $"от {FoodUnits.Describe(baseNeed, r.BaseUnit)} — от неё всё остальное";
+            bool potatoBase = r.BaseState == FoodState.Puree && r.Base.Title != null && r.Base.Title.ToLowerInvariant().StartsWith("картоф");
+            if (potatoBase)
+            {
+                // v46: картошка — в штуках (картофелина = 6 порц.), сырая — «сварить», варёная целиком — «размять отбойником»
+                int pp = FoodMeasure.PotatoPortions;
+                bRow.Title = r.Base.Title + " (варёный)";
+                bRow.HaveText = $"{(baseHave + basePending) / pp} шт.";
+                bRow.NeedText = $"{Mathf.Max(1, baseNeed / pp)} шт.";
+                bRow.RangeText = "сколько картошек — столько партий";
+                int raw = RawPieces(cw, r.Base.Id);
+                if (raw > 0) todo.Add($"сварить картошку: {raw} шт. сырые — в кастрюлю с кипящей водой");
+            }
+            if (baseHave < baseNeed)
+            {
+                bRow.Status = -1;
+                if (potatoBase && basePending > 0) todo.Add("варёную картошку размять: отбойник носиком в тару, зажать ЛКМ");
+                else if (!potatoBase) todo.Add(basePending > 0 ? $"смолоть / перемолоть {r.Base.Title.ToLowerInvariant()} (лежит кусками)" : $"нужно {r.Base.Title}: ещё {FoodUnits.Describe(baseNeed - baseHave, r.BaseUnit)}");
+                else if (RawPieces(cw, r.Base.Id) == 0) todo.Add("нужен варёный картофель");
+            }
+            v.Rows.Add(bRow);
+
+            bool ok = baseHave >= baseNeed;
+            float devSum = 0f; int devN = 0;
+            foreach (CookRecipeDef.Ingredient ing in r.Ingredients)
+            {
+                if (ing.Product == null) continue;
+                int have = Have(cw, j, ing, out int dirty);
+                int need = NeedOf(ing, batches);
+                int slack = SlackOf(r, ing, need);
+                var row = new TipRow
+                {
+                    Title = ing.Product.Title + (ing.State != FoodState.None ? " (" + FoodStateInfo.NameOf(ing.State) + ")" : "") + (ing.Alt != null ? " / " + ing.Alt.Title : ""),
+                    Have = have, Need = need, Min = Mathf.Max(0, need - slack), Max = need + slack, Reduces = ing.Reduces,
+                    Pending = Pending(cw, ing.Product.Id, ing.State),
+                };
+                row.HaveText = ing.Describe(have);
+                row.NeedText = ing.Describe(need);
+                row.RangeText = slack > 0 ? $"{ing.Describe(row.Min)} … {ing.Describe(row.Max)}" : ing.Describe(need);
+                row.Hidden = IsHidden(ing);
+                if (row.Hidden)
+                {
+                    row.Status = have < row.Min ? -1 : have > row.Max ? 1 : 0;              // v85: не блокирует, только для аналитика
+                    if (need > 0) { devSum += Mathf.Min(1f, Mathf.Abs(have - need) / (float)Mathf.Max(need, slack * 2)); devN++; }
+                    v.Rows.Add(row);
+                    continue;
+                }
+                if (dirty > 0) { row.Status = 2; ok = false; todo.Add($"{ing.Product.Title}: помыть / почистить ({ing.Describe(dirty)})"); }
+                else if (have < row.Min)
+                {
+                    row.Status = -1; ok = false;
+                    todo.Add(row.Pending > 0 ? $"{ing.Product.Title.ToLowerInvariant()}: лежит кусками — мульчером / в измельчитель" : $"добавить {ing.Product.Title.ToLowerInvariant()}: ещё {ing.Describe(row.Min - have)}…{ing.Describe(need - have)}");
+                }
+                else if (have > row.Max && !ing.Reduces) { row.Status = 1; ok = false; todo.Add($"{ing.Product.Title.ToLowerInvariant()}: перебор на {ing.Describe(have - row.Max)} — вычерпай или добавь основы"); }
+                else row.Status = 0;
+                if (need > 0) { devSum += Mathf.Min(1f, Mathf.Abs(have - need) / (float)Mathf.Max(need, slack * 2)); devN++; }
+                v.Rows.Add(row);
+            }
+            if (r.OnlyThese)
+            {
+                int total = 0;
+                for (int i = 0; i < cw.ViewCount; i++) total += cw.GetView(i).Count;
+                for (int i = 0; i < cw.ViewCount; i++)
+                {
+                    BagView bv = cw.GetView(i);
+                    if (bv.Count == 0 || r.Uses(bv.Product)) continue;
+                    ProductDef d = db != null ? db.Get(bv.Product) : null;
+                    string t = d != null ? d.Title : "?";
+                    if (r.IsSmallExtra(bv.Product))
+                    {
+                        int lim = Mathf.Max(1, Mathf.FloorToInt(total * r.SmallExtraShare));
+                        if (bv.Count <= lim) { v.Allowed.Add($"{t} {FoodUnits.Describe(bv.Count, FoodUnits.NaturalUnit(d, bv.State))} (немного — можно)"); continue; }
+                        v.Extras.Add($"{t}: многовато — можно до {FoodUnits.Describe(lim, FoodUnits.NaturalUnit(d, bv.State))}");
+                    }
+                    else v.Extras.Add($"{t} — не из рецепта");
+                    ok = false;
+                }
+                if (v.Extras.Count > 0) todo.Add("убрать лишнее (наклони тару / вычерпай)");
+            }
+            v.Score = Mathf.Clamp(100f * (1f - (devN > 0 ? devSum / devN : 0f)), 0f, 100f);
+            v.Ready = ok;
+            if (running && j.StepIndex > 0)
+            {
+                // v46: идёт 2-й шаг — в таре уже промежуточный продукт (пюре с комочками): ингредиенты не считаем
+                ProductDef inter = r.Steps[j.StepIndex - 1].Intermediate;
+                v.Rows.Clear(); v.Extras.Clear(); v.Allowed.Clear();
+                if (inter != null)
+                {
+                    int n = cw.CountOf(inter.Id);
+                    v.Rows.Add(new TipRow { Title = "в таре: " + inter.Title, Have = n, Need = n, Status = 0, HaveText = FoodUnits.Describe(n, FoodUnits.NaturalUnit(inter, inter.StartState)), NeedText = "", RangeText = "домять до гладкого" });
+                }
+                v.Ready = true;
+            }
+            if (running)
+            {
+                v.Step = j.StepIndex;
+                if (j.StepIndex < r.Steps.Count)
+                {
+                    CookRecipeDef.Step st = r.Steps[j.StepIndex];
+                    v.StepPct = st.Seconds > 0f ? Mathf.Clamp01(j.StepProgress / st.Seconds) : 0f;
+                    v.NextAction = $"шаг {j.StepIndex + 1}/{r.Steps.Count}: {StepTool(st.Kind, r.Driver)} — {Mathf.RoundToInt(v.StepPct * 100f)}%";
+                }
+            }
+            else if (ok && r.Steps.Count > 0) v.NextAction = "всё есть → " + StepTool(r.Steps[0].Kind, r.Driver);
+            else if (todo.Count > 0) v.NextAction = string.Join("; ", todo.GetRange(0, Mathf.Min(3, todo.Count)));
+            return v;
         }
 
         public static string StepTool(CookStepKind k, CookDriver d)
@@ -932,7 +1295,7 @@ namespace CatCooks.Food
         public static CookRecipeDef CocoaGround(CookRecipeDef r, ProductDef roasted, ProductDef ground)
         {
             r.Title = "Тёртое какао"; r.Driver = CookDriver.Book;
-            r.Base = roasted; r.BaseAmount = 12f; r.BaseUnit = CookUnit.Portion;
+            r.Base = roasted; r.BaseAmount = 1f; r.BaseUnit = CookUnit.Portion;     // v82: сколько есть зёрен — столько какао (1:1)
             r.BaseFillsContainer = false; r.BaseMinFill = 0.9f;
             r.PerContainer = false; r.OnlyBaseBecomesResult = false;
             r.OrderMatters = false; r.OnlyThese = true; r.Tolerance = 0.25f;
@@ -1010,6 +1373,78 @@ namespace CatCooks.Food
                                 Sponge = "Бисквит", Meringue = "Меренга", MeringueOver = "Меренга перебитая";
         }
 
+        /// <summary>
+        /// v82. ЗАПЕЧЁННАЯ АЛЯСКА — НА ГЛАЗ, ПО СООТНОШЕНИЯМ (как морс): мастерков нет, сыплешь сколько хочешь —
+        /// рецепт считает от основы, остальное должно быть в пропорции (±Tolerance). Мало/много — не идёт, досыпь/добавь основы.
+        /// Все числа здесь; рецепты и доставка считают по ним. Яйцо = белок 1 + желток 1 порция.
+        ///
+        ///   Бисквит «всё сразу»: на 1 яйцо — сахар 1, мука 1, какао ½ → взбить 10 с → ×0.8 = 3.6 порц. теста на яйцо.
+        ///     Опалубка ≈ 1 ведро теста (20) ≈ 6 яиц → пласт = кубики.
+        ///   Яичная масса (старый путь): на 1 яйцо — сахар ⅔ → взбить → ×1.5. Потом мука/шоколад по соотношению.
+        ///   Меренга: белок 1 : сахар 1 → взбить 10 с → ×2.5 = 5 порц. на белок.
+        ///   Мороженое: сливки 1 : сахар ½ : желток ½ → смешать, азотом → 2 порц. на порцию сливок.
+        ///   Какао: обжаренные зёрна → смолоть 1:1 (боб = 12 порц.).
+        /// На тарелку: кубик 1 + мороженое 2 + меренга 3 (купол 2 + хвостики ~1).
+        /// </summary>
+        public static class Alaska
+        {
+            public const string Cocoa = "Тёртое какао", Cream = "Сливки", Flour = "Мука пшеничная", Pod = "Какао-боб",
+                                BatterAllIn = "Бисквитное тесто (всё сразу)";
+            /// <summary>Попасть в пропорцию: ±30 %.</summary>
+            public const float Tolerance = 0.3f;
+
+            // бисквит «всё сразу» — на 1 яйцо (белок + желток)
+            public const float BatterSugarPerEgg = 1f, BatterFlourPerEgg = 1f, BatterCocoaPerEgg = 0.5f;
+            public const float BatterWhipSeconds = 10f, BatterVolumeK = 0.8f;
+            /// <summary>Теста на одну опалубку, порций (≈ ведро).</summary>
+            public const float BatterPerTray = 20f;
+            /// <summary>Сколько кубиков даёт опалубка, если в сцене не нашлось пласта (меню доставки смотрит пласт).</summary>
+            public const int CubesPerTrayDefault = 12;
+
+            // яичная масса и тесто старым путём
+            public const float FoamSugarPerEgg = 2f / 3f, FoamVolumeK = 1.5f;
+            public const float PlainFlourPerFoam = 0.4f;                    // классика: масса 10 + мука 4
+            public const float ChocPerFoam = 1f, ChocFlourPerFoam = 0.6f;    // с шоколадом: масса 10 + шоколад 10 + мука 6
+
+            // меренга — на 1 белок
+            public const float MeringueSugarPerWhite = 1f, MeringueVolumeK = 2.5f, MeringueWhipSeconds = 10f;
+            public const float MeringuePerPlate = 3f;
+
+            // мороженое — на 1 порцию сливок (или молока)
+            public const float IceSugarPerCream = 0.5f, IceYolkPerCream = 0.5f;
+            public const float IcePerPlate = 2f;
+
+            // какао
+            public const int CocoaPerPod = 12;
+
+            public static float BatterPerEgg => (2f + BatterSugarPerEgg + BatterFlourPerEgg + BatterCocoaPerEgg) * BatterVolumeK;
+            public static float MeringuePerWhite => (1f + MeringueSugarPerWhite) * MeringueVolumeK;
+            public static float IcePerCream => 1f + IceSugarPerCream + IceYolkPerCream;
+
+            /// <summary>Сколько всего нужно на N тарелок Аляски. cubesPerTray — из пласта в сцене.</summary>
+            public struct Plan
+            {
+                public int Plates, Trays, BatterEggs, Whites, Yolks, Eggs, Pods;
+                public float Sugar, Flour, CocoaPortions, CreamPortions;
+            }
+
+            public static Plan For(int plates, int cubesPerTray)
+            {
+                var p = new Plan { Plates = Mathf.Max(1, plates) };
+                p.Trays = Mathf.CeilToInt(p.Plates / (float)Mathf.Max(1, cubesPerTray));
+                p.BatterEggs = Mathf.CeilToInt(p.Trays * BatterPerTray / BatterPerEgg);
+                p.Whites = Mathf.CeilToInt(p.Plates * MeringuePerPlate / MeringuePerWhite);
+                p.CreamPortions = Mathf.Ceil(p.Plates * IcePerPlate / IcePerCream);
+                p.Yolks = Mathf.CeilToInt(p.CreamPortions * IceYolkPerCream);
+                p.Eggs = p.BatterEggs + Mathf.Max(p.Whites, p.Yolks);          // белки — в меренгу, их желтки — в мороженое
+                p.Sugar = Mathf.Ceil(p.BatterEggs * BatterSugarPerEgg + p.Whites * MeringueSugarPerWhite + p.CreamPortions * IceSugarPerCream);
+                p.Flour = Mathf.Ceil(p.BatterEggs * BatterFlourPerEgg);
+                p.CocoaPortions = Mathf.Ceil(p.BatterEggs * BatterCocoaPerEgg);
+                p.Pods = Mathf.CeilToInt(p.CocoaPortions / CocoaPerPod);
+                return p;
+            }
+        }
+
         private static void BuildDessertDefaults(List<CookRecipeDef> list)
         {
             FoodDatabase db = Db();
@@ -1030,6 +1465,10 @@ namespace CatCooks.Food
                 AddAuto(list, "Яичная масса из белков и желтков", r => EggFoamSplit(r, yolk, white, sugar, foam));
             if (foam != null && flour != null && batter != null)
                 AddAuto(list, "Бисквитное тесто (классика)", r => SpongeBatterPlain(r, foam, flour, batter));
+            // v81: Аляска — тесто «всё сразу»: яйца, сахар, мука, какао — в одно ведро и взбить
+            ProductDef cocoaG = FindExact(db, "тёртое какао") ?? FindExact(db, "тертое какао");
+            if (yolk != null && white != null && sugar != null && flour != null && batter != null && (cocoaG != null || chocPaste != null))
+                AddAuto(list, Alaska.BatterAllIn, r => SpongeBatterAllIn(r, yolk, white, sugar, flour, cocoaG, chocPaste, batter));
             ProductDef cream = FindExact(db, "сливки"), ice = FindExact(db, "мороженое"), iceMix = FindExact(db, "смесь для мороженого");
             if (cream != null && sugar != null && (yolk != null || egg != null) && ice != null)
                 AddAuto(list, "Мороженое", r => IceCream(r, cream, sugar, yolk, egg, ice, iceMix));
@@ -1039,35 +1478,33 @@ namespace CatCooks.Food
                 AddAuto(list, "Мороженое на молоке", r =>
                 {
                     IceCream(r, milkP, sugar, yolk, egg, ice, iceMix);
-                    r.Title = "Мороженое на молоке";
-                    r.Tolerance = 1f;                       // молока сколько есть: 0.25…1 ведра
-                    r.BaseMinFill = 0f;
+                    r.Title = "Мороженое на молоке";                // v82: те же соотношения, основа — молоко
                     return r;
                 });
         }
 
         /// <summary>
-        /// v19.4: ЯИЧНАЯ МАССА из раздельных яиц: желток 6 + белок 6 (= 6 разбитых яиц) + сахар 2 мастерка —
-        /// взбить миксером 8 с → пышная масса ×1.5. Нужна для бисквита.
+        /// v82: ЯИЧНАЯ МАССА из раздельных яиц — на глаз: на каждое яйцо (желток + белок) сахар ⅔ порции (±30 %) —
+        /// взбить 8 с → пышная масса ×1.5. Сколько яиц — столько и массы.
         /// </summary>
         public static CookRecipeDef EggFoamSplit(CookRecipeDef r, ProductDef yolk, ProductDef white, ProductDef sugar, ProductDef foam)
         {
-            Plain(r, "Яичная масса из белков и желтков", yolk, 6f, CookUnit.Piece, 0.25f);
-            r.Ingredients.Add(new CookRecipeDef.Ingredient { Product = white, Amount = 6f, Unit = CookUnit.Piece });
-            r.Ingredients.Add(new CookRecipeDef.Ingredient { Product = sugar, Amount = 2f, Unit = CookUnit.Trowel });
-            r.Steps.Add(new CookRecipeDef.Step { Kind = CookStepKind.Whip, Seconds = 8f, VolumeK = 1.5f });
+            Plain(r, "Яичная масса из белков и желтков", yolk, 1f, CookUnit.Portion, Alaska.Tolerance);
+            r.Ingredients.Add(new CookRecipeDef.Ingredient { Product = white, Amount = 1f, Unit = CookUnit.Portion });
+            r.Ingredients.Add(new CookRecipeDef.Ingredient { Product = sugar, Amount = Alaska.FoamSugarPerEgg, Unit = CookUnit.Portion });
+            r.Steps.Add(new CookRecipeDef.Step { Kind = CookStepKind.Whip, Seconds = 8f, VolumeK = Alaska.FoamVolumeK });
             r.Result = foam;
             return r;
         }
 
         /// <summary>
-        /// v19.4: БИСКВИТНОЕ ТЕСТО без шоколада (пока без запекания — просто масса): яичная масса полведра +
-        /// мука 2 мастерка — перемешать 5 с → жидкое тесто (гуще молока), пена чуть оседает ×0.85.
+        /// v82: БИСКВИТНОЕ ТЕСТО без шоколада — на глаз: яичная масса + мука 0.4 на порцию массы (±30 %) —
+        /// перемешать 5 с → жидкое тесто, пена чуть оседает ×0.85.
         /// </summary>
         public static CookRecipeDef SpongeBatterPlain(CookRecipeDef r, ProductDef foam, ProductDef flour, ProductDef batter)
         {
-            Plain(r, "Бисквитное тесто (классика)", foam, 0.5f, CookUnit.Bucket, 0.3f);
-            r.Ingredients.Add(new CookRecipeDef.Ingredient { Product = flour, Amount = 2f, Unit = CookUnit.Trowel });
+            Plain(r, "Бисквитное тесто (классика)", foam, 1f, CookUnit.Portion, Alaska.Tolerance);
+            r.Ingredients.Add(new CookRecipeDef.Ingredient { Product = flour, Amount = Alaska.PlainFlourPerFoam, Unit = CookUnit.Portion });
             r.Steps.Add(new CookRecipeDef.Step { Kind = CookStepKind.Mix, Seconds = 5f, VolumeK = 0.85f });
             r.Result = batter;
             return r;
@@ -1092,15 +1529,14 @@ namespace CatCooks.Food
         public static CookRecipeDef IceCream(CookRecipeDef r, ProductDef cream, ProductDef sugar, ProductDef yolk, ProductDef egg,
                                              ProductDef ice, ProductDef mix, ProductDef whiteI, ProductDef milkI, ProductDef vanilla)
         {
-            // v23.27: ЛЮБОЕ количество сливок от четверти ведра (рецепт «на тару»), сахар 1–2 мастерка, 1–3 желтка/яйца;
-            // белок от разбитого яйца и молоко — можно, они тоже уходят в мороженое
-            Plain(r, "Мороженое", cream, 0.25f, CookUnit.Bucket, 0.5f);
-            r.PerContainer = true;
+            // v82: НА ГЛАЗ — сливки сколько есть; на порцию сливок сахар ½ и желток ½ (±30 %).
+            // Белок от разбитого яйца, молоко, ваниль — можно, тоже уходят в мороженое.
+            Plain(r, "Мороженое", cream, 1f, CookUnit.Portion, Alaska.Tolerance);
             r.OnlyThese = false;                                     // молоко, ваниль — можно
-            r.Ingredients.Add(new CookRecipeDef.Ingredient { Product = sugar, Amount = 1.5f, Unit = CookUnit.Trowel });
-            r.Ingredients.Add(new CookRecipeDef.Ingredient { Product = yolk != null ? yolk : egg, Alt = yolk != null ? egg : null, Amount = 2f, Unit = CookUnit.Piece });
-            if (vanilla != null)                                     // v23.28: стручок ванили — кинуть в смесь и перемешать
-                r.Ingredients.Add(new CookRecipeDef.Ingredient { Product = vanilla, Amount = 1f, Unit = CookUnit.Piece });
+            r.Ingredients.Add(new CookRecipeDef.Ingredient { Product = sugar, Amount = Alaska.IceSugarPerCream, Unit = CookUnit.Portion });
+            r.Ingredients.Add(new CookRecipeDef.Ingredient { Product = yolk != null ? yolk : egg, Alt = yolk != null ? egg : null, Amount = Alaska.IceYolkPerCream, Unit = CookUnit.Portion });
+            if (vanilla != null)                                                    // v85: чертёж — стручок ванили на тару
+                r.Ingredients.Add(new CookRecipeDef.Ingredient { Product = vanilla, Amount = 0f, Unit = CookUnit.Piece, MinPortions = 1, MinSlack = 1, Secret = true });
             if (milkI == cream) milkI = null;                        // «на молоке»: молоко уже основа
             if (whiteI != null || milkI != null)
                 r.Ingredients.Add(new CookRecipeDef.Ingredient { Product = whiteI != null ? whiteI : milkI, Alt = whiteI != null ? milkI : null, Amount = 0f, Unit = CookUnit.Piece, Reduces = true });
@@ -1118,6 +1554,15 @@ namespace CatCooks.Food
             list.Add(fill(r));
         }
 
+        /// <summary>v85: деталь с чертежа — щепотка/штука на всю тару (не на партию), в подсказке не видна, без неё рецепт идёт.</summary>
+        private static void AddSecret(CookRecipeDef r, string title, CookUnit unit = CookUnit.Portion)
+        {
+            FoodDatabase db = Db();
+            ProductDef p = db != null && db.Table != null ? FindExact(db, title) : null;
+            if (p == null) return;
+            r.Ingredients.Add(new CookRecipeDef.Ingredient { Product = p, Amount = 0f, Unit = unit, MinPortions = 1, MinSlack = 1, Secret = true });
+        }
+
         private static CookRecipeDef Plain(CookRecipeDef r, string title, ProductDef baseP, float amount, CookUnit unit, float tolerance)
         {
             r.Title = title; r.Driver = CookDriver.Book;
@@ -1130,14 +1575,13 @@ namespace CatCooks.Food
         }
 
         /// <summary>
-        /// ЯИЧНАЯ МАССА (основа бисквита): яйца 6 шт. + сахар 2 мастерка — взбить миксером 8 с →
-        /// пышная светлая масса, объём ×1.5 (10 порций → 15 = полведра). 12 яиц — всё вдвое.
+        /// v82: ЯИЧНАЯ МАССА (целые яйца) — на глаз: на яйцо сахар ⅔ порции (±30 %) — взбить 8 с → ×1.5.
         /// </summary>
         public static CookRecipeDef EggFoam(CookRecipeDef r, ProductDef egg, ProductDef sugar, ProductDef foam)
         {
-            Plain(r, "Яичная масса", egg, 6f, CookUnit.Piece, 0.2f);
-            r.Ingredients.Add(new CookRecipeDef.Ingredient { Product = sugar, Amount = 2f, Unit = CookUnit.Trowel });
-            r.Steps.Add(new CookRecipeDef.Step { Kind = CookStepKind.Whip, Seconds = 8f, VolumeK = 1.5f });
+            Plain(r, "Яичная масса", egg, 1f, CookUnit.Portion, Alaska.Tolerance);
+            r.Ingredients.Add(new CookRecipeDef.Ingredient { Product = sugar, Amount = Alaska.FoamSugarPerEgg, Unit = CookUnit.Portion });
+            r.Steps.Add(new CookRecipeDef.Step { Kind = CookStepKind.Whip, Seconds = 8f, VolumeK = Alaska.FoamVolumeK });
             r.Result = foam;
             return r;
         }
@@ -1156,32 +1600,51 @@ namespace CatCooks.Food
         }
 
         /// <summary>
-        /// БИСКВИТНОЕ ТЕСТО (на одну опалубку = 1 ведро теста): яичная масса полведра + шоколад полведра
-        /// (жидкая шоколадная паста из ковша — один цикл, 16 порций; или шоколадная масса из кастрюли)
-        /// + мука 3 мастерка — перемешать 5 с (бетономешалка крутится или миксер) → 1 ведро жидкого теста
-        /// (при смешивании пена оседает, ×0.83). Ведро яичной массы + ведро шоколада + 6 мастерков муки → 2 ведра.
+        /// v82: БИСКВИТНОЕ ТЕСТО (шоколадное, старый путь) — на глаз: яичная масса + шоколад (масса или паста) 1:1
+        /// + мука 0.6 на порцию массы (±30 %) — перемешать 5 с → тесто (пена оседает ×0.83).
         /// </summary>
         public static CookRecipeDef SpongeBatter(CookRecipeDef r, ProductDef foam, ProductDef mass, ProductDef flour, ProductDef batter, ProductDef paste = null)
         {
-            Plain(r, "Бисквитное тесто", foam, 0.5f, CookUnit.Bucket, 0.3f);
+            Plain(r, "Бисквитное тесто", foam, 1f, CookUnit.Portion, Alaska.Tolerance);
             ProductDef choc = mass != null ? mass : paste;
             ProductDef alt = mass != null ? paste : null;
-            r.Ingredients.Add(new CookRecipeDef.Ingredient { Product = choc, Alt = alt, Amount = 0.5f, Unit = CookUnit.Bucket });
-            r.Ingredients.Add(new CookRecipeDef.Ingredient { Product = flour, Amount = 3f, Unit = CookUnit.Trowel });
+            r.Ingredients.Add(new CookRecipeDef.Ingredient { Product = choc, Alt = alt, Amount = Alaska.ChocPerFoam, Unit = CookUnit.Portion });
+            r.Ingredients.Add(new CookRecipeDef.Ingredient { Product = flour, Amount = Alaska.ChocFlourPerFoam, Unit = CookUnit.Portion });
             r.Steps.Add(new CookRecipeDef.Step { Kind = CookStepKind.Mix, Seconds = 5f, VolumeK = 0.83f });
             r.Result = batter;
             return r;
         }
 
         /// <summary>
-        /// МЕРЕНГА: яичный белок 4 шт. + сахар 2 мастерка — взбить миксером 10 с → твёрдые пики,
-        /// объём ×2.5 (8 порций → 20). Взбивать дальше — перебьётся (см. «Меренга перебитая»).
+        /// v82. БИСКВИТНОЕ ТЕСТО «ВСЁ СРАЗУ» — на глаз: на каждое яйцо (белок+желток) — сахар 1, мука 1, какао ½ (±30 %);
+        /// всё в одно ведро, взбить дрелью 10 с → 3.6 порц. теста на яйцо (≈6 яиц на опалубку). Шоколадная паста — вместо какао.
+        /// Взбил без муки и какао — «Яичная масса» (старый путь, тоже годится).
+        /// </summary>
+        public static CookRecipeDef SpongeBatterAllIn(CookRecipeDef r, ProductDef yolk, ProductDef white, ProductDef sugar, ProductDef flour,
+                                                      ProductDef cocoa, ProductDef paste, ProductDef batter)
+        {
+            Plain(r, Alaska.BatterAllIn, yolk, 1f, CookUnit.Portion, Alaska.Tolerance);
+            r.Ingredients.Add(new CookRecipeDef.Ingredient { Product = white, Amount = 1f, Unit = CookUnit.Portion });
+            r.Ingredients.Add(new CookRecipeDef.Ingredient { Product = sugar, Amount = Alaska.BatterSugarPerEgg, Unit = CookUnit.Portion });
+            r.Ingredients.Add(new CookRecipeDef.Ingredient { Product = flour, Amount = Alaska.BatterFlourPerEgg, Unit = CookUnit.Portion });
+            r.Ingredients.Add(new CookRecipeDef.Ingredient { Product = cocoa != null ? cocoa : paste, Alt = cocoa != null ? paste : null,
+                                                             Amount = Alaska.BatterCocoaPerEgg, Unit = CookUnit.Portion });
+            AddSecret(r, "соль");                                                  // v85: чертёж — щепотка соли в тесто
+            r.Steps.Add(new CookRecipeDef.Step { Kind = CookStepKind.Whip, Seconds = Alaska.BatterWhipSeconds, VolumeK = Alaska.BatterVolumeK });
+            r.Result = batter;
+            return r;
+        }
+
+        /// <summary>
+        /// v82: МЕРЕНГА — на глаз: белок 1 : сахар 1 (±30 %) — взбить 10 с → твёрдые пики, ×2.5 (5 порц. на белок).
+        /// Взбивать дальше — перебьётся (см. «Меренга перебитая»).
         /// </summary>
         public static CookRecipeDef Meringue(CookRecipeDef r, ProductDef white, ProductDef sugar, ProductDef mer)
         {
-            Plain(r, "Меренга", white, 4f, CookUnit.Piece, 0.25f);
-            r.Ingredients.Add(new CookRecipeDef.Ingredient { Product = sugar, Amount = 2f, Unit = CookUnit.Trowel });
-            r.Steps.Add(new CookRecipeDef.Step { Kind = CookStepKind.Whip, Seconds = 10f, VolumeK = 2.5f });
+            Plain(r, "Меренга", white, 1f, CookUnit.Portion, Alaska.Tolerance);
+            r.Ingredients.Add(new CookRecipeDef.Ingredient { Product = sugar, Amount = Alaska.MeringueSugarPerWhite, Unit = CookUnit.Portion });
+            AddSecret(r, "соль");                                                  // v85: чертёж — щепотка соли, пики крепче
+            r.Steps.Add(new CookRecipeDef.Step { Kind = CookStepKind.Whip, Seconds = Alaska.MeringueWhipSeconds, VolumeK = Alaska.MeringueVolumeK });
             r.Result = mer;
             return r;
         }
@@ -1409,12 +1872,19 @@ namespace CatCooks.Food
         public static class Cutlets
         {
             public const string Crumb = "Мякиш", BreadMass = "Хлебная масса", Mince = "Фарш для котлет", Pounded = "Фарш отбитый",
-                                Crumbs = "Панировочные сухари", BeefMince = "Говяжий фарш", PorkMince = "Свиной фарш", Patty = "Котлета";
+                                Crumbs = "Панировочные сухари", BeefMince = "Говяжий фарш", PorkMince = "Свиной фарш", Patty = "Котлета",
+                                Bad = "Фарш плохой", BadPounded = "Фарш плохой отбитый";
+            /// <summary>v35: «плохой» фарш — допуск ±50% (хороший ±25%), соль и перец — сколько угодно (вкус запомнится: пересол, переперчено).</summary>
+            public const float BadTolerance = 0.5f;
             // всё мастерками (±50%); молоко — наливать, лишнее впитается
             /// <summary>1. Хлебная масса: мякиш 2 + молоко от 1 — размокнуть 8 с → отбойником 5 с.</summary>
             public const float CrumbN = 2f, MilkN = 1f, SoakSeconds = 8f, GrindSeconds = 5f;
-            /// <summary>2. Фарш для котлет: говяжий 2 + свиной 2 + хлебная масса 1 + лук тёртый 1 + соль 1 + перец 1 — миксером 6 с.</summary>
-            public const float BeefN = 2f, PorkN = 2f, MassN = 1f, OnionN = 1f, SaltN = 1f, PepperN = 1f, MixSeconds = 6f;
+            /// <summary>2. Фарш для котлет (v30 — как в жизни, чётно): говяжий 4 + свиной 4 мастерка (16 порц.) + хлебная масса 1 (2 порц., 12%)
+            /// + лук тёртый 1 (2 порц., 12%) + соль 0.1 + перец 0.05 — миксером 6 с. На корыто фарша соль — десяток щепоток, а не ведро.</summary>
+            public const float BeefN = 2f, PorkN = 2f, MassN = 0.5f, OnionN = 0.5f, SaltN = 0.05f, PepperN = 0.025f, MixSeconds = 6f;
+            /// <summary>v33: мяса (говяжий + свиной фарш в любой пропорции) на одну порцию рецепта: 4 мастерка = 8 порц.;
+            /// к нему масса 1 порц. и лук 1 порц. (по 12%), соль и перец — щепотки.</summary>
+            public const float MeatN = 4f;
             /// <summary>3. Отбить: кувалдой по таре — 8 ударов (1 удар = 1 с работы).</summary>
             public const float PoundBase = 2f, PoundSeconds = 8f;
         }
@@ -1430,36 +1900,167 @@ namespace CatCooks.Food
             ProductDef onion = FindExact(db, "лук репчатый") ?? Find(db, "лук репч"), salt = FindExact(db, "соль");
             ProductDef pepper = FindExact(db, "перец чёрный") ?? FindExact(db, "перец черный") ?? Find(db, "перец");
             if (crumb != null && milk != null && mass != null) AddAuto(list, Cutlets.BreadMass, r => CutBreadMass(r, crumb, milk, mass));
-            if (beef != null && mass != null && onion != null && salt != null && pepper != null)
-                AddAuto(list, Cutlets.Mince, r => CutMince(r, beef, pork, mass, onion, salt, pepper, mince));
+            if (beef != null && (mass != null || crumb != null) && onion != null && salt != null && pepper != null)
+                AddAuto(list, Cutlets.Mince, r => CutMince(r, beef, pork, mass, onion, salt, pepper, mince, crumb, milk));
             if (pounded != null) AddAuto(list, Cutlets.Pounded, r => CutPound(r, mince, pounded));
+            // v35: ПЛОХОЙ ФАРШ — после хорошего (сначала пробуем хороший ±25%, не сошёлся — плохой ±50%)
+            ProductDef bad = FindExact(db, "фарш плохой"), badPounded = FindExact(db, "фарш плохой отбитый");
+            if (bad != null && beef != null && (mass != null || crumb != null) && onion != null && salt != null && pepper != null)
+                AddAuto(list, Cutlets.Bad, r => CutMinceBad(r, beef, pork, mass, onion, salt, pepper, bad, crumb, milk));
+            if (bad != null && badPounded != null)
+                AddAuto(list, Cutlets.BadPounded, r => { CutPound(r, bad, badPounded); r.Title = Cutlets.BadPounded; r.IsMistake = true; return r; });
+            if (Log && bad == null) Debug.LogWarning("[Рецепты] нет «Фарш плохой» / «Бурда» — CatCooks → Котлеты → 1 (пересоздать продукты)");
+            // v42: ПЮРЕ КАРТОФЕЛЬНОЕ — гарнир к котлетам
+            ProductDef potato = FindExact(db, "картофель"), butter = FindExact(db, "сливочное масло") ?? FindExact(db, "масло сливочное");
+            ProductDef cream = FindExact(db, "сливки");
+            ProductDef puree = FindExact(db, Puree.Title.ToLowerInvariant()), pureeBad = FindExact(db, Puree.Bad.ToLowerInvariant());
+            ProductDef lumpy = FindExact(db, Puree.Lumpy.ToLowerInvariant());
+            if (puree != null && potato != null && butter != null && cream != null && salt != null)
+            {
+                AddAuto(list, Puree.Title, r => MashedPotato(r, potato, butter, cream, salt, puree, lumpy));
+                if (pureeBad != null) AddAuto(list, Puree.Bad, r => MashedPotatoBad(r, potato, butter, cream, salt, pureeBad));   // v43: после хорошего
+            }
+            else if (Log && puree != null)
+                Debug.LogWarning("[Рецепты] «Пюре картофельное» не собран — нет продукта: " + (potato == null ? "Картофель " : "") + (butter == null ? "Сливочное масло " : "") +
+                                 (cream == null ? "Сливки " : "") + (salt == null ? "Соль" : ""));
             if (Log && (crumb == null || milk == null || beef == null || onion == null || salt == null || pepper == null))
                 Debug.LogWarning("[Рецепты] котлеты — собраны не все, нет продукта: " + (crumb == null ? "Мякиш " : "") + (milk == null ? "Молоко " : "") +
                                  (beef == null ? "Говяжий фарш " : "") + (onion == null ? "Лук репчатый " : "") + (salt == null ? "Соль " : "") + (pepper == null ? "Перец чёрный" : ""));
         }
 
-        /// <summary>1. ХЛЕБНАЯ МАССА — ведро/банка: мякиш (целыми батонами без корки) 2 мастерка + молоко налить (от 1) → размокнуть 8 с (лишнее молоко впитается) → отбойником 5 с.</summary>
+        /// <summary>
+        /// v43: ПЮРЕ КАРТОФЕЛЬНОЕ — числа на ОДНУ картофелину (партия = 1 шт., всё кратно числу картошек).
+        /// v53: подача — 2 картофелины на порцию → 12 порций = 24 картофелины = 9 мастерков масла + 24 мастерка сливок + 6 доз соли.
+        /// </summary>
+        public static class Puree
+        {
+            public const string Title = "Пюре картофельное", Bad = "Пюре плохое", Lumpy = "Пюре с комочками";
+            /// <summary>v44: домять комочки — ещё столько секунд отбойником после «с комочками».</summary>
+            public const float SmoothSeconds = 6f;
+            /// <summary>Картофель варёный: порций в одной картофелине (партия рецепта).</summary>
+            public const float PotatoN = 6f;
+            /// <summary>Сливочное масло на картофелину, мастерков (4 шт. → 1.5).</summary>
+            public const float ButterN = 0.375f;
+            /// <summary>v53: сливки на картофелину, мастерков (4 шт. → 4; 12 порций → 24 мастерка ≈ 2.4 ведра).</summary>
+            public const float CreamN = 1f;
+            /// <summary>Соль на картофелину, доз (4 шт. → 1).</summary>
+            public const float SaltDoses = 0.25f;
+            public const float GrindSeconds = 8f;
+            /// <summary>Хорошее ±25%, плохое ±50%, дальше — бурда.</summary>
+            public const float Tolerance = 0.25f, BadTolerance = 0.5f;
+            /// <summary>v43b: порций (подача) на картофелину — 2 картофелины на порцию.</summary>
+            public const float ServingsPerPotato = 0.5f;
+            /// <summary>v46: подача — ОДНА ЛОПАТА пюре (6 порций) на тарелку.</summary>
+            public const int PlatePortions = 6;
+            /// <summary>v53: пюре «садится»: на картофелину в таре 9 порций (6 картошки + 2 сливок + 0.75 масла + 0.25 соли) → 3 порции пюре.
+            /// 2 картофелины = 6 порций = одна лопата = одна тарелка. 12 порций: 216 → 72 (12 лопат).</summary>
+            public const float Yield = 1f / 3f;
+        }
+
+        /// <summary>
+        /// v43. ПЮРЕ КАРТОФЕЛЬНОЕ — партия на 1 картофелину, сколько картошек — столько партий (v43b: 2 картофелины на порцию, 12 порций = 24):
+        ///   1. Картофель помыть, почистить (шлифмашинкой «Чистить»), сварить в кипящей воде до «Сварено».
+        ///   2. На каждые 4 картофелины: сливочное масло 1.5 мастерка + сливки 4 мастерка + соль 1 доза (баночкой).
+        ///   3. Отбойником 8 с → «Пюре картофельное».
+        /// Допуск ±25% (соль ±50%, не меньше дозы). Дальше — «Пюре плохое» (±50%), дальше или лишнее — «Бурда».
+        /// </summary>
+        public static CookRecipeDef MashedPotato(CookRecipeDef r, ProductDef potato, ProductDef butter, ProductDef cream, ProductDef salt, ProductDef puree, ProductDef lumpy = null)
+        {
+            Plain(r, Puree.Title, potato, Puree.PotatoN, CookUnit.Portion, Puree.Tolerance);
+            r.BaseState = FoodState.Puree;                                             // пюре или варёная (отбойник разомнёт)
+            r.Ingredients.Add(new CookRecipeDef.Ingredient { Product = butter, Amount = Puree.ButterN, Unit = CookUnit.Trowel });
+            r.Ingredients.Add(new CookRecipeDef.Ingredient { Product = cream, Amount = Puree.CreamN, Unit = CookUnit.Trowel });
+            r.Ingredients.Add(new CookRecipeDef.Ingredient { Product = salt, Amount = Puree.SaltDoses, Unit = CookUnit.Dose, MinPortions = 1, OwnTolerance = 0.5f, MinSlack = 1 });
+            // v44: КОМОЧКИ — первые 8 с отбойника дают «Пюре с комочками»; домял ещё 6 с — гладкое. Бросил раньше — так и подашь с комками.
+            if (lumpy != null)
+            {
+                r.Steps.Add(new CookRecipeDef.Step { Kind = CookStepKind.Grind, Seconds = Puree.GrindSeconds, VolumeK = Puree.Yield, Intermediate = lumpy });
+                r.Steps.Add(new CookRecipeDef.Step { Kind = CookStepKind.Grind, Seconds = Puree.SmoothSeconds, VolumeK = 1f });
+            }
+            else r.Steps.Add(new CookRecipeDef.Step { Kind = CookStepKind.Grind, Seconds = Puree.GrindSeconds, VolumeK = Puree.Yield });
+            r.Result = puree;
+            r.FailsToSlop = true;                                                     // совсем мимо — бурда
+            return r;
+        }
+
+        /// <summary>v43. ПЮРЕ ПЛОХОЕ — тот же состав ±50%, соль любая (вкус запомнится: пересол/пресно).</summary>
+        public static CookRecipeDef MashedPotatoBad(CookRecipeDef r, ProductDef potato, ProductDef butter, ProductDef cream, ProductDef salt, ProductDef bad)
+        {
+            MashedPotato(r, potato, butter, cream, salt, bad);                       // один шаг: плохое и так комками
+            r.Title = Puree.Bad;
+            r.Tolerance = Puree.BadTolerance;
+            for (int i = 0; i < r.Ingredients.Count; i++)
+            {
+                CookRecipeDef.Ingredient ing = r.Ingredients[i];
+                if (ing.Product != salt) continue;
+                ing.MinPortions = 0; ing.OwnTolerance = 0f; ing.MinSlack = 100000;
+                r.Ingredients[i] = ing;
+            }
+            r.FailsToSlop = false;
+            r.IsMistake = true;
+            return r;
+        }
+
+        /// <summary>1. ХЛЕБНАЯ МАССА — тара: мякиш батонами + молоко (на 2 мякиша 1 молока) → батоны пьют молоко, набухают и расползаются → отбойником / мульчером 5 с.</summary>
         public static CookRecipeDef CutBreadMass(CookRecipeDef r, ProductDef crumb, ProductDef milk, ProductDef result)
         {
+            // v30: мякиш сам впитывает молоко батонами (CutletsDirector) и расползается «набухшей кучкой» —
+            // рецепт берёт уже набухший мякиш. Лишнее молоко в таре = «перелито»: рецепт ждёт, пока сольёшь.
             Plain(r, Cutlets.BreadMass, crumb, Cutlets.CrumbN, CookUnit.Trowel, 0.5f);
-            r.Ingredients.Add(new CookRecipeDef.Ingredient { Product = milk, Amount = Cutlets.MilkN, Unit = CookUnit.Trowel, Reduces = true });
-            r.Steps.Add(new CookRecipeDef.Step { Kind = CookStepKind.Rest, Seconds = Cutlets.SoakSeconds });
-            r.Steps.Add(new CookRecipeDef.Step { Kind = CookStepKind.Grind, Seconds = Cutlets.GrindSeconds, VolumeK = 0.8f });
+            r.BaseState = FoodState.PileSwollen;
+            r.Steps.Add(new CookRecipeDef.Step { Kind = CookStepKind.Grind, Seconds = Cutlets.GrindSeconds, VolumeK = 0.9f });
             r.Result = result;
             return r;
         }
 
-        /// <summary>2. ФАРШ ДЛЯ КОТЛЕТ — ведро/банка: говяжий фарш 2 + свиной 2 (нет свиного — говяжий 4) + хлебная масса 1 + лук тёртый 1 + соль 1 + перец 1 → миксером 6 с.</summary>
-        public static CookRecipeDef CutMince(CookRecipeDef r, ProductDef beef, ProductDef pork, ProductDef mass, ProductDef onion, ProductDef salt, ProductDef pepper, ProductDef result)
+        /// <summary>
+        /// 2. ФАРШ ДЛЯ КОТЛЕТ (v31 — как на домашней кухне, порядок не важен): говяжий фарш 4 + свиной 4 мастерка
+        /// + набухший мякиш (или хлебная масса) 1 + лук тёртый 1 — каждого ±25%; соль 0.1 и перец 0.05 мастерка —
+        /// не меньше щепотки, ±50% (не меньше ±1 щепотки). Немного молока (до 10% тары) — можно, вмешается.
+        /// Всё можно сразу в одну тару: мясо и чищеный лук — мульчером, батоны мякиша — залить молоком (набухнут), миксером 6 с.
+        /// </summary>
+        public static CookRecipeDef CutMince(CookRecipeDef r, ProductDef beef, ProductDef pork, ProductDef mass, ProductDef onion, ProductDef salt, ProductDef pepper, ProductDef result,
+                                             ProductDef crumb = null, ProductDef milk = null)
         {
-            Plain(r, Cutlets.Mince, beef, pork != null ? Cutlets.BeefN : Cutlets.BeefN + Cutlets.PorkN, CookUnit.Trowel, 0.5f);
-            if (pork != null) r.Ingredients.Add(new CookRecipeDef.Ingredient { Product = pork, Amount = Cutlets.PorkN, Unit = CookUnit.Trowel });
-            r.Ingredients.Add(new CookRecipeDef.Ingredient { Product = mass, Amount = Cutlets.MassN, Unit = CookUnit.Trowel });
+            // v33: мясо — говяжий + свиной фарш ВМЕСТЕ, в любой пропорции (дома как есть); от его количества — всё остальное
+            Plain(r, Cutlets.Mince, beef, Cutlets.MeatN, CookUnit.Trowel, 0.25f);
+            r.BaseAlt = pork;
+            if (crumb != null)
+                r.Ingredients.Add(new CookRecipeDef.Ingredient { Product = crumb, State = FoodState.PileSwollen, Alt = mass, Amount = Cutlets.MassN, Unit = CookUnit.Trowel });
+            else
+                r.Ingredients.Add(new CookRecipeDef.Ingredient { Product = mass, Amount = Cutlets.MassN, Unit = CookUnit.Trowel });
             r.Ingredients.Add(new CookRecipeDef.Ingredient { Product = onion, Amount = Cutlets.OnionN, Unit = CookUnit.Trowel, State = FoodState.Grated });
-            r.Ingredients.Add(new CookRecipeDef.Ingredient { Product = salt, Amount = Cutlets.SaltN, Unit = CookUnit.Trowel });
-            r.Ingredients.Add(new CookRecipeDef.Ingredient { Product = pepper, Amount = Cutlets.PepperN, Unit = CookUnit.Trowel });
+            r.Ingredients.Add(new CookRecipeDef.Ingredient { Product = salt, Amount = Cutlets.SaltN * 2f, Unit = CookUnit.Dose, MinPortions = 1, OwnTolerance = 0.5f, MinSlack = 1 });
+            r.Ingredients.Add(new CookRecipeDef.Ingredient { Product = pepper, Amount = Cutlets.PepperN * 2f, Unit = CookUnit.Dose, MinPortions = 1, OwnTolerance = 0.5f, MinSlack = 1 });
+            r.SmallExtras.Clear();
+            if (milk != null) r.SmallExtras.Add(milk);
+            r.SmallExtraShare = 0.1f;
             r.Steps.Add(new CookRecipeDef.Step { Kind = CookStepKind.Mix, Seconds = Cutlets.MixSeconds });
             r.Result = result;
+            r.FailsToSlop = true;                                            // v35: совсем мимо — «Бурда»
+            return r;
+        }
+
+        /// <summary>
+        /// v35. ФАРШ ПЛОХОЙ — тот же состав, но мясо/мякиш/лук ±50% (а не ±25%), соль и перец — любые (хоть ноль, хоть пачка).
+        /// Из него потом — кривые котлеты. Пересол / перебор перца запоминается (CookwareTaste) — коты потом отреагируют.
+        /// Дальше 50% или лишнее в таре — уже «Бурда».
+        /// </summary>
+        public static CookRecipeDef CutMinceBad(CookRecipeDef r, ProductDef beef, ProductDef pork, ProductDef mass, ProductDef onion, ProductDef salt, ProductDef pepper, ProductDef result,
+                                                ProductDef crumb = null, ProductDef milk = null)
+        {
+            CutMince(r, beef, pork, mass, onion, salt, pepper, result, crumb, milk);
+            r.Title = Cutlets.Bad;
+            r.Tolerance = Cutlets.BadTolerance;
+            for (int i = 0; i < r.Ingredients.Count; i++)
+            {
+                CookRecipeDef.Ingredient ing = r.Ingredients[i];
+                if (ing.Product != salt && ing.Product != pepper) continue;
+                ing.MinPortions = 0; ing.OwnTolerance = 0f; ing.MinSlack = 100000;   // специй — сколько угодно
+                r.Ingredients[i] = ing;
+            }
+            r.SmallExtraShare = 0.2f;                                        // и молока можно побольше — фарш жидковат
+            r.IsMistake = true;                                              // в подсказках не показывать
             return r;
         }
 
@@ -2137,6 +2738,116 @@ namespace CatCooks.Food
             r.Steps.Add(new CookRecipeDef.Step { Kind = CookStepKind.Melt, Seconds = 5f });
             r.Steps.Add(new CookRecipeDef.Step { Kind = CookStepKind.Mix, Seconds = 4f });
             r.Result = glaze;
+            return r;
+        }
+
+        // ───────────────────────── v54: МОРС КЛЮКВЕННЫЙ ─────────────────────────
+
+        /// <summary>
+        /// v54. МОРС КЛЮКВЕННЫЙ (бетономешалка). Всё считается от клюквы: 12 порций подачи = 12 порций клюквы.
+        ///   1. Клюква в рюмке: давить ногами (прыжки) или отбойником → «Клюква давленая».
+        ///   2. Затвор рюмки: стекает «Сок клюквенный» (половина), остаётся «Жмых клюквенный» (половина).
+        ///   3. Жмых в бетономешалку + вода (6 порц. на порцию жмыха) → варить 20 с → «Отвар клюквенный».
+        ///   4. В кипящий отвар: сок (1 на 6 отвара) + сахар (1 порц. = полмастерка на 6 отвара) → кипятить 8 с → «Морс клюквенный».
+        ///      Передержал ещё 10 с → «Морс варёный». Сахар мимо (±25…50 %) → «Морс кислый» / «Морс приторный», дальше — «Бурда».
+        /// 12 порций: клюква 12 (≈2.5 горсти) → сок 6 + жмых 6 → вода 36 (1.8 ведра) → отвар 36 → + сок 6 + сахар 6 (3 мастерка) = морс 48 = 12 кружек по 4.
+        /// </summary>
+        public static class Mors
+        {
+            public const string Berry = "Клюква", Crushed = "Клюква давленая", Juice = "Сок клюквенный", Pulp = "Жмых клюквенный",
+                                Decoction = "Отвар клюквенный", Title = "Морс клюквенный", Boiled = "Морс варёный",
+                                Sour = "Морс кислый", Sweet = "Морс приторный", Water = "Вода", Sugar = "Сахар";
+            /// <summary>Давить: секунд отбойника (ноги — то же время прыжками в рюмке, этап 2).</summary>
+            public const float CrushSeconds = 6f;
+            /// <summary>Какая доля давленой клюквы стекает соком через затвор (остальное — жмых).</summary>
+            public const float JuiceShare = 0.5f;
+            /// <summary>Воды на порцию жмыха, порций (6 жмыха → 36 = 1.8 ведра).</summary>
+            public const float WaterPerPulp = 6f;
+            /// <summary>Отвар: варить секунд; объём оседает 42 → 36 (жмых разваривается).</summary>
+            public const float DecoctionSeconds = 20f, DecoctionYield = 6f / 7f;
+            /// <summary>Партия морса: 6 порций отвара + 1 сока + 1 сахара (полмастерка).</summary>
+            public const float DecoctionPerBatch = 6f, JuicePerBatch = 1f, SugarPerBatch = 1f;
+            /// <summary>Кипятить с соком и сахаром; передержать ещё столько — «варёный».</summary>
+            public const float MorsSeconds = 8f, BoiledSeconds = 10f;
+            /// <summary>±25 % — морс, ±50 % — кислый/приторный, дальше — бурда.</summary>
+            public const float Tolerance = 0.25f, BadTolerance = 0.5f;
+            /// <summary>Кружка — 4 порции = одна подача.</summary>
+            public const int MugPortions = 4;
+        }
+
+        private static void BuildMorsDefaults(List<CookRecipeDef> list)
+        {
+            FoodDatabase db = Db();
+            if (db == null || db.Table == null) return;
+            ProductDef mors = FindExact(db, Mors.Title.ToLowerInvariant());
+            if (mors == null) return;                                        // меню Морс → 1 ещё не нажимали
+            ProductDef berry = FindExact(db, "клюква"), crushed = FindExact(db, Mors.Crushed.ToLowerInvariant());
+            ProductDef juice = FindExact(db, Mors.Juice.ToLowerInvariant()), pulp = FindExact(db, Mors.Pulp.ToLowerInvariant());
+            ProductDef dec = FindExact(db, Mors.Decoction.ToLowerInvariant()), boiled = FindExact(db, Mors.Boiled.ToLowerInvariant());
+            ProductDef sour = FindExact(db, Mors.Sour.ToLowerInvariant()), sweet = FindExact(db, Mors.Sweet.ToLowerInvariant());
+            ProductDef water = FindExact(db, "вода"), sugar = FindExact(db, "сахар");
+            if (berry != null && crushed != null) AddAuto(list, Mors.Crushed, r => MorsCrush(r, berry, crushed));
+            if (pulp != null && water != null && dec != null) AddAuto(list, Mors.Decoction, r => MorsDecoction(r, pulp, water, dec));
+            if (dec != null && juice != null && sugar != null)
+            {
+                AddAuto(list, Mors.Title, r => MorsDrink(r, dec, juice, sugar, mors, 0));
+                if (sour != null) AddAuto(list, Mors.Sour, r => MorsDrink(r, dec, juice, sugar, sour, -1));     // после хорошего
+                if (sweet != null) AddAuto(list, Mors.Sweet, r => MorsDrink(r, dec, juice, sugar, sweet, 1));
+            }
+            if (boiled != null) AddAuto(list, Mors.Boiled, r => MorsBoiled(r, mors, boiled));
+            if (Log && (berry == null || water == null || sugar == null || juice == null || pulp == null || dec == null))
+                Debug.LogWarning("[Рецепты] морс — собраны не все, нет продукта: " + (berry == null ? "Клюква " : "") + (water == null ? "Вода " : "") +
+                                 (sugar == null ? "Сахар " : "") + (juice == null ? Mors.Juice + " " : "") + (pulp == null ? Mors.Pulp + " " : "") + (dec == null ? Mors.Decoction : ""));
+        }
+
+        /// <summary>1. КЛЮКВА ДАВЛЕНАЯ — клюква в таре (рюмке) → отбойником (или ногами) 6 с. Только клюква.</summary>
+        public static CookRecipeDef MorsCrush(CookRecipeDef r, ProductDef berry, ProductDef crushed)
+        {
+            Plain(r, Mors.Crushed, berry, 1f, CookUnit.Portion, 0f);
+            r.Steps.Add(new CookRecipeDef.Step { Kind = CookStepKind.Grind, Seconds = Mors.CrushSeconds, VolumeK = 1f });
+            r.Result = crushed;
+            return r;
+        }
+
+        /// <summary>3. ОТВАР КЛЮКВЕННЫЙ — жмых + вода 6 на порцию (±50 %), кипеть 20 с. Мимо — бурда.</summary>
+        public static CookRecipeDef MorsDecoction(CookRecipeDef r, ProductDef pulp, ProductDef water, ProductDef dec)
+        {
+            Plain(r, Mors.Decoction, pulp, 1f, CookUnit.Portion, Mors.BadTolerance);
+            r.Ingredients.Add(new CookRecipeDef.Ingredient { Product = water, Amount = Mors.WaterPerPulp / FoodUnits.Bucket, Unit = CookUnit.Bucket });
+            r.Steps.Add(new CookRecipeDef.Step { Kind = CookStepKind.Heat, Seconds = Mors.DecoctionSeconds, VolumeK = Mors.DecoctionYield });
+            r.Result = dec;
+            r.FailsToSlop = true;
+            r.OnlyThese = false;                 // v77: сок/сахар уже в барабане (затвор слил прямо туда) — не мешают: останутся и станут морсом
+            return r;
+        }
+
+        /// <summary>
+        /// 4. МОРС — отвар 6 + сок 1 + сахар полмастерка (на партию), кипятить 8 с. side: 0 — хороший (±25 %);
+        /// −1 — кислый (сахара 50–100 %, остальное ±50 %); +1 — приторный (сахара 100–150 %). Ошибки — после хорошего.
+        /// </summary>
+        public static CookRecipeDef MorsDrink(CookRecipeDef r, ProductDef dec, ProductDef juice, ProductDef sugar, ProductDef result, int side)
+        {
+            string title = side == 0 ? Mors.Title : side < 0 ? Mors.Sour : Mors.Sweet;
+            Plain(r, title, dec, Mors.DecoctionPerBatch, CookUnit.Portion, side == 0 ? Mors.Tolerance : Mors.BadTolerance);
+            r.Ingredients.Add(new CookRecipeDef.Ingredient { Product = juice, Amount = Mors.JuicePerBatch, Unit = CookUnit.Portion });
+            float sugarK = side == 0 ? 1f : side < 0 ? 0.8f : 1.25f;
+            float own = side == 0 ? 0f : side < 0 ? 0.4f : 0.25f;
+            r.Ingredients.Add(new CookRecipeDef.Ingredient { Product = sugar, Amount = Mors.SugarPerBatch * sugarK / FoodUnits.Trowel, Unit = CookUnit.Trowel, OwnTolerance = own });
+            r.Steps.Add(new CookRecipeDef.Step { Kind = CookStepKind.Heat, Seconds = Mors.MorsSeconds, VolumeK = 1f });
+            r.Result = result;
+            r.FailsToSlop = side == 0;
+            r.IsMistake = side != 0;
+            return r;
+        }
+
+        /// <summary>5. МОРС ВАРЁНЫЙ — готовый морс оставили кипеть ещё 10 с: тусклый, без звезды. Ошибка повара.</summary>
+        public static CookRecipeDef MorsBoiled(CookRecipeDef r, ProductDef mors, ProductDef boiled)
+        {
+            Plain(r, Mors.Boiled, mors, 1f, CookUnit.Portion, 0f);
+            r.IsMistake = true;
+            r.OnlyThese = false;
+            r.Steps.Add(new CookRecipeDef.Step { Kind = CookStepKind.Heat, Seconds = Mors.BoiledSeconds });
+            r.Result = boiled;
             return r;
         }
 

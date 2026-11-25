@@ -15,9 +15,10 @@ MonoBehaviour:
   Title: "\u0411\u0438\u0441\u043A\u0432\u0438\u0442\u043D\u043E\u0435 \u0442\u0435\u0441\u0442\u043E"
   Driver: 0
   Base: {fileID: 11400000, guid: a6ce2b84433fd0849b68a1b66d33c151, type: 2}
+  BaseAlt: {fileID: 0}
   BaseState: 0
-  BaseAmount: 0.5
-  BaseUnit: 1
+  BaseAmount: 1
+  BaseUnit: 0
   BaseFillsContainer: 0
   BaseMinFill: 0.9
   PerContainer: 0
@@ -25,29 +26,39 @@ MonoBehaviour:
   Ingredients:
   - Product: {fileID: 11400000, guid: d8fcfaee73ec3ee4c847311971425357, type: 2}
     Alt: {fileID: 11400000, guid: 6627430016ec7d143aac4e53d8ab38fe, type: 2}
-    Amount: 0.5
-    Unit: 1
+    Amount: 1
+    Unit: 0
     PortionsPerPiece: 0
     CleanOnly: 0
     State: 0
     Reduces: 0
-    Strictness: 2
+    Secret: 0
+    Strictness: 0
     Need: 0
     Pain: 0
+    MinPortions: 0
+    OwnTolerance: 0
+    MinSlack: 0
   - Product: {fileID: 11400000, guid: 31d85b30bd4eef1478b09b47183a64e1, type: 2}
     Alt: {fileID: 0}
-    Amount: 3
-    Unit: 2
+    Amount: 0.6
+    Unit: 0
     PortionsPerPiece: 0
     CleanOnly: 0
     State: 0
     Reduces: 0
-    Strictness: 2
+    Secret: 0
+    Strictness: 0
     Need: 0
     Pain: 0
+    MinPortions: 0
+    OwnTolerance: 0
+    MinSlack: 0
   OrderMatters: 0
   OnlyThese: 1
   Tolerance: 0.3
+  SmallExtras: []
+  SmallExtraShare: 0.1
   Steps:
   - Kind: 1
     Seconds: 5
@@ -55,4 +66,5 @@ MonoBehaviour:
     VolumeK: 0.83
   Result: {fileID: 11400000, guid: 084f9514fe330224d8e8744d99af352d, type: 2}
   IsMistake: 0
+  FailsToSlop: 0
   MeasureVersion: 2

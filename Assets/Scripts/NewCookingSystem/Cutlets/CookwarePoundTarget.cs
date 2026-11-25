@@ -18,6 +18,12 @@ namespace CatCooks.Food
         private Cookware _cw;
         private void Awake() => _cw = GetComponent<Cookware>();
 
+        /// <summary>v37c: все тары под кувалду — чтобы бить прямо по фаршу внутри (луч не достаёт до стенки/дна).</summary>
+        public static readonly System.Collections.Generic.List<CookwarePoundTarget> All = new System.Collections.Generic.List<CookwarePoundTarget>();
+        public Cookware Cookware { get { if (_cw == null) _cw = GetComponent<Cookware>(); return _cw; } }
+        private void OnEnable() { if (!All.Contains(this)) All.Add(this); }
+        private void OnDisable() => All.Remove(this);
+
         public void ServerHammerHit(Vector3 point, Vector3 dir)
         {
             if (_cw == null) return;

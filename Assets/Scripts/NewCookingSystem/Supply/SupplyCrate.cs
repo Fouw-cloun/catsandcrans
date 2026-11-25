@@ -22,6 +22,8 @@ namespace CatCooks.Food.Supply
         public int Stock;
         /// <summary>v24.3: для какого блюда (или нескольких через «·») — маркировка ящика.</summary>
         public string Dish;
+        /// <summary>v31: туша частью — оставить кусков на столько порций фарша (0 — целиком).</summary>
+        public int TrimPortions;
     }
 
     /// <summary>
@@ -245,6 +247,21 @@ namespace CatCooks.Food.Supply
         {
             if (!_open.Value) { ServerOpen(); return; }
             if (_carryForTests) base.ServerInteract(interactor);
+        }
+
+        /// <summary>v49i (отладка): вынуть из ЗАКРЫТОГО ящика предметы по условию — до max штук. Манифест обновится.</summary>
+        [Server]
+        public int ServerTakeOut(System.Predicate<SupplyItem> match, int max, List<SupplyItem> into)
+        {
+            if (_open.Value || match == null || max <= 0) return 0;
+            int n = 0;
+            for (int i = 0; i < _contents.Count && n < max; i++)
+            {
+                if (!match(_contents[i])) continue;
+                into.Add(_contents[i]); _contents.RemoveAt(i); i--; n++;
+            }
+            if (n > 0) _manifest.Value = BuildManifest(_contents);
+            return n;
         }
 
         [Server]

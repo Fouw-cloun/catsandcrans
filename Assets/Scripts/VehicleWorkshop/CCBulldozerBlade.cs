@@ -53,6 +53,8 @@ public sealed class CCBulldozerBlade : NetworkBehaviour
     [Min(1)] public float liftSpeed = 20f;
     [Min(1)] public float tiltSpeed = 29f;
     private readonly SyncVar<Vector2> _pose = new(Vector2.zero);
+    /// <summary>v29.8: x — подъём, y — наклон (R растёт, T уменьшается).</summary>
+    public Vector2 Pose => _pose.Value;
     private Vector2 _localPose, _displayPose;
     private Quaternion _liftRest, _tiltRest;
     private bool _wasDriver;

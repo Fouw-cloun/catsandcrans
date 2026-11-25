@@ -71,6 +71,22 @@ MonoBehaviour:
     PortionsPerItem: 0
     OverrideCategory: 0
     Category: 0
+  - Product: {fileID: 11400000, guid: 456502dbd88cd49479a8476b6d64ec9e, type: 2}
+    Prefab: {fileID: 5239132879776037854, guid: 50fce5490ac1f0b41b7a156cc165076c, type: 3}
+    Source: 0
+    OnPallet: 0
+    Size: {x: 0.39999998, y: 0.34995002, z: 3}
+    PortionsPerItem: 0
+    OverrideCategory: 0
+    Category: 0
+  - Product: {fileID: 11400000, guid: 496637795ff12524685b487237de6fca, type: 2}
+    Prefab: {fileID: 2843043940787007527, guid: 0bf0c6ef6a2a4124da9edc5d0fea3d3d, type: 3}
+    Source: 0
+    OnPallet: 0
+    Size: {x: 0.65999997, y: 0.67425, z: 1.35}
+    PortionsPerItem: 0
+    OverrideCategory: 0
+    Category: 0
   - Product: {fileID: 11400000, guid: 38f5a0ee1f18704479a23cfd05544a6d, type: 2}
     Prefab: {fileID: 3112583209199642219, guid: f173abdc21c75db439513bafecb65d92, type: 3}
     Source: 1
@@ -91,16 +107,16 @@ MonoBehaviour:
     Prefab: {fileID: 3628918803757526058, guid: b82e452e7b2f8404f92761ae357278fe, type: 3}
     Source: 0
     OnPallet: 0
-    Size: {x: 7.2524624, y: 5.025881, z: 2.9800706}
-    PortionsPerItem: 48
+    Size: {x: 7.281906, y: 5.0282717, z: 2.9803116}
+    PortionsPerItem: 1506
     OverrideCategory: 0
     Category: 0
   - Product: {fileID: 11400000, guid: 6eaf954b6c570f8498852cca74690764, type: 2}
     Prefab: {fileID: 1613013362532605492, guid: cfe95faad15766244be6c24a03196da7, type: 3}
     Source: 0
     OnPallet: 0
-    Size: {x: 4.532983, y: 3.074583, z: 1.8630016}
-    PortionsPerItem: 48
+    Size: {x: 4.550703, y: 3.0785575, z: 1.8629724}
+    PortionsPerItem: 360
     OverrideCategory: 0
     Category: 0
   - Product: {fileID: 11400000, guid: 48a5cc838663f9b42a59df545f2fd8e1, type: 2}
@@ -171,7 +187,7 @@ MonoBehaviour:
     Prefab: {fileID: 4391293112969524623, guid: 58595e1cfc887744aaf36667be36d06d, type: 3}
     Source: 0
     OnPallet: 0
-    Size: {x: 0.47241905, y: 0.3241001, z: 0.41827017}
+    Size: {x: 2.3620954, y: 1.6205006, z: 2.0913508}
     PortionsPerItem: 0
     OverrideCategory: 0
     Category: 0
@@ -272,7 +288,7 @@ MonoBehaviour:
     OverrideCategory: 0
     Category: 0
   - Product: {fileID: 11400000, guid: fd96c6055fd826f468dad0fe258dc0d0, type: 2}
-    Prefab: {fileID: 3175018364801170044, guid: 0870c2e663c2d2f49ab1cff7af8d8054, type: 3}
+    Prefab: {fileID: 559686004939076708, guid: 0870c2e663c2d2f49ab1cff7af8d8054, type: 3}
     Source: 1
     OnPallet: 1
     Size: {x: 0.85019934, y: 1.1760001, z: 0.8500693}

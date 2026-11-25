@@ -15,9 +15,10 @@ MonoBehaviour:
   Title: "\u041C\u0435\u0440\u0435\u043D\u0433\u0430"
   Driver: 0
   Base: {fileID: 11400000, guid: b455449fcae564c45a0553b63157c710, type: 2}
+  BaseAlt: {fileID: 0}
   BaseState: 0
-  BaseAmount: 4
-  BaseUnit: 4
+  BaseAmount: 1
+  BaseUnit: 0
   BaseFillsContainer: 0
   BaseMinFill: 0.9
   PerContainer: 0
@@ -25,18 +26,39 @@ MonoBehaviour:
   Ingredients:
   - Product: {fileID: 11400000, guid: b128facffd950224980d7a2a3036c3ad, type: 2}
     Alt: {fileID: 0}
-    Amount: 2
-    Unit: 2
+    Amount: 1
+    Unit: 0
     PortionsPerPiece: 0
     CleanOnly: 0
     State: 0
     Reduces: 0
-    Strictness: 1
+    Secret: 0
+    Strictness: 0
     Need: 0
     Pain: 0
+    MinPortions: 0
+    OwnTolerance: 0
+    MinSlack: 0
+  - Product: {fileID: 11400000, guid: 0231f5b8db8dfe94d8bcdbbce6dbe7a8, type: 2}
+    Alt: {fileID: 0}
+    Amount: 0
+    Unit: 0
+    PortionsPerPiece: 0
+    CleanOnly: 0
+    State: 0
+    Reduces: 0
+    Secret: 1
+    Strictness: 0
+    Need: 0
+    Pain: 0
+    MinPortions: 1
+    OwnTolerance: 0
+    MinSlack: 1
   OrderMatters: 0
   OnlyThese: 1
-  Tolerance: 0.25
+  Tolerance: 0.3
+  SmallExtras: []
+  SmallExtraShare: 0.1
   Steps:
   - Kind: 6
     Seconds: 10
@@ -44,4 +66,5 @@ MonoBehaviour:
     VolumeK: 2.5
   Result: {fileID: 11400000, guid: 650301a3670c6d04999b726747d4d67e, type: 2}
   IsMistake: 0
+  FailsToSlop: 0
   MeasureVersion: 2

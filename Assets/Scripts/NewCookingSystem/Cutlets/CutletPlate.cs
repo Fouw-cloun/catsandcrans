@@ -7,7 +7,7 @@ namespace CatCooks.Food
     /// На тарелку: жареную котлету (положить/бросить — лежит собой), мастерком — картофельное пюре.
     /// Звёзды (лучшая котлета на тарелке):
     ///   1 — жареная котлета на тарелке;   2 — обе стороны в зелёной зоне (не недожарена и не пережарена);
-    ///   3 — в панировке;   4 — жарилась на сливочном И подсолнечном масле;   5 — пюре рядом (от 2 порций).
+    ///   3 — в панировке;   4 — прожарена внутри 71–91 °C (щуп);   5 — гладкое пюре рядом, одна лопата (6 порций).
     /// Сгорела — максимум 1. Подсказка над тарелкой (видно с 8 м).
     /// </summary>
     [RequireComponent(typeof(Cookware))]
@@ -66,14 +66,14 @@ namespace CatCooks.Food
                     ProductDef d = db.Get(v.Product);
                     if (d == null || string.IsNullOrEmpty(d.Title)) continue;
                     string t = d.Title.Trim().ToLowerInvariant();
-                    if (t.Contains("пюре") || (t.StartsWith("картоф") && v.State == FoodState.Puree)) _pureeHave += v.Count;
+                    if (t == CookRecipeBook.Puree.Title.ToLowerInvariant()) _pureeHave += v.Count;            // v46: только гладкое пюре (с комочками и плохое — не в зачёт)
                 }
             Stars = _best != null ? Score(_best, _pureeHave) : 0;
             if (Stars != _lastStars)
             {
                 if (_log && Stars > 0 && FishNet.InstanceFinder.IsServerStarted)
                     Debug.Log($"[Котлеты] «{name}»: {Stars}★ — {(_best.Burnt ? "сгорела" : _best.InGoldBoth ? "золотая с двух сторон" : "прожарка не в зоне")}, " +
-                              $"{(_best.Breaded ? "в панировке" : "без панировки")}, {(_best.BothFats ? "на двух маслах" : "на одном масле")}, пюре {_pureeHave}", this);
+                              $"{(_best.Breaded ? "в панировке" : "без панировки")}, внутри {_best.CoreC:0} °C{(Juicy(_best) ? " ✔" : "")}, пюре {_pureeHave}", this);
                 _lastStars = Stars;
             }
         }
@@ -85,10 +85,16 @@ namespace CatCooks.Food
             int s = 1;
             if (p.InGoldBoth) s++;
             if (p.Breaded) s++;
-            if (p.BothFats) s++;
-            if (puree >= _puree) s++;
+            if (Juicy(p)) s++;                                                       // v46: прожарена внутри, не пересушена
+            if (puree >= PureeNeed) s++;
             return s;
         }
+
+        /// <summary>v46: внутри 71…91 °C — готова и сочная (щуп).</summary>
+        private static bool Juicy(CutletPatty p) => p.CoreC >= CutletPatty.CoreDoneC && p.CoreC < CutletPatty.CoreDryC;
+
+        /// <summary>v46: пюре на тарелку — одна лопата (6 порций).</summary>
+        private int PureeNeed => Mathf.Max(_puree, CookRecipeBook.Puree.PlatePortions);
 
         private static GUIStyle _style;
 
@@ -105,9 +111,9 @@ namespace CatCooks.Food
             if (sp.z <= 0f) return;
             if (_style == null) _style = new GUIStyle(GUI.skin.box) { alignment = TextAnchor.MiddleCenter, fontSize = 13, wordWrap = false, richText = true };
             string text;
-            if (_best == null) text = $"Пюре {Mark(_pureeHave >= _puree)} — положи жареную котлету";
+            if (_best == null) text = $"Пюре {Mark(_pureeHave >= PureeNeed)} ({_pureeHave}/{PureeNeed}) — положи жареную котлету";
             else if (!_best.FriedBoth) text = "Котлета не дожарена — обратно на сковороду";
-            else text = $"Котлета {(_best.Burnt ? "<color=#FF8A6A>сгорела</color>" : Mark(_best.InGoldBoth) + " золотая")} · панировка {Mark(_best.Breaded)} · два масла {Mark(_best.BothFats)} · пюре {Mark(_pureeHave >= _puree)}" +
+            else text = $"Котлета {(_best.Burnt ? "<color=#FF8A6A>сгорела</color>" : Mark(_best.InGoldBoth) + " золотая")} · панировка {Mark(_best.Breaded)} · внутри {Mark(Juicy(_best))} · пюре {Mark(_pureeHave >= PureeNeed)}" +
                         (Stars > 0 ? "   " + new string('★', Stars) + new string('☆', 5 - Stars) : "");
             Vector2 size = _style.CalcSize(new GUIContent(text));
             GUI.Box(new Rect(sp.x - size.x * 0.5f - 4f, Screen.height - sp.y - size.y, size.x + 8f, size.y + 4f), text, _style);

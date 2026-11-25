@@ -59,6 +59,8 @@ namespace CatCooks.Food
         [Range(0f, 0.5f)][SerializeField] private float _contactMargin = 0.12f;
         [Tooltip("Жидкость внутри остужает металл: где вода — ковш краснеет, но не желтеет")]
         [SerializeField] private bool _liquidCools = true;
+        [Tooltip("v70: весь металл отдаёт жар внутрь (барабан бетономешалки: приём — только горловина, а греется весь)")]
+        [SerializeField] private bool _contactAll = false;
         [Range(0.2f, 1f)][SerializeField] private float _wetMaxHeat = 0.55f;
 
         [Header("Вид")]
@@ -266,7 +268,7 @@ namespace CatCooks.Food
                     }
                     // Касается ли содержимого.
                     Vector3 w = transform.TransformPoint(p);
-                    bool touch = hasCav ? cav.Contains(w) : w.y < mouthY;
+                    bool touch = _contactAll || (hasCav ? cav.Contains(w) : w.y < mouthY);
                     if (touch)
                     {
                         int j = Idx(Mathf.RoundToInt(g.x), Mathf.RoundToInt(g.y), Mathf.RoundToInt(g.z));

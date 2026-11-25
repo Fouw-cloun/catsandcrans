@@ -73,6 +73,9 @@ namespace CatCooks.Food
             [Tooltip("Перебор уваривается: больше нормы — можно (жидкое льётся как льётся: сливки, молоко), " +
                      "лишнее выкипит на огне в шаге «Уваривать» / «Варить» / «Варить помешивая», пока не останется норма")]
             public bool Reduces;
+            [Tooltip("v85: ДЕТАЛЬ С ЧЕРТЕЖА — во всплывающей подсказке над тарой её нет, и без неё рецепт идёт. " +
+                     "Положил как на чертеже — блюдо идеальное, нет — оценка ниже. Соль и перец — такие же сами")]
+            public bool Secret;
 
             [Header("Допуски (новые меры v2)")]
             [Tooltip("Строгость: насколько точно попасть в количество. «Старый допуск» — как раньше, по Tolerance рецепта")]
@@ -81,6 +84,14 @@ namespace CatCooks.Food
             public FoodIngredientNeed Need;
             [Tooltip("С какой стороны ошибка больнее: там зона «допустимо» вдвое уже (соль — больнее много)")]
             public FoodPainSide Pain;
+
+            [Header("v31: специи и мелочь")]
+            [Tooltip("Не меньше стольких порций, даже на маленький замес (соль — 1 щепотка). 0 — без минимума")]
+            [Min(0)] public int MinPortions;
+            [Tooltip("Свой допуск (0.5 = ±50%). 0 — как у рецепта")]
+            [Range(0f, 1f)] public float OwnTolerance;
+            [Tooltip("Допуск не меньше стольких порций (соль ±1 щепотка). 0 — только процентом")]
+            [Min(0)] public int MinSlack;
 
             /// <summary>Сколько порций в amount единиц этого ингредиента.</summary>
             public int ToPortions(float amount) =>
@@ -119,6 +130,8 @@ namespace CatCooks.Food
         [Header("Основа")]
         [Tooltip("Жидкая/главная основа (Сливки). Пусто — рецепт без основы")]
         public ProductDef Base;
+        [Tooltip("v33: вторая основа — засчитывается вместе с первой (говяжий + свиной фарш — в любой пропорции)")]
+        public ProductDef BaseAlt;
         [Tooltip("Основа считается только в этом состоянии (картофель — только «Пюре»). Пусто (None) — в любом")]
         public FoodState BaseState = FoodState.None;
         [Min(0f)] public float BaseAmount = 1f;
@@ -145,6 +158,20 @@ namespace CatCooks.Food
         [Tooltip("Допуск по количеству (0 — только идеально, 0.15 = ±15%). На будущее — оценка блюда")]
         [Range(0f, 0.5f)] public float Tolerance = 0f;
 
+        [Tooltip("v31: можно немного этого лишнего (молоко в фарше) — до Small Extra Share от всего в таре; вмешивается в результат")]
+        public List<ProductDef> SmallExtras = new List<ProductDef>();
+        [Range(0f, 0.5f)] public float SmallExtraShare = 0.1f;
+
+        /// <summary>v33: это основа (или вторая основа)?</summary>
+        public bool IsBase(ushort product) => (Base != null && Base.Id == product) || (BaseAlt != null && BaseAlt.Id == product);
+
+        public bool IsSmallExtra(ushort product)
+        {
+            if (SmallExtras == null) return false;
+            foreach (ProductDef d in SmallExtras) if (d != null && d.Id == product) return true;
+            return false;
+        }
+
         [Header("Обработки по порядку")]
         public List<Step> Steps = new List<Step>();
 
@@ -152,6 +179,8 @@ namespace CatCooks.Food
         public ProductDef Result;
         [Tooltip("Это ОШИБКА повара (перебил меренгу): аналитик не подсказывает «сделай это»")]
         public bool IsMistake;
+        [Tooltip("v35: перемешал не по рецепту (за допуском даже «плохого») — через время всё превращается в «Бурду»")]
+        public bool FailsToSlop;
 
         [Header("Служебное")]
         [Tooltip("Версия системы мер, под которую переведён рецепт (FoodUnits.Version). 0 — старые меры (ведро 30). " +
@@ -171,6 +200,7 @@ namespace CatCooks.Food
         public bool Uses(ushort product)
         {
             if (Base != null && Base.Id == product) return true;
+            if (BaseAlt != null && BaseAlt.Id == product) return true;
             foreach (Ingredient i in Ingredients)
                 if ((i.Product != null && i.Product.Id == product) || (i.Alt != null && i.Alt.Id == product)) return true;
             foreach (Step s in Steps)

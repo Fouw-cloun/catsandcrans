@@ -106,6 +106,9 @@ public class PlayerInteractor : NetworkBehaviour
         if (Input.GetKeyDown(KeyCode.F)) TryInteract();
         if (Input.GetKeyDown(KeyCode.G)) TryDrop();
 
+        // v36: предмет сам читает мышь (лепка котлеты в лапах) — не бросать и не применять
+        if (_hand.HasItem && _hand.HeldItem.CapturesMouse) { _charging = false; return; }
+
         HandleChargedPrimary();
 
         if (Input.GetMouseButtonDown(1)) TryUse(false, 1f);
@@ -269,18 +272,20 @@ public class PlayerInteractor : NetworkBehaviour
     {
         if (owner == null) return;
 
-        // Валидация дистанции до машины-владельца.
-        if (Vector3.Distance(transform.position, owner.transform.position) > _reach + 4f)
-            return;
-
         // Находим нужную часть среди частей машины по PartId и применяем.
+        // v29.8: дистанция — до САМОЙ части (длинная труба: её корень может быть за 30 м, а выход — рядом).
         foreach (IVehiclePart part in owner.GetComponentsInChildren<IVehiclePart>(true))
         {
-            if (part.PartId == partId)
+            if (part.PartId != partId) continue;
+            Vector3 at = part is Component pc ? pc.transform.position : owner.transform.position;
+            if (Vector3.Distance(transform.position, at) > _reach + 4f &&
+                Vector3.Distance(transform.position, owner.transform.position) > _reach + 4f)
             {
-                part.ServerUse(this);
+                Debug.Log($"[F] часть {partId} у «{owner.name}» далеко — не дотянуться", this);
                 return;
             }
+            part.ServerUse(this);
+            return;
         }
     }
 
@@ -302,9 +307,58 @@ public class PlayerInteractor : NetworkBehaviour
 
     private void TryUse(bool primary, float charge)
     {
-        if (!_hand.HasItem) return;
+        if (!_hand.HasItem)
+        {
+            if (primary) TryPaw();                                               // v29.9: пустая лапа — шлепок
+            return;
+        }
         Transform origin = AimOrigin;
         CmdUse(primary, origin.position, origin.forward, charge);
+    }
+
+    // ───────── v29.9: ШЛЕПОК ЛАПОЙ (ЛКМ с пустой рукой) — обезвредить крысу ─────────
+
+    private float _pawLocalAt;
+
+    private void TryPaw()
+    {
+        if (Time.time < _pawLocalAt) return;
+        _pawLocalAt = Time.time + .35f;
+        Transform origin = AimOrigin;
+        CmdPaw(origin.position, origin.forward);
+    }
+
+    private float _pawServerAt;
+
+    [ServerRpc]
+    private void CmdPaw(Vector3 origin, Vector3 direction)
+    {
+        if (Time.time < _pawServerAt) return;
+        _pawServerAt = Time.time + .3f;
+        if ((origin - transform.position).sqrMagnitude > 9f) origin = transform.position + Vector3.up;   // защита от чужих координат
+        direction = direction.sqrMagnitude > .001f ? direction.normalized : transform.forward;
+        Vector3 flat = Vector3.ProjectOnPlane(direction, Vector3.up).normalized;
+        if (flat.sqrMagnitude < .01f) flat = transform.forward;
+
+        // v36: котлеты — лапой взять комок фарша из тары / перевернуть котлету в лотке с сухарями
+        if (CatCooks.Food.CutletPatty.ServerPawUse(this, origin, direction)) return;
+
+        // крыса маленькая и у ног: берём ближайшую впереди (конус), а не точное попадание лучом
+        CCRatMob best = null; float bestScore = float.MaxValue;
+        foreach (CCRatMob rat in CCRatMob.All)
+        {
+            if (rat == null || !rat.IsServerInitialized) continue;
+            Vector3 to = rat.transform.position + Vector3.up * .1f - origin;
+            float dist = to.magnitude;
+            if (dist > _reach + .3f) continue;
+            Vector3 toFlat = Vector3.ProjectOnPlane(to, Vector3.up);
+            float ang = toFlat.sqrMagnitude < .01f ? 0f : Vector3.Angle(flat, toFlat);
+            if (ang > 55f) continue;
+            float score = dist + ang * .02f;
+            if (score < bestScore) { bestScore = score; best = rat; }
+        }
+        if (best != null && best.ServerKnock(flat, transform.position)) return;
+        if (CCRatMob.All.Count > 0) Debug.Log("[Лапа] шлёп — мимо", this);
     }
 
     [ServerRpc]

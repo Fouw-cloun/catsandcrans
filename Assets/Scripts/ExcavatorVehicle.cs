@@ -46,6 +46,9 @@ public class ExcavatorVehicle : TrackedVehicle, ICCVehicleHelp
     [Header("Оси шарниров относительно импортной позы")]
     public Vector3 boomAxis = Vector3.right, armAxis = Vector3.right, bucketAxis = Vector3.right;
     public bool WorkMode => _workMode.Value;
+    /// <summary>v29.8: угол ковша (сервер / сеть). T — от себя (растёт), R — к себе.</summary>
+    public float BucketAngle => _bucketAngle.Value;
+    public Vector2 BucketLimit => _bucketLimit;
     public string ControlHelp => $"Tab: {(WorkMode ? "РАБОТА" : "ЕЗДА")} | WASD: ход / поворот\n" +
         $"{modeKey}: режим • работа: {towerLeftKey}/{towerRightKey} башня, {boomUpKey}/{boomDownKey} стрела, " +
         $"{armInKey}/{armOutKey} рукоять, {bucketInKey}/{bucketOutKey} ковш\nSpace: тормоз • F: выйти • H: подсказка";
@@ -136,10 +139,107 @@ public class ExcavatorVehicle : TrackedVehicle, ICCVehicleHelp
         float arm = (Input.GetKey(armOutKey) ? 1f : 0f) - (Input.GetKey(armInKey) ? 1f : 0f);
         float bucket = (Input.GetKey(bucketOutKey) ? 1f : 0f) - (Input.GetKey(bucketInKey) ? 1f : 0f);
 
+        float oT = _localTower, oB = _localBoom, oA = _localArm, oK = _localBucket;
         _localTower = Mathf.Repeat(_localTower + tower * _towerSpeed * dt + 180f, 360f) - 180f; // башня крутится свободно, без предела
         _localBoom = Mathf.Clamp(_localBoom + boom * _armSpeed * dt, _boomLimit.x, _boomLimit.y);
         _localArm = Mathf.Clamp(_localArm + arm * _armSpeed * dt, _armLimit.x, _armLimit.y);
         _localBucket = Mathf.Clamp(_localBucket + bucket * _armSpeed * dt, _bucketLimit.x, _bucketLimit.y);
+
+        // v33: рука и насадки упираются в стены, тару, технику — не проходят насквозь
+        if (armCollides && _armBaseCaptured && (tower != 0f || boom != 0f || arm != 0f || bucket != 0f))
+        {
+            float before = Penetration(oT, oB, oA, oK);
+            float after = Penetration(_localTower, _localBoom, _localArm, _localBucket);
+            if (after > before + .01f)
+            {
+                // пробуем по одному суставу: что не упирается — двигаем
+                float nT = _localTower, nB = _localBoom, nA = _localArm, nK = _localBucket;
+                _localTower = oT; _localBoom = oB; _localArm = oA; _localBucket = oK;
+                if (nT != oT && Penetration(nT, oB, oA, oK) <= before + .01f) _localTower = nT;
+                if (nB != oB && Penetration(_localTower, nB, oA, oK) <= before + .01f) _localBoom = nB;
+                if (nA != oA && Penetration(_localTower, _localBoom, nA, oK) <= before + .01f) _localArm = nA;
+                if (nK != oK && Penetration(_localTower, _localBoom, _localArm, nK) <= before + .01f) _localBucket = nK;
+            }
+            PoseArm(_visTower, _visBoom, _visArm, _visBucket);
+        }
+    }
+
+    /// <summary>Что рука не считает препятствием (мини-экскаватор: груз в клещах).</summary>
+    protected virtual bool ArmIgnores(Collider o) => false;
+
+    [Header("v33: Рука упирается")]
+    [Tooltip("Стрела, рука и насадки не проходят сквозь стены, тару и технику")]
+    public bool armCollides = true;
+    private Collider[] _armCols;
+    private readonly Collider[] _armHits = new Collider[32];
+
+    private void PoseArm(float t, float b, float a, float k)
+    {
+        if (_tower != null) _tower.localRotation = _towerBaseRot * Quaternion.AngleAxis(t, _towerAxis);
+        if (_boom != null) _boom.localRotation = _boomBaseRot * Quaternion.AngleAxis(b, boomAxis);
+        if (_arm != null) _arm.localRotation = _armBaseRot * Quaternion.AngleAxis(a, armAxis);
+        if (_bucket != null) _bucket.localRotation = _bucketBaseRot * Quaternion.AngleAxis(k, bucketAxis);
+    }
+
+    /// <summary>
+    /// v33b: у насадок часто нет своих коллайдеров (одни модели) — делаем им «щупы»: невидимые триггер-коробки
+    /// по каждому мешу руки. Физике не мешают (триггеры), служат только для проверки «упёрлась ли».
+    /// </summary>
+    private Collider[] BuildArmProbes(Transform root)
+    {
+        var list = new System.Collections.Generic.List<Collider>();
+        foreach (Collider c in root.GetComponentsInChildren<Collider>(true))
+            if (c != null && !c.isTrigger && !(c is MeshCollider mc && !mc.convex)) list.Add(c);
+        foreach (MeshFilter mf in root.GetComponentsInChildren<MeshFilter>(true))
+        {
+            if (mf.sharedMesh == null || mf.GetComponent<Renderer>() == null) continue;
+            if (mf.GetComponentInParent<CatCooks.Food.FoodHeapRenderer>() != null) continue;
+            Bounds b = mf.sharedMesh.bounds;
+            if (b.size.sqrMagnitude < 1e-6f) continue;
+            var go = new GameObject("ArmProbe (auto)") { hideFlags = HideFlags.DontSave, layer = 2 };   // Ignore Raycast
+            go.transform.SetParent(mf.transform, false);
+            var bc = go.AddComponent<BoxCollider>();
+            bc.isTrigger = true; bc.center = b.center; bc.size = b.size * .92f;              // чуть меньше модели — не цепляет краем
+            list.Add(bc);
+        }
+        return list.ToArray();
+    }
+
+    /// <summary>Насколько рука в этой позе влезла в чужое твёрдое (сумма глубин, м).</summary>
+    private float Penetration(float t, float b, float a, float k)
+    {
+        Transform root = _boom != null ? _boom : _tower;
+        if (root == null) return 0f;
+        if (_armCols == null) _armCols = BuildArmProbes(root);
+        PoseArm(t, b, a, k);
+        Physics.SyncTransforms();
+        float sum = 0f;
+        foreach (Collider c in _armCols)
+        {
+            if (c == null || !c.enabled || !c.gameObject.activeInHierarchy) continue;
+            Bounds bb = c.bounds;
+            int n = Physics.OverlapBoxNonAlloc(bb.center, bb.extents, _armHits, Quaternion.identity, ~0, QueryTriggerInteraction.Ignore);
+            for (int i = 0; i < n; i++)
+            {
+                Collider o = _armHits[i];
+                if (o == null || o.transform.IsChildOf(transform) || !Solid(o)) continue;
+                if (Physics.ComputePenetration(c, c.transform.position, c.transform.rotation, o, o.transform.position, o.transform.rotation, out _, out float d))
+                    sum += d;
+            }
+        }
+        return sum;
+    }
+
+    /// <summary>Во что упираемся: статика, тара, тяжёлое (техника, станки). Еду, людей, лёгкие предметы — двигаем.</summary>
+    private bool Solid(Collider o)
+    {
+        if (ArmIgnores(o)) return false;
+        if (o.GetComponentInParent<CatCooks.Food.FoodPiece>() != null || o.GetComponentInParent<CatCooks.Food.FoodHeap>() != null) return false;
+        if (o.GetComponentInParent<PlayerInteractor>() != null || o is CharacterController) return false;
+        if (o.GetComponentInParent<CatCooks.Food.Cookware>() != null)
+            return !(o is MeshCollider mc && mc.convex);                    // выпуклая «оболочка» тары закрывает и нутро — по ней не упираемся, только по стенкам
+        Rigidbody rb = o.attachedRigidbody;
+        return rb == null || rb.isKinematic || rb.mass >= 400f;
     }
 
     protected override void DriverTick()

@@ -55,6 +55,9 @@ namespace CatCooks.Food.Tools
                  "переключение вручную, прямо здесь.")]
         [SerializeField] private GrindMode _mode = GrindMode.Grated;
 
+        [Tooltip("v29: надпись режима над кнопкой режима (TextMesh). Пусто — без надписи")]
+        [SerializeField] private TextMesh _modeLabel;
+
         [Header("Выход")]
         [SerializeField] private Transform _outlet;
         [Tooltip("Префаб кучки для каждого режима — тот же FoodHeap, только с разным " +
@@ -72,7 +75,7 @@ namespace CatCooks.Food.Tools
         {
             get
             {
-                switch (_mode)
+                switch (CurrentMode)
                 {
                     // Вид кучки всё равно выберется по продукту (FoodHeapLook) — префаб режима нужен
                     // только как «тело» кучки, поэтому при пустом слоте берём любой заполненный.
@@ -172,6 +175,7 @@ namespace CatCooks.Food.Tools
 
         // ───────── сеть ─────────
         private readonly SyncVar<bool> _on = new SyncVar<bool>(false);
+        private readonly SyncVar<byte> _modeNet = new SyncVar<byte>(255);          // v29: режим с кнопки (255 — как в инспекторе)
         private readonly SyncVar<ushort> _queued = new SyncVar<ushort>(0);
         private readonly SyncVar<bool> _outputting = new SyncVar<bool>(false);
         // Что сейчас сыплется — чтобы стружка у всех была цвета продукта.
@@ -199,6 +203,71 @@ namespace CatCooks.Food.Tools
         private Color _lastColor = new Color(0.9f, 0.85f, 0.7f);
 
         public bool IsOn => _on.Value;
+
+        // ───────────────────────── v29: РЕЖИМЫ С КНОПКИ ─────────────────────────
+
+        /// <summary>Текущий режим (кнопка режима переключает у всех).</summary>
+        public GrindMode CurrentMode => _modeNet.Value == 255 ? _mode : (GrindMode)_modeNet.Value;
+        public int ModeVersion { get; private set; }
+
+        private static readonly GrindMode[] ModeCycle = { GrindMode.Puree, GrindMode.Sticks, GrindMode.Cubes, GrindMode.Grated };
+
+        public static string ModeTitle(GrindMode m)
+        {
+            switch (m)
+            {
+                case GrindMode.Puree: return "ПЮРЕ / ФАРШ";
+                case GrindMode.Sticks: return "КУСОЧКИ";
+                case GrindMode.Cubes: return "КУБИКИ";
+                default: return "ТЁРТОЕ";
+            }
+        }
+
+        /// <summary>Каким процессом станок обрабатывает продукт в этом режиме.</summary>
+        private FoodProcess ModeProcess(GrindMode m)
+        {
+            switch (m)
+            {
+                case GrindMode.Puree: return FoodProcess.Mash;
+                case GrindMode.Sticks:
+                case GrindMode.Cubes: return FoodProcess.Cut;
+                default: return _process != FoodProcess.None ? _process : FoodProcess.Grate;
+            }
+        }
+
+        [Server]
+        public void ServerNextMode()
+        {
+            int i = System.Array.IndexOf(ModeCycle, CurrentMode);
+            GrindMode next = ModeCycle[(i + 1 + ModeCycle.Length) % ModeCycle.Length];
+            _modeNet.Value = (byte)next;
+            if (_log) Debug.Log($"[Измельчитель] режим: {ModeTitle(next)}", this);
+        }
+
+        [Server]
+        public void ServerToggle() => ServerSetOn(!_on.Value);
+
+        [Server]
+        public void ServerSetMode(GrindMode m)
+        {
+            if (CurrentMode == m) return;
+            _modeNet.Value = (byte)m;
+            if (_log) Debug.Log($"[Измельчитель] режим: {ModeTitle(m)}", this);
+        }
+
+        private GrindMode _shownMode = (GrindMode)255;
+
+        private void UpdateModeLabel()
+        {
+            GrindMode m = CurrentMode;
+            if (m == _shownMode) return;
+            if (_shownMode != (GrindMode)255) ModeVersion++;
+            _shownMode = m;
+            if (_modeLabel == null) return;
+            _modeLabel.text = ModeTitle(m);
+            _modeLabel.color = m == GrindMode.Puree ? new Color(1f, 0.55f, 0.45f) : m == GrindMode.Sticks ? new Color(1f, 0.85f, 0.35f)
+                             : m == GrindMode.Cubes ? new Color(0.5f, 0.9f, 1f) : new Color(0.75f, 1f, 0.55f);
+        }
         public int QueuedPortions => _queued.Value;
 
         // ───────────────────────── КНОПКИ ─────────────────────────
@@ -236,13 +305,15 @@ namespace CatCooks.Food.Tools
 
             if (!ResolveOutput(db, piece, out ushort outProduct, out FoodState outState, out string how))
             {
-                Reject(piece, $"«{FoodStateInfo.NameOf(piece.State)}» не {FoodStateInfo.NameOf(_process)}" +
+                Reject(piece, $"«{FoodStateInfo.NameOf(piece.State)}» не {FoodStateInfo.NameOf(ModeProcess(CurrentMode))}" +
                               (_allowMince ? " и не мелется в фарш" : "") + " — сначала подготовь (почисти / разделай)");
                 return;
             }
             // мясо в фарш: кусок туши — это много фарша (по размеру куска), а не одна порция
-            int portions = piece.Count;
-            if ((outState == FoodState.Minced && how.StartsWith("в фарш")) || how.StartsWith("соломкой")) portions = Mathf.Max(portions, MeatPortions(piece));
+            int portions = FoodMeasure.PiecePortions(piece);                        // v33: единая мерка (целая луковица ≈ 4, долька — 1)
+            if ((outState == FoodState.Minced && how.StartsWith("в фарш")) || how.StartsWith("соломкой") ||
+                ((how.StartsWith("кусочками") || how.StartsWith("кубиками")) && MeatMince(db, piece, out _)))
+                portions = Mathf.Max(portions, MeatPortions(piece));
             portions = Mathf.Min(portions, _hopperCapacity);
             if (_queued.Value + portions > _hopperCapacity)
             {
@@ -266,6 +337,11 @@ namespace CatCooks.Food.Tools
         private bool ResolveOutput(FoodDatabase db, FoodPiece piece, out ushort product, out FoodState state, out string how)
         {
             product = piece.ProductId; state = piece.State; how = "";
+            GrindMode mode = CurrentMode;
+            FoodProcess proc = ModeProcess(mode);
+            // v29: режим «кусочки / кубики» — сначала резать (мясо тоже: кусочками, если таблица умеет)
+            if ((mode == GrindMode.Sticks || mode == GrindMode.Cubes) && db.Table.TryGet(piece.ProductId, piece.State, FoodProcess.Cut, out FoodTransition ct))
+            { state = ct.To; how = mode == GrindMode.Cubes ? "кубиками" : "кусочками"; return true; }
             // Бефстроганов: ОТБИТАЯ кувалдой говядина — соломкой («Говядина соломкой»), а не в фарш
             if (piece.State == FoodState.Pounded && BeefStrips(db, piece, out ushort sp))
             { product = sp; state = FoodState.Pieces; how = "соломкой (отбитая говядина)"; return true; }
@@ -284,8 +360,12 @@ namespace CatCooks.Food.Tools
             // Пельмени: любой сырой кусок говядины / свинины (части новой туши — лопатка, шея, корейка…) — в общий фарш
             if (_allowMince && MeatMince(db, piece, out ushort mp))
             { product = mp; state = FoodState.Minced; how = "в фарш (кусок туши)"; return true; }
-            if (db.Table.TryGet(piece.ProductId, piece.State, _process, out FoodTransition t))
-            { state = t.To; how = FoodStateInfo.NameOf(_process); return true; }
+            if (db.Table.TryGet(piece.ProductId, piece.State, proc, out FoodTransition t))
+            { state = t.To; how = FoodStateInfo.NameOf(proc); return true; }
+            // v29: этот режим продукт не берёт — пробуем другие, чтобы станок не выплёвывал зря
+            foreach (FoodProcess alt in new[] { FoodProcess.Grate, FoodProcess.Mash, FoodProcess.Cut })
+                if (alt != proc && db.Table.TryGet(piece.ProductId, piece.State, alt, out FoodTransition at))
+                { state = at.To; how = FoodStateInfo.NameOf(alt) + " (режим не подошёл)"; return true; }
             if (_allowMince && db.Table.TryGet(piece.ProductId, piece.State, FoodProcess.Mince, out FoodTransition m))
             { state = m.To; how = "в фарш"; return true; }
             return false;
@@ -341,11 +421,43 @@ namespace CatCooks.Food.Tools
         private static bool MeatMince(FoodDatabase db, FoodPiece piece, out ushort product)
         {
             product = 0;
-            ProductDef p = piece.Def;
+            if (piece == null) return false;
+            FoodState st = piece.State;
+            // v33: остаток туши (1–3 куска — окорок, пара окороков) мелется как разделанный кусок; целая туша — нет (сначала пилить)
+            if (st == FoodState.Carcass)
+            {
+                FoodCarcass fc = piece.GetComponent<FoodCarcass>();
+                if (fc == null || fc.PartsLeft > 3) return false;
+                st = FoodState.Butchered;
+            }
+            return MeatMinceDef(db, piece.Def, st, out product);
+        }
+
+        /// <summary>v29.5: фарш из СОДЕРЖИМОГО тары (мясо, которое уже лежит порциями): продукт + состояние → фарш.</summary>
+        public static bool MinceOfContent(ushort productId, FoodState state, out ushort product, out FoodState outState)
+        {
+            product = 0; outState = FoodState.None;
+            FoodDatabase db = FoodDatabase.Instance;
+            if (db == null || state == FoodState.Minced) return false;
+            foreach (FoodRecipeDef r in db.Recipes)
+            {
+                if (r == null || r.Process != FoodProcess.Mince || r.ResultProduct == null || r.Needs.Count != 1) continue;
+                FoodNeed nd = r.Needs[0];
+                if (nd.Product == null || nd.Product.Id != productId) continue;
+                if (nd.State != FoodState.None && nd.State != state) continue;
+                product = r.ResultProduct.Id; outState = FoodState.Minced; return true;
+            }
+            if (MeatMinceDef(db, db.Get(productId), state, out ushort mp)) { product = mp; outState = FoodState.Minced; return true; }
+            return false;
+        }
+
+        private static bool MeatMinceDef(FoodDatabase db, ProductDef p, FoodState s, out ushort product)
+        {
+            product = 0;
             if (p == null || string.IsNullOrEmpty(p.Title)) return false;
             string t = p.Title.Trim().ToLowerInvariant();
             if (t.Contains("фарш") || t.Contains("кост") || t.Contains("сало")) return false;   // сало — отдельный продукт (борщ, копчение), не фарш
-            FoodState s = piece.State;
+            if (t.Contains("ребр") || t.Contains("рёбр")) return false;                          // v30: рёбра — на гриль, не в фарш
             if (s != FoodState.Raw && s != FoodState.Washed && s != FoodState.Butchered && s != FoodState.Pieces && s != FoodState.Pounded) return false;
             int species = -1;                                       // 0 — свинина, 1 — говядина
             MeatCutSettings st = MeatCutSettings.Instance;
@@ -356,8 +468,9 @@ namespace CatCooks.Food.Tools
             }
             if (species < 0)
             {
-                if (t.StartsWith("говяж") || t.StartsWith("говядин")) species = 1;
-                else if (t.StartsWith("свин")) species = 0;
+                // v30: вид — по слову В ЛЮБОМ месте названия («Корейка говяжья», «Шея свиная», «Вырезка телячья»)
+                if (t.Contains("говяж") || t.Contains("говяд") || t.Contains("телят") || t.Contains("телячь")) species = 1;
+                else if (t.Contains("свин")) species = 0;
             }
             if (species < 0) return false;
             string want = species == 1 ? "говяжий фарш" : "свиной фарш";
@@ -370,15 +483,19 @@ namespace CatCooks.Food.Tools
         }
 
         /// <summary>Сколько порций фарша даёт кусок мяса — по объёму куска (габарит мешей), 4–30. Порция ~ 10 л при масштабе мира 4.</summary>
-        private static int MeatPortions(FoodPiece piece)
+        private static int MeatPortions(FoodPiece piece) => MeatAmount(piece);
+
+        /// <summary>
+        /// v29.6: СКОЛЬКО ФАРША ВЫЙДЕТ ИЗ КУСКА (порции = «лапки» на весах). По объёму куска (меши в его осях — поворот не влияет),
+        /// так что большой окорок честно тяжелее маленькой обрези. Весы и мясорубка считают ОДИНАКОВО.
+        /// </summary>
+        public static int MeatAmount(FoodPiece piece)
         {
-            Renderer[] rs = piece.GetComponentsInChildren<Renderer>();
-            if (rs.Length == 0) return 6;
-            Bounds b = rs[0].bounds;
-            for (int i = 1; i < rs.Length; i++) b.Encapsulate(rs[i].bounds);
-            float S = Mathf.Max(0.25f, MeatCutSettings.WorldScale) / 4f;
-            float vol = b.size.x * b.size.y * b.size.z * 0.6f;                    // кусок не коробка — ~60% габарита
-            return Mathf.Clamp(Mathf.RoundToInt(vol / (0.01f * S * S * S)), 4, 30);
+            if (piece == null) return 0;
+            // v30: единая мерка (FoodMeasure: порция = 25 л на экране), без потолка — большая туша честно больше
+            float p = FoodMeasure.Portions(piece.transform, 0.6f);
+            if (p <= 0f) return Mathf.Max(1, piece.Count);
+            return Mathf.Clamp(Mathf.RoundToInt(p * 0.5f) * 2, 2, 998);           // чётное — легче считать на глаз
         }
 
         private void Reject(FoodPiece piece, string why)
@@ -455,7 +572,7 @@ namespace CatCooks.Food.Tools
             Camera cam = Camera.main;
             if (cam == null || (cam.transform.position - transform.position).sqrMagnitude > 64f) return;
             string t = _on.Value
-                ? "ИЗМЕЛЬЧИТЕЛЬ ЗАКЛИНИЛО — стреляет фаршем! Выключи (красная кнопка)"
+                ? "ИЗМЕЛЬЧИТЕЛЬ ЗАКЛИНИЛО — стреляет фаршем! Выключи (кнопка питания)"
                 : $"Измельчитель заклинило — выковыряй мастерком или лопатой (ЛКМ по станку): ещё {_fixLeft.Value}";
             if (_hint == null) { _hint = new GUIStyle(GUI.skin.box) { fontSize = 16, alignment = TextAnchor.MiddleCenter, wordWrap = true }; _hint.normal.textColor = Color.white; }
             float w = Mathf.Min(760f, Screen.width - 40f);
@@ -530,7 +647,7 @@ namespace CatCooks.Food.Tools
             if (_outputMode == OutputMode.Physical)
             {
                 FoodHeap prefab = ActiveHeapPrefab;
-                if (prefab == null) { Debug.LogError($"[Измельчитель] для режима «{_mode}» не назначен префаб кучки", this); return; }
+                if (prefab == null) { Debug.LogError($"[Измельчитель] для режима «{CurrentMode}» не назначен префаб кучки", this); return; }
                 FoodHeap heap = Instantiate(prefab, _outlet.position, _outlet.rotation);
                 heap.ServerPreset(product, state, portions, cook, 100);
                 base.Spawn(heap.gameObject);
@@ -692,7 +809,7 @@ namespace CatCooks.Food.Tools
             }
 
             FoodHeap activePrefab = ActiveHeapPrefab;
-            if (activePrefab == null) { Debug.LogError($"[Измельчитель] для режима «{_mode}» не назначен префаб кучки", this); return; }
+            if (activePrefab == null) { Debug.LogError($"[Измельчитель] для режима «{CurrentMode}» не назначен префаб кучки", this); return; }
             FoodHeap heap = Instantiate(activePrefab, point, Quaternion.identity);
             heap.ServerPreset(product, state, portions, cook, floorClean, true);
             base.Spawn(heap.gameObject);
@@ -712,6 +829,7 @@ namespace CatCooks.Food.Tools
 
         private void UpdateVisual()
         {
+            UpdateModeLabel();
             float target = _on.Value && !_jammed.Value ? 1f : 0f;
             _spin = Mathf.MoveTowards(_spin, target, Time.deltaTime * (_on.Value ? 3f : 1f));
 

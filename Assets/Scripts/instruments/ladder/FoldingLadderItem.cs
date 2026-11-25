@@ -74,6 +74,8 @@ public class FoldingLadderItem : InteractableItem, IClimbable
     [SerializeField] private LayerMask _groundMask = ~0;
     [Tooltip("Наибольший угол падения от вертикали. 90 — плашмя; больше — краем вниз через яму")]
     [Range(30f, 150f)][SerializeField] private float _maxFallAngle = 130f;
+    [Tooltip("Физические тела тяжелее этого (кг) — опора для лестницы (рюмка, бетоновоз). Легче — не опора (ведро, банка)")]
+    [SerializeField] private float _supportMinMass = 40f;
     [SerializeField] private float _fallAccel = 520f;
     [Tooltip("Низ лестницы от ноги, который не проверяется на упор, м")]
     [SerializeField] private float _footSkip = 0.35f;
@@ -458,7 +460,9 @@ public class FoldingLadderItem : InteractableItem, IClimbable
         if (c is CharacterController) return true;
         if (c.GetComponentInParent<FirstPersonController>() != null) return true;
         Rigidbody rb = c.attachedRigidbody;
-        return rb != null && !rb.isKinematic;
+        // v73: раньше ЛЮБОЕ физическое тело было «не опора» — лестница проходила сквозь рюмку, бетоновоз, технику.
+        // Теперь не опора только лёгкое (ведро, банка, инструмент): тяжёлое (рюмка, машина) держит лестницу.
+        return rb != null && !rb.isKinematic && rb.mass < _supportMinMass;
     }
 
     private bool Ground(Vector3 from, float dist, out float y)

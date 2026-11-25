@@ -277,18 +277,30 @@ namespace CatCooks.Food.Supply
                 kinds = SupplyCatalog.Instance != null ? SupplyCatalog.Instance.CrateKinds()
                       : new List<SupplyCatalog.CrateKind> { new SupplyCatalog.CrateKind { Inner = SupplyCrate.DefaultInner, Outer = SupplyCrate.DefaultInner } };
             SupplyCatalog.CrateKind big = kinds[kinds.Count - 1];
-            var byCat = new Dictionary<SupplyCategory, List<SupplyItem>>();
+            // v47: овощи и фрукты — КАЖДЫЙ ПРОДУКТ В СВОЁМ ЯЩИКЕ (лук отдельно, картошка отдельно); остальное — по типу, как было
+            var byCat = new Dictionary<SupplyCategory, List<List<SupplyItem>>>();
+            var byKey = new Dictionary<string, List<SupplyItem>>();
             foreach (SupplyItem it in items)
             {
                 if (it.Pallet || !SupplyCrate.FitsEmpty(it.Size, big.Inner)) { pallet?.Add(it); continue; }
-                if (!byCat.TryGetValue(it.Category, out List<SupplyItem> l)) byCat[it.Category] = l = new List<SupplyItem>();
+                bool own = it.Category == SupplyCategory.Vegetables || it.Category == SupplyCategory.Fruits;
+                string key = (int)it.Category + "|" + (own && it.Product != null ? it.Product.Title : "");
+                if (!byKey.TryGetValue(key, out List<SupplyItem> l))
+                {
+                    byKey[key] = l = new List<SupplyItem>();
+                    if (!byCat.TryGetValue(it.Category, out List<List<SupplyItem>> groups)) byCat[it.Category] = groups = new List<List<SupplyItem>>();
+                    groups.Add(l);
+                }
                 l.Add(it);
             }
             var crates = new List<CratePack>();
             var sizes = new List<Vector3>();
             for (int c = 0; c < SupplyCategories.Count; c++)
             {
-                if (!byCat.TryGetValue((SupplyCategory)c, out List<SupplyItem> rest)) continue;
+                if (!byCat.TryGetValue((SupplyCategory)c, out List<List<SupplyItem>> groups)) continue;
+                groups.Sort((a, b) => string.CompareOrdinal(a.Count > 0 && a[0].Product != null ? a[0].Product.Title : "", b.Count > 0 && b[0].Product != null ? b[0].Product.Title : ""));
+                foreach (List<SupplyItem> rest in groups)
+                {
                 // крупное вниз и первым; одинаковое рядом
                 rest.Sort((x, y) =>
                 {
@@ -318,6 +330,7 @@ namespace CatCooks.Food.Supply
                         if (pack.items.Count == 0) { pallet?.Add(rest[0]); rest.RemoveAt(0); continue; }   // страховка
                     }
                     crates.Add(pack);
+                }
                 }
             }
             return crates;
@@ -483,6 +496,11 @@ namespace CatCooks.Food.Supply
                 Cookware cw = nob.GetComponentInChildren<Cookware>();
                 if (cw != null) cw.ServerAddContent(it.Product.Id, it.Product.StartState, Mathf.Max(1, it.Portions), 0, false);
                 else Debug.LogWarning($"[Доставка] у ведра «{it.Prefab.name}» нет Cookware — «{it.Product.Title}» не налить", nob);
+            }
+            if (it.TrimPortions > 0)                                                   // v31: туша частью (котлеты)
+            {
+                FoodCarcass fc = nob.GetComponent<FoodCarcass>();
+                if (fc != null) fc.ServerTrimTo(it.TrimPortions);
             }
             if (Instance != null) Instance._spawnedItems.Add(nob);
             return nob;

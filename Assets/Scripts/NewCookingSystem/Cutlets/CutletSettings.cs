@@ -15,6 +15,8 @@ namespace CatCooks.Food
         [Min(1)] public int MinHeapPortions = 2;
         [Tooltip("Сколько порций максимум в одном комке — остальное остаётся кучкой")]
         [Min(2)] public int MaxPortions = 8;
+        [Tooltip("v36: сколько порций фарша берёт лапа из тары (ЛКМ по таре с отбитым фаршем) — одна котлета")]
+        [Min(1)] public int PawPortions = 6;
 
         private static CutletSettings _inst;
         private static bool _tried;

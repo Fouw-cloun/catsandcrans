@@ -107,7 +107,7 @@ public sealed class CraneLoad : NetworkBehaviour
             if (!guide.CanCapture(sling, out _)) return false;
             // The two bands already run to the hook mouth. Capture their current
             // meeting point, so attaching near an end does not snap the load sideways.
-            anchor = hook.LatchWorld;
+            if (!point.AnchorAtPoint) anchor = hook.LatchWorld;   // v63: рюмка — всегда в петлю по центру
         }
         else
         {

@@ -1,7 +1,10 @@
 using System.Collections.Generic;
+using FishNet;
+using FishNet.Connection;
 using FishNet.Object;
 using FishNet.Object.Synchronizing;
 using UnityEngine;
+using CatCooks.Food.Tools;
 
 namespace CatCooks.Food
 {
@@ -26,13 +29,38 @@ namespace CatCooks.Food
     /// </summary>
     [DefaultExecutionOrder(10000)]          // поза мастерка — после того, как рука поставила его на место
     [RequireComponent(typeof(FoodPiece))]
-    public sealed class CutletPatty : NetworkBehaviour, IScoopReceiver, IFoodWorkHandler, IFoodPutHandler, IFoodSecondaryHandler
+    public sealed class CutletPatty : NetworkBehaviour, IScoopReceiver, IFoodWorkHandler, IFoodPutHandler, IFoodSecondaryHandler, IHeldMouseCapture
     {
+        // ═══ v36: ЛЕПКА В ЛАПАХ ═══
+        //   • ЛКМ пустой лапой по таре с «Фарш отбитый» — в лапах комок (стандартная порция, CutletSettings.PawPortions).
+        //   • Комок в лапах: ЛКМ / ПКМ ПОПЕРЕМЕННО В РИТМ (полоска у прицела) — шлепки. Попал — котлета лепится быстрее,
+        //     серия попаданий (и между котлетами!) ускоряет: ×1.1 … ×2. Мимо ритма / той же лапой — мнётся, серия сгорает.
+        //   • Иногда котлета ВЫСКАЛЬЗЫВАЕТ: летит вверх — F, поймать. Не поймал — шмяк: мятая, с пола — грязная.
+        //   • Сформовал — дальше конвейер: положить (ПКМ/бросок) в лоток с сухарями — низ обваливается сам,
+        //     ЛКМ лапой по котлете — перевернуть, обвалять второй бок; потом — сковорода (как было).
+        [Header("v36: лепка в лапах (ЛКМ/ПКМ в ритм)")]
+        [Tooltip("Темп: секунд между шлепками")]
+        [Range(0.2f, 1f)][SerializeField] private float _beat = 0.42f;
+        [Tooltip("Попадание в ритм: ± секунд")]
+        [Range(0.03f, 0.3f)][SerializeField] private float _window = 0.12f;
+        [Tooltip("Шлепков в ритм на котлету (без серии)")]
+        [Range(2, 16)][SerializeField] private int _slapsNeeded = 6;
+        [Tooltip("Шанс выскользнуть: при попадании / при промахе")]
+        [Range(0f, 0.2f)][SerializeField] private float _slipGood = 0.012f;
+        [Range(0f, 0.5f)][SerializeField] private float _slipBad = 0.09f;
+        [Tooltip("Сколько секунд можно поймать выскользнувшую (F)")]
+        [Range(0.5f, 4f)][SerializeField] private float _catchSeconds = 1.6f;
+        [Header("v36: лоток с сухарями")]
+        [Tooltip("Секунд, за которые нижний бок обваливается в лотке")]
+        [Range(0.3f, 5f)][SerializeField] private float _trayCoatSeconds = 1.2f;
+
         [Header("Масса")]
         [Range(1, 20)][SerializeField] private int _minPortions = 4;
         [Range(2, 24)][SerializeField] private int _maxPortions = 8;
         [Tooltip("Радиус котлеты из Min Portions порций, м (при масштабе мира 4)")]
         [SerializeField] private float _pattyRadius = 0.64f;
+        [Tooltip("v37c: множитель размера котлеты (1 — как раньше, 0.67 — в 1.5 раза меньше)")]
+        [Range(0.3f, 1.5f)][SerializeField] private float _sizeK = 0.67f;
 
         [Header("Формовка")]
         [Tooltip("Сколько полных кругов мышью до ровной котлеты")]
@@ -46,10 +74,14 @@ namespace CatCooks.Food
         [Tooltip("Хлопков на сторону")]
         [Range(1, 10)][SerializeField] private int _patsPerSide = 4;
         [SerializeField] private KeyCode _flipKey = KeyCode.R;
+        [Tooltip("v39: переворот клавишей (R). Выкл — только мини-игрой: лапой в сухарях, лопатой/мастерком на сковороде")]
+        [SerializeField] private bool _keyFlip = false;
 
         [Header("Жарка")]
         [Tooltip("Секунд на сторону до золотой корочки (сковорода на огне)")]
         [Min(2f)][SerializeField] private float _sideSeconds = 20f;
+        [Tooltip("v40: растянуть жарку: при 170–180 °C сторона золотится за Side Seconds × это (20 × 1.5 = 30 с)")]
+        [Range(0.5f, 4f)][SerializeField] private float _fryTimeK = 1.5f;
         [Tooltip("Без масла — во сколько раз быстрее и пригорает")]
         [Range(1f, 3f)][SerializeField] private float _dryPanSpeed = 1.7f;
 
@@ -67,6 +99,30 @@ namespace CatCooks.Food
         private readonly SyncVar<byte> _fryBot = new SyncVar<byte>(0);
         private readonly SyncVar<byte> _fat = new SyncVar<byte>(0);        // 1 — сливочное масло было, 2 — подсолнечное
         public const float GoldFrom = 0.8f, GoldTo = 1.25f, BurnAt = 1.6f;
+        // v39: без масла котлета ПРИЛИПАЕТ (нагар снизу) — отскребать лопатой/мастерком: ЛКМ по котлете Scrape Hits раз
+        private readonly SyncVar<bool> _stuck = new SyncVar<bool>(false);
+        private readonly SyncVar<byte> _scrapeLeft = new SyncVar<byte>(0);
+        [Header("v39: прилипла без масла")]
+        [Tooltip("Сколько ударов лопатой/мастерком отскрести прилипшую котлету")]
+        [Range(1, 20)][SerializeField] private int _scrapeHits = 6;
+        [Tooltip("Без масла прилипает, когда нижняя сторона прожарилась на столько (1 — золотая)")]
+        [Range(0.1f, 1.5f)][SerializeField] private float _stickAt = 0.45f;
+        public bool Stuck => _stuck.Value;
+        // v38: ТЕМПЕРАТУРА ВНУТРИ (термощуп). Фарш готов с 71 °C, с 92 °C — пересушен.
+        public const float CoreDoneC = 71f, CoreDryC = 92f, CoreStartC = 15f;
+        private readonly SyncVar<byte> _coreNet = new SyncVar<byte>((byte)CoreStartC);
+        private float _core = CoreStartC;
+        /// <summary>Температура в середине котлеты, °C (то, что покажет термощуп).</summary>
+        public float CoreC => base.IsServerInitialized ? _core : _coreNet.Value;
+        public bool CoreDone => CoreC >= CoreDoneC;
+        private readonly SyncVar<byte> _wonk = new SyncVar<byte>(0);       // v36: кривизна 0..255 (мимо ритма, шмяк, плохой фарш)
+        private readonly SyncVar<bool> _bad = new SyncVar<bool>(false);    // v36: из плохого фарша
+        /// <summary>v36: вкус (сервер): соль и перец от нормы — для котов-едоков.</summary>
+        [System.NonSerialized] public float ServerSalt = 1f, ServerPepper = 1f;
+        public float Wonk01 => _wonk.Value / 255f;
+        public bool FromBadMince => _bad.Value;
+        public int MinPortions => _minPortions;
+        public int MaxPortions => _maxPortions;
 
         private FoodPiece _food;
         private Transform _model;
@@ -121,7 +177,9 @@ namespace CatCooks.Food
                 return tookC;
             }
             if (t == "фарш для котлет") { why = "фарш ещё не отбит — кувалдой по ведру 8 ударов"; return 0; }
-            if (t != "фарш отбитый") { why = "на котлету — «Фарш отбитый» (комок) или «Панировочные сухари» (сформованная)"; return 0; }
+            bool badM = t == CookRecipeBook.Cutlets.BadPounded.ToLowerInvariant();
+            if (t != "фарш отбитый" && !badM) { why = "на котлету — «Фарш отбитый» (комок) или «Панировочные сухари» (сформованная)"; return 0; }
+            if (badM && !_bad.Value) _bad.Value = true;                         // v36: подмешали плохой — вся котлета плохая
             if (_shape.Value > 40) { why = "котлету уже формуют — новый фарш брось рядом, отдельным комком"; return 0; }
             int room = _maxPortions - _food.Count;
             if (room <= 0) { why = $"комок и так большой ({_food.Count} порц.) — остальное брось рядом"; return 0; }
@@ -137,19 +195,22 @@ namespace CatCooks.Food
         {
             OwnerInput();
             Rebuild();
-            if (base.IsServerInitialized) ServerFryTick(Time.deltaTime);
+            if (base.IsServerInitialized) { ServerFryTick(Time.deltaTime); ServerCoreTick(Time.deltaTime); ServerTrayTick(Time.deltaTime); ServerSlipTick(); }
+            BeamInput();
             SampleGraph();
         }
 
         private void OwnerInput()
         {
+            LocalCatchInput();
+            if (_food != null && CCHands.HeldByLocal(_food)) { StopShaping(); HandFormInput(); return; }   // v36: в лапах — лепка шлепками
             if (_food == null || _food.IsConsumed || _food.IsHeld) { StopShaping(); return; }
             Camera cam = Camera.main;
             if (cam == null) { StopShaping(); return; }
             Ray ray = cam.ViewportPointToRay(new Vector3(0.5f, 0.5f, 0f));
 
             // переворот — R, глядя на котлету
-            if (Shaped && Input.GetKeyDown(_flipKey) && AimedPatty(ray) == this && !HoldsTool(cam, "SanderItem"))
+            if (_keyFlip && Shaped && Input.GetKeyDown(_flipKey) && AimedPatty(ray) == this && !HoldsTool(cam, "SanderItem"))
             {
                 _flipT = 0f;
                 CmdFlip();
@@ -159,7 +220,7 @@ namespace CatCooks.Food
             {
                 StopShaping();
                 // хлопок мастерком — ЛКМ по котлете
-                if (Input.GetMouseButtonDown(0) && AimedPatty(ray) == this && HoldsTool(cam, "ScoopItem"))
+                if (_loose.Value > 0 && Input.GetMouseButtonDown(0) && AimedPatty(ray) == this && HoldsTool(cam, "ScoopItem"))
                 {
                     _patT = 0f;
                     CmdPat();
@@ -210,7 +271,7 @@ namespace CatCooks.Food
         {
             if (!_shaping) return;
             _shaping = false; _hasPrev = false;
-            if (_fpc != null) { _fpc.SpeedMultiplier = 1f; _fpc.ResetLookToCurrent(); }
+            if (_fpc != null) _fpc.SpeedMultiplier = 1f;                         // v37c: без сброса взгляда
             if (_shapeAcc > 0f) { CmdShape(_shapeAcc); _shapeAcc = 0f; }
         }
 
@@ -219,6 +280,8 @@ namespace CatCooks.Food
             // камера стоит, пока формуешь (как у пилы и растирания специй)
             if (_shaping && _fpc != null) { _fpc.HoldLook(); _fpc.SpeedMultiplier = 0f; }
             AnimateTrowel();
+            AnimateSlap();
+            FollowScoop();
         }
 
         /// <summary>
@@ -269,7 +332,7 @@ namespace CatCooks.Food
             for (int i = 0; i < _all.Count; i++)
             {
                 CutletPatty p = _all[i];
-                if (p == null || p._food == null || p._food.IsConsumed || p._food.IsHeld) continue;
+                if (p == null || p._food == null || p._food.IsConsumed || p._food.IsHeld || p._carrier.Value != null) continue;
                 Bounds b = p._mesh != null ? p._mesh.bounds : new Bounds(Vector3.zero, Vector3.one * 0.3f);
                 Vector3 c = p.transform.TransformPoint(b.center);
                 Vector3 to = c - ray.origin;
@@ -313,7 +376,7 @@ namespace CatCooks.Food
             if (Shaped)
             {
                 _food.ServerSetProductState(null, FoodState.Shaped);
-                if (_log) Debug.Log($"[Котлета] «{name}»: СФОРМОВАНА — ровная круглая ({_food.Count} порц.). Дальше: сухари мастерком сверху, ЛКМ — прихлопнуть, R — перевернуть", this);
+                if (_log) Debug.Log($"[Котлета] «{name}»: СФОРМОВАНА — ровная круглая ({_food.Count} порц.). Дальше: на сухари (лоток/кучка), ЛКМ лапой по дуге — перевернуть", this);
             }
         }
 
@@ -335,7 +398,7 @@ namespace CatCooks.Food
             bool wasBreaded = Breaded;
             _coatTop.Value = (byte)top;
             if (_log) Debug.Log($"[Котлета] «{name}»: прихлопнул — сверху {Mathf.RoundToInt(CoatTop01 * 100f)}%, снизу {Mathf.RoundToInt(CoatBot01 * 100f)}%" +
-                                (CoatTop01 >= 0.8f && CoatBot01 < 0.8f ? " · переверни (R)" : ""), this);
+                                (CoatTop01 >= 0.8f && CoatBot01 < 0.8f ? " · переверни лопатой (ПКМ зажать, по дуге)" : ""), this);
             if (!wasBreaded && Breaded)
             {
                 _food.ServerSetProductState(null, FoodState.Breaded);
@@ -344,9 +407,13 @@ namespace CatCooks.Food
         }
 
         [ServerRpc(RequireOwnership = false)]
-        private void CmdFlip()
+        private void CmdFlip() { ServerFlip(); }
+
+        [Server]
+        private void ServerFlip()
         {
             if (!Shaped || _food == null || _food.IsConsumed) return;
+            if (_stuck.Value) { if (_log) Debug.Log($"[Котлета] «{name}»: ПРИЛИПЛА — не перевернуть, сначала отскреби лопатой (ЛКМ по котлете)", this); return; }
             byte t = _coatTop.Value; _coatTop.Value = _coatBot.Value; _coatBot.Value = t;
             byte f = _fryTop.Value; _fryTop.Value = _fryBot.Value; _fryBot.Value = f;
             _flips.Value = (byte)(_flips.Value + 1);
@@ -356,8 +423,9 @@ namespace CatCooks.Food
                 if (_log) Debug.Log($"[Котлета] «{name}»: перевернул — несхваченные сухари осыпались ({_loose.Value / 2f:0.#} порц.)", this);
                 _loose.Value = 0;
             }
+            // v39: ложится на то же место — без подскока (иначе котлеты в сковороде налезали друг на друга)
             Rigidbody rb = GetComponent<Rigidbody>();
-            if (rb != null && !rb.isKinematic) rb.AddForce(Vector3.up * 1.2f, ForceMode.VelocityChange);
+            if (rb != null && !rb.isKinematic) { rb.linearVelocity = Vector3.zero; rb.angularVelocity = Vector3.zero; }
             if (_log) Debug.Log(FryTop > 0.01f || FryBot > 0.01f
                 ? $"[Котлета] «{name}»: перевернул — жарится сторона {Mathf.RoundToInt(FryBot * 100f)}%, сверху {Mathf.RoundToInt(FryTop * 100f)}%"
                 : $"[Котлета] «{name}»: перевернул — сверху {Mathf.RoundToInt(CoatTop01 * 100f)}%, снизу {Mathf.RoundToInt(CoatBot01 * 100f)}%", this);
@@ -385,8 +453,18 @@ namespace CatCooks.Food
         /// <summary>Сервер, каждый кадр: тара под котлетой на огне → жарится нижняя сторона.</summary>
         private void ServerFryTick(float dt)
         {
-            if (_food == null || _food.IsConsumed || _food.IsHeld) { _pan = null; SetFS(FS_None); return; }
-            if (Time.time >= _panAt) { _panAt = Time.time + 0.25f; _pan = PanUnder(); }
+            if (_food == null || _food.IsConsumed || _food.IsHeld || _carrier.Value != null) { _pan = null; _cooledPan = null; SetFS(FS_None); return; }
+            if (Time.time >= _panAt)
+            {
+                _panAt = Time.time + 0.25f;
+                _pan = PanUnder();
+                if (_pan != null && _pan != _cooledPan)                          // v40: холодная котлета остужает сковороду
+                {
+                    _cooledPan = _pan;
+                    CookwareHeat h = _pan.GetComponent<CookwareHeat>();
+                    if (h != null) h.ServerCoolBy(Portions * 0.5f, _core);
+                }
+            }
             if (_pan == null) { SetFS(FS_None); return; }
             if (!_pan.IsHeating) { SetFS(FS_Cold); return; }
             if (!Shaped) { SetFS(FS_Raw); FryHint("сначала сформуй котлету, потом жарь"); return; }
@@ -395,27 +473,87 @@ namespace CatCooks.Food
             if ((fat & 3) == 0 && (fat & 4) != 0) { SetFS(FS_Water); FryHint("в воде/молоке котлету не жарят — нужна сковорода или кастрюля с маслом"); return; }
             fat &= 3;
             if (fat != 0 && (_fat.Value | fat) != _fat.Value) _fat.Value = (byte)(_fat.Value | fat);
-            float speed = fat == 0 ? _dryPanSpeed : 1f;
-            if (fat == 0) { SetFS(FS_Dry); FryHint("сухая тара — пригорает! налей масло (сливочное и подсолнечное)"); }
-            else if (fat == 1) { SetFS(FS_Butter); FryHint("жарится на сливочном — добавь и подсолнечное (за звезду)"); }
-            else if (fat == 2) { SetFS(FS_Oil); FryHint("жарится на подсолнечном — добавь и сливочное (за звезду)"); }
+            float speed = fat == 0 ? _dryPanSpeed : 1f;      // v39: сливочное или подсолнечное — одно и то же; без масла — пригорает быстрее
+            // v38: корочка — от температуры сковороды: со 110 °C, при 180 — как раньше, 240 — почти вдвое быстрее (и горит)
+            float panT = PanTemp();
+            float tempK = FryRateAt(panT);
+            if (tempK <= 0.01f) { SetFS(FS_Cold); FryHint("сковорода ещё не прогрелась — котлета не жарится, а тушится"); return; }
+            speed *= tempK;
+            if (fat == 0) { SetFS(FS_Dry); FryHint("сухая сковорода — котлета ПРИГОРАЕТ и прилипнет! налей масло (сливочное или подсолнечное)"); }
             else SetFS(FS_Both);
             // Копим дробь на сервере: за кадр прибавка ~0.0008 — меньше шага байта (1/127), без накопителя жарка стояла на 0%.
             float was = FryBot;
-            _fryAcc += dt * speed / _sideSeconds;
+            _fryAcc += dt * speed / (_sideSeconds * _fryTimeK);
             float want = Mathf.Min(2f, was + _fryAcc);
             byte b = (byte)Mathf.Clamp(Mathf.FloorToInt(want / 2f * 255f), 0, 255);
             if (b != _fryBot.Value) { _fryBot.Value = b; _fryAcc = want - FryBot; }
             float now = FryBot;
+            if (fat == 0 && !_stuck.Value && now >= _stickAt)
+            {
+                _stuck.Value = true;
+                _scrapeLeft.Value = (byte)Mathf.Clamp(_scrapeHits, 1, 255);
+                _food.PickupLocked = true;
+                if (_log) Debug.Log($"[Котлета] «{name}»: ПРИЛИПЛА к сухой сковороде — снизу чёрный нагар! Отскреби: лопата/мастерок, ЛКМ по котлете ×{_scrapeHits}", this);
+            }
             if (_log && Mathf.FloorToInt(was * 4f) != Mathf.FloorToInt(now * 4f))
             {
                 if (now >= BurnAt) Debug.Log($"[Котлета] «{name}»: СГОРЕЛА снизу", this);
-                else if (now >= GoldFrom && was < GoldFrom) Debug.Log($"[Котлета] «{name}»: низ золотой — " + (FryTop >= GoldFrom ? "готова, снимай!" : "переверни (R)"), this);
+                else if (now >= GoldFrom && was < GoldFrom) Debug.Log($"[Котлета] «{name}»: низ золотой — " + (FryTop >= GoldFrom ? "готова, снимай!" : "переверни лопатой (ПКМ зажать, по дуге)"), this);
                 else if (now > GoldTo && was <= GoldTo) Debug.Log($"[Котлета] «{name}»: низ темнеет — переверни/сними, а то сгорит", this);
                 else if (now < GoldFrom) Debug.Log($"[Котлета] «{name}»: жарится в «{_pan.name}» {Mathf.RoundToInt(now * 100f)}%", this);
             }
             if (Burnt) _food.ServerSetProductState(null, FoodState.Burnt);
-            else if (FriedBoth && _food.State != FoodState.Fried) { _food.ServerSetProductState(null, FoodState.Fried); if (_log) Debug.Log($"[Котлета] «{name}»: ЖАРЕНАЯ — обе стороны. На тарелку", this); }
+            else if (FriedBoth && _food.State != FoodState.Fried)
+            {
+                if (_core >= CoreDoneC) { _food.ServerSetProductState(null, FoodState.Fried); if (_log) Debug.Log($"[Котлета] «{name}»: ЖАРЕНАЯ — корочка с двух сторон и прожарилась внутри. На тарелку", this); }
+                else FryHint("корочка с двух сторон есть — а внутри? проверь термощупом (готова с 71 °C)");
+            }
+        }
+
+        private CookwareHeat _panHeat;
+        private Cookware _panHeatOf, _cooledPan;
+
+        /// <summary>
+        /// v40: скорость корочки от температуры сковороды (1 — как надо). До 120 °C не жарится; 120→170 плавно до 1;
+        /// дальше растёт медленно: 200 °C ×1.3, 240 °C ×1.7. Плавная кривая — без «сгорела за секунды».
+        /// </summary>
+        public static float FryRateAt(float t)
+        {
+            if (t <= 120f) return 0f;
+            if (t <= 170f) { float k = (t - 120f) / 50f; return k * k * (3f - 2f * k); }
+            return 1f + (t - 170f) / 100f;
+        }
+
+        /// <summary>v38: температура сковороды под котлетой (CookwareHeat), °C. Без него — «на огне 180».</summary>
+        private float PanTemp()
+        {
+            if (_pan == null) return 20f;
+            if (_panHeatOf != _pan) { _panHeatOf = _pan; _panHeat = _pan.GetComponent<CookwareHeat>(); }
+            if (_panHeat != null) return _panHeat.TemperatureC;
+            return _pan.IsHeating ? 180f : 20f;
+        }
+
+        /// <summary>
+        /// v38: середина котлеты. Греется от сковороды (снизу, какой стороной ни лежит): тянется к min(0.6·T сковороды, 100 °C).
+        /// При 180 °C — ~40 с до 71 °C (как корочка с двух сторон). Сильный огонь: корочка готова раньше, а внутри сырая.
+        /// Сняли — медленно остывает. Большая котлета — дольше.
+        /// </summary>
+        private void ServerCoreTick(float dt)
+        {
+            if (_food == null || _food.IsConsumed || dt <= 0f) return;
+            float te = 20f, k = 0.006f;
+            if (_pan != null && !_food.IsHeld && Shaped)
+            {
+                float pt = PanTemp();
+                te = Mathf.Clamp(pt * 0.6f, 20f, 100f);
+                if (pt > 40f) k = 0.0283f;
+            }
+            k /= Mathf.Pow(Mathf.Max(1, Portions) / (float)Mathf.Max(1, _minPortions), 0.66f);
+            float was = _core;
+            _core = Mathf.Lerp(_core, te, 1f - Mathf.Exp(-k * dt));
+            byte b = (byte)Mathf.Clamp(Mathf.RoundToInt(_core), 0, 255);
+            if (b != _coreNet.Value) _coreNet.Value = b;
+            if (_log && was < CoreDryC && _core >= CoreDryC) Debug.Log($"[Котлета] «{name}»: внутри {_core:0} °C — пересушивается!", this);
         }
 
         private void FryHint(string why)
@@ -483,8 +621,18 @@ namespace CatCooks.Food
         {
             if (ctx.Hand == null) return false;
             Vector3 dir = ctx.Direction.sqrMagnitude > 1e-6f ? ctx.Direction.normalized : Vector3.forward;
+            Cookware pan = PanAlong(ctx.Origin, dir);
+            if (pan == null) { if (_log) Debug.Log("[Котлета] ПКМ — смотри на сковороду (котлета ляжет на дно)", this); return false; }
+            ctx.Hand.ServerDrop(dir, 0f);
+            ServerPlaceIn(pan, dir);
+            return true;
+        }
+
+        /// <summary>Тара по лучу (сковорода, тарелка, лоток).</summary>
+        private Cookware PanAlong(Vector3 origin, Vector3 dir)
+        {
             Cookware pan = null;
-            RaycastHit[] hits = Physics.RaycastAll(ctx.Origin, dir, 5f, ~0, QueryTriggerInteraction.Collide);
+            RaycastHit[] hits = Physics.RaycastAll(origin, dir, 5f, ~0, QueryTriggerInteraction.Collide);
             float best = float.MaxValue;
             foreach (RaycastHit h in hits)
             {
@@ -494,7 +642,12 @@ namespace CatCooks.Food
                 if (cw == null) continue;
                 best = h.distance; pan = cw;
             }
-            if (pan == null) { if (_log) Debug.Log("[Котлета] ПКМ — смотри на сковороду (котлета ляжет на дно)", this); return false; }
+            return pan;
+        }
+
+        /// <summary>Ровно на дно тары, на свободное место рядом с другими котлетами (не внахлёст). Сервер; котлета уже не в руке.</summary>
+        private void ServerPlaceIn(Cookware pan, Vector3 dir)
+        {
             CookwareFillTuner tuner = pan.GetComponent<CookwareFillTuner>();
             Vector3 c; float rPan;
             if (tuner != null) { c = tuner.HeapCenterWorld; rPan = tuner.HeapBottomR; }
@@ -529,21 +682,816 @@ namespace CatCooks.Food
                     if (free) { bestD = dc; target = cand; found = true; }
                 }
             if (!found && _log) Debug.Log("[Котлета] в сковороде тесно — легла в центр поверх", this);
-            ctx.Hand.ServerDrop(dir, 0f);
             Rigidbody rb = GetComponent<Rigidbody>();
             Quaternion rot = Quaternion.FromToRotation(Vector3.right, right);                                // длинная ось (X) — поперёк взгляда
             Vector3 pos = target + Vector3.up * 0.01f;
             if (rb != null) { rb.linearVelocity = Vector3.zero; rb.angularVelocity = Vector3.zero; rb.position = pos; rb.rotation = rot; }
             transform.SetPositionAndRotation(pos, rot);
-            if (_log) Debug.Log($"[Котлета] «{name}»: на сковороду «{pan.name}»" + (Fats(pan) == 0 ? " — ⚠ масла нет, пригорит" : ""), this);
+            if (_log) Debug.Log($"[Котлета] «{name}»: на сковороду «{pan.name}»" + (Fats(pan) == 0 && pan.Def != null && pan.Def.NeedsHeatSource ? " — ⚠ масла нет, пригорит" : ""), this);
+        }
+
+        // ───────────────────────── v41: НА ЛОПАТУ (ЛКМ коротко лопатой/мастерком) ─────────────────────────
+        //   Клик (коротко, без дуги) — котлета ложится на лопату и едет на ней. Ещё клик — положить, куда смотришь:
+        //   в сковороду/тарелку/лоток — ровно на свободное место, иначе — на стол/пол под прицелом.
+        //   Зажал и повёл по дуге — это переворот (как раньше). Бросил лопату (G) — котлета падает.
+        private readonly SyncVar<NetworkObject> _carrier = new SyncVar<NetworkObject>(null);
+        [Header("v41: на лопате")]
+        [Tooltip("Подвинуть котлету на полотне лопаты (в осях лопаты), если легла не туда")]
+        [SerializeField] private Vector3 _scoopNudge = Vector3.zero;
+        public bool OnScoop => _carrier.Value != null;
+        private Vector3 _bladeLocal;
+        private Transform _bladeOf;
+
+        /// <summary>Котлета, которая сейчас на моей лопате (локально). null — нет.</summary>
+        private static CutletPatty MineOnScoop()
+        {
+            PlayerHand h = CCHands.Local;
+            if (h == null || !(h.HeldItem is ScoopItem sc)) return null;
+            NetworkObject no = sc.NetworkObject;
+            for (int i = 0; i < _all.Count; i++)
+                if (_all[i] != null && _all[i]._carrier.Value == no) return _all[i];
+            return null;
+        }
+
+        [ServerRpc(RequireOwnership = false)]
+        private void CmdTakeOnScoop(NetworkConnection conn = null)
+        {
+            if (!Shaped || _food == null || _food.IsConsumed || _food.IsHeld || _stuck.Value || _carrier.Value != null) return;
+            PlayerHand hand = HandOf(conn);
+            if (hand == null || !(hand.HeldItem is ScoopItem sc) || (hand.transform.position - transform.position).sqrMagnitude > 6f * 6f) return;
+            for (int i = 0; i < _all.Count; i++) if (_all[i] != null && _all[i]._carrier.Value == sc.NetworkObject) return;   // на лопате уже лежит
+            foreach (Cookware cw in Cookware.All) if (cw != null) cw.ServerDropLoose(_food);
+            _carrier.Value = sc.NetworkObject;
+            Rigidbody rb = GetComponent<Rigidbody>();
+            if (rb != null) { rb.linearVelocity = Vector3.zero; rb.angularVelocity = Vector3.zero; rb.isKinematic = true; }
+            SetSolid(false);
+            _food.PickupLocked = true;
+            if (_log) Debug.Log($"[Котлета] «{name}»: на лопате — ЛКМ: положить (в сковороду, на тарелку, на стол)", this);
+        }
+
+        [ServerRpc(RequireOwnership = false)]
+        private void CmdPutFromScoop(Vector3 origin, Vector3 dir, NetworkConnection conn = null)
+        {
+            PlayerHand hand = HandOf(conn);
+            if (hand == null || _carrier.Value == null || !(hand.HeldItem is ScoopItem sc) || sc.NetworkObject != _carrier.Value) return;
+            dir = dir.sqrMagnitude > 1e-6f ? dir.normalized : hand.transform.forward;
+            if ((origin - hand.transform.position).sqrMagnitude > 9f) origin = hand.transform.position + Vector3.up;
+            ServerReleaseScoop();
+            Cookware pan = PanAlong(origin, dir);
+            if (pan != null) { ServerPlaceIn(pan, dir); return; }
+            // на стол / пол под прицелом, плашмя
+            Vector3 at = transform.position;
+            RaycastHit[] hits = Physics.RaycastAll(origin, dir, 4f, ~0, QueryTriggerInteraction.Ignore);
+            float best = float.MaxValue;
+            foreach (RaycastHit h in hits)
+            {
+                if (h.collider == null || h.transform.IsChildOf(transform) || h.collider.GetComponentInParent<PlayerInteractor>() != null || h.distance >= best) continue;
+                if (h.collider.GetComponentInParent<ScoopItem>() != null) continue;
+                best = h.distance; at = h.point;
+            }
+            Vector3 right = Vector3.ProjectOnPlane(Quaternion.LookRotation(dir) * Vector3.right, Vector3.up);
+            if (right.sqrMagnitude < 1e-4f) right = Vector3.right;
+            Quaternion rot = Quaternion.FromToRotation(Vector3.right, right.normalized);
+            Vector3 pos = at + Vector3.up * 0.02f;
+            Rigidbody rb = GetComponent<Rigidbody>();
+            if (rb != null) { rb.position = pos; rb.rotation = rot; }
+            transform.SetPositionAndRotation(pos, rot);
+            if (_log) Debug.Log($"[Котлета] «{name}»: сняли с лопаты", this);
+        }
+
+        [Server]
+        private void ServerReleaseScoop()
+        {
+            if (_carrier.Value == null) return;
+            _carrier.Value = null;
+            Rigidbody rb = GetComponent<Rigidbody>();
+            if (rb != null) { rb.isKinematic = false; rb.useGravity = true; rb.linearVelocity = Vector3.zero; rb.angularVelocity = Vector3.zero; }
+            SetSolid(true);
+            if (!_stuck.Value) _food.PickupLocked = false;
+        }
+
+        private void SetSolid(bool on)
+        {
+            foreach (Collider c in GetComponentsInChildren<Collider>(true)) if (c != null && !c.isTrigger) c.enabled = on;
+        }
+
+        private static PlayerHand HandOf(NetworkConnection conn)
+        {
+            foreach (PlayerHand h in Object.FindObjectsByType<PlayerHand>(FindObjectsSortMode.None))
+                if (h != null && h.Owner == conn) return h;
+            return null;
+        }
+
+        /// <summary>У всех: котлета едет на полотне лопаты. Сервер: лопату бросили / выпустили — котлета падает.</summary>
+        private void FollowScoop()
+        {
+            NetworkObject no = _carrier.Value;
+            if (no == null) return;
+            ScoopItem sc = no.GetComponent<ScoopItem>();
+            if (sc == null) { if (base.IsServerInitialized) ServerReleaseScoop(); return; }
+            if (base.IsServerInitialized && !(no.Owner != null && no.Owner.IsValid))   // лопату положили — котлета соскользнула
+            {
+                ServerReleaseScoop();
+                return;
+            }
+            Transform t = sc.transform;
+            if (_bladeOf != t)
+            {
+                _bladeOf = t;
+                Bounds b = new Bounds(t.position, Vector3.zero); bool any = false;
+                foreach (Renderer r in t.GetComponentsInChildren<Renderer>())
+                {
+                    if (r is ParticleSystemRenderer || r.transform.IsChildOf(transform)) continue;
+                    if (!any) { b = r.bounds; any = true; } else b.Encapsulate(r.bounds);
+                }
+                // полотно — дальний от ручки конец: центр рендеров, сдвинутый вперёд
+                Vector3 c = t.InverseTransformPoint(b.center);
+                Vector3 far = t.InverseTransformPoint(b.center + t.forward * b.extents.magnitude * 0.35f);
+                _bladeLocal = Vector3.Lerp(c, far, 0.6f);
+            }
+            Vector3 fwd = Vector3.ProjectOnPlane(t.forward, Vector3.up);
+            if (fwd.sqrMagnitude < 1e-4f) fwd = Vector3.forward;
+            Vector3 pos = t.TransformPoint(_bladeLocal) + t.rotation * _scoopNudge + Vector3.up * 0.03f;
+            Quaternion rot = Quaternion.LookRotation(fwd.normalized, Vector3.up);
+            transform.SetPositionAndRotation(pos, rot);
+            if (base.IsServerInitialized) { Rigidbody rb = GetComponent<Rigidbody>(); if (rb != null) { rb.position = pos; rb.rotation = rot; } }
+        }
+
+        // ───────────────────────── v36: ЛЕПКА В ЛАПАХ (ЛКМ/ПКМ в ритм) ─────────────────────────
+
+        /// <summary>Серия попаданий в ритм — общая для всех котлет этого игрока (держится, пока лепишь одну за другой).</summary>
+        private static int _combo;
+        private static float _comboAt = -10f;
+        private const float ComboKeep = 5f;                      // между котлетами — до 5 с, серия не сгорает
+        private float _lastSlapAt = -10f;
+        private int _lastBtn = -1;
+        private float _slapFxT = -1f;
+        private int _slapSide;
+        private bool _slapGood;
+        private string _formMsg;
+        private float _formMsgUntil;
+        private Color _formMsgCol = Color.white;
+        private Vector3 _modelBasePos;
+        private bool _modelBaseSet;
+
+        /// <summary>Комок в лапах у меня, не сформован — ЛКМ/ПКМ мои (не бросок).</summary>
+        public bool CapturesMouse => _food != null && !Shaped && _food.Count >= _minPortions && CCHands.HeldByLocal(_food);
+
+        private float Window => _window * (_bad.Value ? 0.7f : 1f);
+        private static float ComboK(int combo) => 1f + Mathf.Min(combo, 10) * 0.1f;
+
+        private void HandFormInput()
+        {
+            if (Shaped) return;
+            if (_food.Count < _minPortions)
+            {
+                if (Input.GetMouseButtonDown(0) || Input.GetMouseButtonDown(1)) FormMsg($"мало фарша ({_food.Count} из {_minPortions}) — брось комок в тару и возьми заново", new Color(1f, 0.7f, 0.4f));
+                return;
+            }
+            int btn = Input.GetMouseButtonDown(0) ? 0 : Input.GetMouseButtonDown(1) ? 1 : -1;
+            if (btn < 0) return;
+            float now = Time.time;
+            if (now - _comboAt > ComboKeep) _combo = 0;
+            float since = now - _lastSlapAt;
+            bool fresh = since > _beat * 2.5f;
+            bool good, perfect = false;
+            string verdict;
+            if (fresh)
+            {
+                // первый шлепок (или долго думал) — ритм начинается отсюда. Посреди котлеты пауза — серия сгорает
+                good = true;
+                if (Shape01 > 0.01f && _combo > 0) { _combo = 0; verdict = "сбился с ритма"; }
+                else verdict = _combo > 0 ? $"серия ×{ComboK(_combo):0.0}" : "шлёп!";
+            }
+            else if (btn == _lastBtn) { good = false; verdict = "той же лапой!"; }
+            else
+            {
+                float err = since - _beat;
+                good = Mathf.Abs(err) <= Window;
+                perfect = Mathf.Abs(err) <= Window * 0.4f;
+                verdict = good ? (perfect ? "ИДЕАЛЬНО!" : "шлёп!") : (err < 0f ? "рано!" : "поздно!");
+            }
+            if (good) _combo++; else _combo = 0;
+            float amount = good ? ComboK(_combo) * (perfect ? 1.15f : 1f) : 0.4f;
+            float wonk = good ? 0f : 0.07f;
+            _lastSlapAt = now; _lastBtn = btn; _comboAt = now;
+            FormMsg(verdict + (good && _combo >= 3 ? $"  серия {_combo}" : ""), good ? (perfect ? new Color(0.5f, 1f, 0.45f) : Color.white) : new Color(1f, 0.55f, 0.4f));
+            SlapFx(btn, good);
+            CmdSlap(amount, wonk, good, btn);
+        }
+
+        private void FormMsg(string m, Color c) { _formMsg = m; _formMsgCol = c; _formMsgUntil = Time.time + 0.9f; }
+
+        [ServerRpc(RequireOwnership = true)]
+        private void CmdSlap(float amount, float wonk, bool good, int side)
+        {
+            if (_food == null || _food.IsConsumed || Shaped || _food.Count < _minPortions) return;
+            amount = Mathf.Clamp(amount, 0f, 2.5f);
+            int was = Mathf.FloorToInt(Shape01 * 4f);
+            _shape.Value = (byte)Mathf.Clamp(_shape.Value + Mathf.RoundToInt(amount / Mathf.Max(1, _slapsNeeded) * 255f), 0, 255);
+            if (wonk > 0f) AddWonk(Mathf.Clamp(wonk, 0f, 0.2f));
+            RpcSlapFx(side, good);
+            if (Shaped)
+            {
+                _food.ServerSetProductState(null, FoodState.Shaped);
+                if (_log) Debug.Log($"[Котлета] «{name}»: СЛЕПЛЕНА ({_food.Count} порц.)" + (Wonk01 > 0.5f ? " — кривая, бугристая" : Wonk01 > 0.2f ? " — чуть помятая" : " — ровная!") +
+                                    (_bad.Value ? " · из плохого фарша" : "") + ". Дальше — в лоток с сухарями (ЛКМ лапой — перевернуть) или мастерком", this);
+                return;
+            }
+            int now = Mathf.FloorToInt(Shape01 * 4f);
+            if (_log && now > was) Debug.Log($"[Котлета] «{name}»: лепится {now * 25}%", this);
+            float chance = (good ? _slipGood : _slipBad) * (_bad.Value ? 1.5f : 1f);
+            if (Random.value < chance) ServerSlip();
+        }
+
+        /// <summary>v36: комок из плохого фарша (кучка на столе).</summary>
+        [Server] public void ServerMarkBad() { if (_bad.Value) return; _bad.Value = true; if (_wonk.Value < 70) _wonk.Value = 70; }
+
+        private void AddWonk(float v) => _wonk.Value = (byte)Mathf.Clamp(_wonk.Value + Mathf.RoundToInt(v * 255f), 0, 255);
+
+        [ObserversRpc(ExcludeOwner = true)]
+        private void RpcSlapFx(int side, bool good) { SlapFx(side, good); }
+
+        private void SlapFx(int side, bool good)
+        {
+            _slapFxT = 0f; _slapSide = side; _slapGood = good;
+            if (!good && _mesh != null)
+                CCPowderFx.Hit(transform.TransformPoint(_mesh.bounds.center), Vector3.up, new Color(0.8f, 0.45f, 0.42f), 0.12f, 0.5f, 0.6f);   // брызги фарша
+        }
+
+        /// <summary>Комок в лапах при шлепке: сплющивается и прыгает в ту лапу, которой шлёпнули.</summary>
+        private void AnimateSlap()
+        {
+            if (_model == null) return;
+            if (!_modelBaseSet) { _modelBasePos = _model.localPosition; _modelBaseSet = true; _seenFlips = _flips.Value; }
+            float R = _mesh != null ? _mesh.bounds.extents.x : 0.2f;
+            Vector3 pos = _modelBasePos, scale = Vector3.one;
+            Quaternion rot = Quaternion.identity;
+            // шлепок в лапах: сплющился и прыгнул к той лапе
+            if (_slapFxT >= 0f)
+            {
+                _slapFxT += Time.deltaTime;
+                float k = Mathf.Clamp01(_slapFxT / 0.2f);
+                float w = Mathf.Sin(k * Mathf.PI);
+                float sq = (_slapGood ? 0.28f : 0.4f) * w;
+                scale = new Vector3(1f + sq * 0.6f, 1f - sq, 1f + sq * 0.6f);
+                pos += Vector3.right * ((_slapSide == 0 ? -1f : 1f) * R * 0.35f * w);
+                if (k >= 1f) _slapFxT = -1f;
+            }
+            // v37: переворот — дугой: подлетает, кувырок через бок, ложится другой стороной
+            if (_flips.Value != _seenFlips)
+            {
+                _seenFlips = _flips.Value;
+                _flipArcT = _lastDragShown > 0.7f ? -1f : 0f;                     // перевернули мышью — уже лежит как надо
+                _lastDragShown = 0f;
+            }
+            float drag = DragShown;
+            if (drag > 0.001f && _flipArcT < 0f)
+            {
+                _lastDragShown = drag;
+                Quaternion dr = Quaternion.AngleAxis(180f * drag, Vector3.right);   // кувырок через длинный бок
+                Vector3 c = _mesh != null ? _mesh.bounds.center : Vector3.zero;
+                pos += c - dr * c + Vector3.up * (Mathf.Sin(drag * Mathf.PI) * R * 1.2f);
+                rot = dr;
+            }
+            else if (_fdPick != this && _flipDrag.Value == 0 && _flipArcT < 0f && _lastDragShown > 0f && _lastDragShown < 0.7f) _lastDragShown = 0f;
+            if (_flipArcT >= 0f)
+            {
+                _flipArcT += Time.deltaTime;
+                float k = Mathf.Clamp01(_flipArcT / 0.45f);
+                float e = k * k * (3f - 2f * k);
+                rot = Quaternion.AngleAxis(180f * (1f - e), Vector3.right);        // начинаем «как было» (данные уже перевёрнуты) → 0
+                Vector3 c = _mesh != null ? _mesh.bounds.center : Vector3.zero;
+                pos += c - rot * c;                                                   // крутим вокруг середины котлеты
+                pos += Vector3.up * (Mathf.Sin(k * Mathf.PI) * R * 1.6f) + Vector3.right * (Mathf.Sin(k * Mathf.PI) * R * 0.5f);
+                if (k >= 1f) _flipArcT = -1f;
+            }
+            _model.localScale = scale;
+            _model.localPosition = pos;
+            _model.localRotation = rot;
+        }
+
+        private int _seenFlips;
+        private float _flipArcT = -1f;
+
+        // ───────────────────────── v37b: ПЕРЕВОРОТ МИНИ-ИГРОЙ (ЛКМ за краешек + мышью по дуге) ─────────────────────────
+        //   Пустые лапы, ЛКМ зажать на слепленной котлете — взял за краешек, камера стоит.
+        //   Веди мышью ПО ДУГЕ (полукруг): котлета поднимается и переворачивается вслед за мышью.
+        //   Довёл до конца — легла другой стороной. Отпустил раньше — шлёпнулась обратно.
+        //   Слишком резко (быстрее Flip Min Seconds) — перекрутил: сухари сверху осыпались, котлета помялась.
+        [Header("v37b: переворот мышью по дуге")]
+        [Tooltip("Сколько градусов поворота мыши по дуге = полный переворот (полукруг = 180)")]
+        [Range(90f, 540f)][SerializeField] private float _flipArcDegrees = 200f;
+        [Tooltip("Быстрее — перекрутил (сухари осыпались)")]
+        [Range(0f, 1.5f)][SerializeField] private float _flipMinSeconds = 0.35f;
+
+        private readonly SyncVar<byte> _flipDrag = new SyncVar<byte>(0);    // 0..255 — насколько приподнята (видно всем)
+        private static CutletPatty _fdPick;            // локально: какую котлету держим за край
+        private static float _fdStart, _fdSendAt, _fdPrevA, _fdSent = -1f;
+        private static bool _fdHasPrev, _fdTool;
+        private static int _fdBtn;
+        private static FirstPersonController _fdFpc;
+        private float _fdLocal;                         // у того, кто переворачивает: свой прогресс (без задержки сети)
+        private float _lastDragShown;
+        public bool InFlipDrag => _flipDrag.Value > 0;
+
+        private float DragShown => _fdPick == this ? _fdLocal : _flipDrag.Value / 255f;
+
+        /// <summary>Ввод мини-игры — у одного экземпляра на клиенте (первая котлета в списке).</summary>
+        private void BeamInput()
+        {
+            if (_all.Count == 0 || _all[0] != this) return;
+            Camera cam = Camera.main;
+            if (cam == null) return;
+            if (UiModal.AnyOpen) { FlipDragEnd(false); return; }
+            PlayerHand hand = CCHands.Local;
+            bool paws = hand != null && !hand.HasItem;
+            bool tool = hand != null && hand.HeldItem is ScoopItem;                 // v39: лопата / мастерок
+            bool free = paws || tool;
+            // v42: ЛОПАТОЙ — ЛКМ клик: взять на лопату / положить / отскрести; ПКМ зажать + дуга: перевернуть.
+            //      ЛАПОЙ — ЛКМ зажать + дуга: перевернуть (в сухарях).
+            if (_fdPick == null && tool && Input.GetMouseButtonDown(0))
+            {
+                CutletPatty carried = MineOnScoop();
+                if (carried != null) { carried.CmdPutFromScoop(cam.transform.position, cam.transform.forward); return; }
+                CutletPatty p = AimedPatty(cam.ViewportPointToRay(new Vector3(0.5f, 0.5f, 0f)));
+                if (p != null && p.Shaped && !p._food.IsHeld && p._loose.Value == 0)
+                {
+                    if (p._stuck.Value) { p.CmdScrape(); p.ScrapeFx(); }
+                    else { p.CmdTakeOnScoop(); p.FormMsg("на лопате — ЛКМ: положить", new Color(0.6f, 0.9f, 1f)); }
+                }
+                return;
+            }
+            int btn = tool ? 1 : 0;
+            if (_fdPick == null && free && Input.GetMouseButtonDown(btn) && (tool || MineOnScoop() == null))
+            {
+                CutletPatty p = AimedPatty(cam.ViewportPointToRay(new Vector3(0.5f, 0.5f, 0f)));
+                if (p != null && p.Shaped && !p._food.IsHeld && p._stuck.Value)
+                {
+                    p.FormMsg(tool ? "прилипла! сначала отскреби: ЛКМ лопатой" : "прилипла! отскреби лопатой или мастерком", new Color(1f, 0.55f, 0.4f));
+                    p = null;
+                }
+                if (p != null && paws && p.OnHotPan)
+                {
+                    p.FormMsg("горячо! переворачивай лопатой: ПКМ зажать и по дуге", new Color(1f, 0.6f, 0.4f));
+                    p = null;
+                }
+                if (p != null && p.Shaped && !p._food.IsHeld)
+                {
+                    _fdPick = p; p._fdLocal = 0f; _fdStart = Time.time; _fdHasPrev = false; _fdSent = -1f; _fdTool = tool; _fdBtn = btn;
+                    if (_fdFpc == null) _fdFpc = cam.GetComponentInParent<FirstPersonController>();
+                    if (_fdFpc == null) _fdFpc = Object.FindFirstObjectByType<FirstPersonController>();
+                }
+            }
+            if (_fdPick == null) return;
+            if (_fdPick._food == null || _fdPick._food.IsConsumed || _fdPick._food.IsHeld || !free || _fdPick._stuck.Value) { FlipDragEnd(false); return; }
+            if (!Input.GetMouseButton(_fdBtn)) { FlipDragEnd(false); return; }
+            if (_fdFpc != null) { _fdFpc.HoldLook(); _fdFpc.SpeedMultiplier = 0f; }
+            // дуга: копим поворот НАПРАВЛЕНИЯ движения мыши (прямо — не считается, только по кругу)
+            Vector2 d = new Vector2(Input.GetAxisRaw("Mouse X"), Input.GetAxisRaw("Mouse Y"));
+            if (d.sqrMagnitude > 0.0004f)
+            {
+                float a = Mathf.Atan2(d.y, d.x) * Mathf.Rad2Deg;
+                if (_fdHasPrev)
+                {
+                    float turn = Mathf.Abs(Mathf.DeltaAngle(_fdPrevA, a));
+                    if (turn < 90f) _fdPick._fdLocal = Mathf.Clamp01(_fdPick._fdLocal + turn / _flipArcDegrees);
+                }
+                _fdPrevA = a; _fdHasPrev = true;
+            }
+            if (_fdPick._fdLocal >= 1f) { FlipDragEnd(true); return; }
+            if (Time.time >= _fdSendAt && Mathf.Abs(_fdPick._fdLocal - _fdSent) > 0.02f)
+            {
+                _fdSendAt = Time.time + 0.1f; _fdSent = _fdPick._fdLocal;
+                _fdPick.CmdFlipDrag(_fdPick._fdLocal);
+            }
+        }
+
+        private static void FlipDragEnd(bool done)
+        {
+            if (_fdFpc != null) _fdFpc.SpeedMultiplier = 1f;                     // v37c: камера остаётся где была (без сброса взгляда в центр)
+            CutletPatty p = _fdPick;
+            _fdPick = null;
+            if (p == null) return;
+            if (done)
+            {
+                bool tooFast = Time.time - _fdStart < p._flipMinSeconds;
+                p._lastDragShown = 1f;
+                p.CmdFlipDone(tooFast);
+                p.FormMsg(tooFast ? "перекрутил! сухари осыпались" : "перевернул!", tooFast ? new Color(1f, 0.6f, 0.4f) : new Color(0.5f, 1f, 0.45f));
+            }
+            else
+            {
+                if (p._fdLocal > 0.05f) p.FormMsg("не докрутил — шлёпнулась обратно", new Color(1f, 0.85f, 0.4f));
+                p.CmdFlipDrag(0f);
+            }
+            p._fdLocal = 0f;
+        }
+
+        /// <summary>Котлета на горячей сковороде (жарится или сухо пригорает) — лапой не взяться.</summary>
+        public bool OnHotPan { get { byte fs = _fryState.Value; return fs == FS_Dry || fs == FS_Butter || fs == FS_Oil || fs == FS_Both; } }
+
+        private float _scrapeAt;
+
+        [ServerRpc(RequireOwnership = false)]
+        private void CmdScrape()
+        {
+            if (!_stuck.Value || _food == null || _food.IsConsumed || Time.time < _scrapeAt) return;
+            _scrapeAt = Time.time + 0.18f;
+            int left = Mathf.Max(0, _scrapeLeft.Value - 1);
+            _scrapeLeft.Value = (byte)left;
+            RpcScrape();
+            if (left > 0) { if (_log) Debug.Log($"[Котлета] «{name}»: скребу — ещё {left}", this); return; }
+            _stuck.Value = false;
+            _food.PickupLocked = false;
+            if (_log) Debug.Log($"[Котлета] «{name}»: ОТСКРЁБ — котлета свободна, снизу чёрный нагар", this);
+        }
+
+        [ObserversRpc(ExcludeOwner = false)]
+        private void RpcScrape() { if (_fdPick == null) ScrapeFx(); }
+
+        private float _scrapeFxAt;
+        private void ScrapeFx()
+        {
+            if (Time.time < _scrapeFxAt) return;
+            _scrapeFxAt = Time.time + 0.1f;
+            _slapFxT = 0f; _slapSide = Random.value < 0.5f ? 0 : 1; _slapGood = true;         // дёрнулась
+            Vector3 at = _mesh != null ? transform.TransformPoint(new Vector3(_mesh.bounds.center.x, _mesh.bounds.min.y, _mesh.bounds.center.z)) : transform.position;
+            CCPowderFx.Hit(at, Vector3.up, new Color(0.12f, 0.08f, 0.05f), 0.12f, 0.7f, 0.8f);  // чёрная крошка нагара
+        }
+
+        /// <summary>v39: лопата (ScoopItem) не черпает, когда целишься в слепленную котлету — ЛКМ там = перевернуть / отскрести.</summary>
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+        private static void HookScoop()
+        {
+            ScoopItem.ClaimLmb = cam =>
+            {
+                if (_fdPick != null) return true;
+                if (!Input.GetMouseButtonDown(0) || _all.Count == 0 || _all[0] == null) return false;
+                if (MineOnScoop() != null) return true;                                   // v41: положить котлету с лопаты
+                CutletPatty p = _all[0].AimedPatty(cam.ViewportPointToRay(new Vector3(0.5f, 0.5f, 0f)));
+                return p != null && p.Shaped && p._food != null && !p._food.IsHeld;
+            };
+            ScoopItem.ClaimRmb = cam =>                                                   // v42: ПКМ лопатой по котлете — переворот, не бросок
+            {
+                if (_fdPick != null && _fdBtn == 1) return true;
+                if (!Input.GetMouseButtonDown(1) || _all.Count == 0 || _all[0] == null) return false;
+                CutletPatty p = _all[0].AimedPatty(cam.ViewportPointToRay(new Vector3(0.5f, 0.5f, 0f)));
+                return p != null && p.Shaped && p._food != null && !p._food.IsHeld;
+            };
+        }
+
+        [ServerRpc(RequireOwnership = false)]
+        private void CmdFlipDrag(float prog)
+        {
+            if (!Shaped || _food == null || _food.IsConsumed || _food.IsHeld) { _flipDrag.Value = 0; return; }
+            _flipDrag.Value = (byte)Mathf.RoundToInt(Mathf.Clamp(prog, 0f, 0.99f) * 255f);
+        }
+
+        [ServerRpc(RequireOwnership = false)]
+        private void CmdFlipDone(bool tooFast)
+        {
+            _flipDrag.Value = 0;
+            if (!Shaped || _food == null || _food.IsConsumed || _food.IsHeld) return;
+            ServerFlip();
+            if (!tooFast) return;
+            _coatTop.Value = (byte)Mathf.RoundToInt(_coatTop.Value * 0.65f);        // перекрутил: с верха осыпалось
+            AddWonk(0.08f);
+            if (_mesh != null) RpcSplat(transform.TransformPoint(_mesh.bounds.center));
+            if (_log) Debug.Log($"[Котлета] «{name}»: перекрутил — сухари сверху осыпались ({Mathf.RoundToInt(CoatTop01 * 100f)}%)", this);
+        }
+
+        // ── выскользнула ──
+        private float _slipT = -10f;            // у всех: когда выскользнула (для «ЛОВИ!»)
+        private float _serverSlipAt = -10f;
+        private float _slipFromY;
+
+        [Server]
+        private void ServerSlip()
+        {
+            PlayerHand hand = HandHolding();
+            if (hand == null) return;
+            Vector3 fwd = Vector3.ProjectOnPlane(hand.transform.forward, Vector3.up).normalized;
+            if (fwd.sqrMagnitude < 0.01f) fwd = Vector3.forward;
+            hand.ServerDrop(fwd, 0f);
+            Rigidbody rb = GetComponent<Rigidbody>();
+            if (rb != null && !rb.isKinematic)
+            {
+                rb.linearVelocity = Vector3.up * Random.Range(4f, 5.5f) + fwd * Random.Range(0.6f, 1.6f) + Vector3.Cross(Vector3.up, fwd) * Random.Range(-1f, 1f);
+                rb.angularVelocity = Random.onUnitSphere * 8f;
+            }
+            _serverSlipAt = Time.time;
+            _slipFromY = transform.position.y;
+            if (_log) Debug.Log($"[Котлета] «{name}»: ВЫСКОЛЬЗНУЛА! F — поймать", this);
+            RpcSlip();
+        }
+
+        [ObserversRpc]
+        private void RpcSlip() { _slipT = Time.time; _lastSlapAt = -10f; }
+
+        private PlayerHand HandHolding()
+        {
+            foreach (PlayerHand h in Object.FindObjectsByType<PlayerHand>(FindObjectsSortMode.None))
+                if (h != null && (Object)h.HeldItem == _food) return h;
+            return null;
+        }
+
+        /// <summary>У всех: летит — F, и она снова в лапах (если рядом и лапы пустые).</summary>
+        private void LocalCatchInput()
+        {
+            if (Time.time - _slipT > _catchSeconds || !Input.GetKeyDown(KeyCode.F)) return;
+            PlayerHand h = CCHands.Local;
+            if (h == null || h.HasItem || (h.transform.position - transform.position).sqrMagnitude > 4.5f * 4.5f) return;
+            _slipT = -10f;
+            CmdCatch();
+        }
+
+        [ServerRpc(RequireOwnership = false)]
+        private void CmdCatch(NetworkConnection conn = null)
+        {
+            if (_food == null || _food.IsConsumed || _food.IsHeld || Time.time - _serverSlipAt > _catchSeconds + 0.4f) return;
+            foreach (PlayerHand h in Object.FindObjectsByType<PlayerHand>(FindObjectsSortMode.None))
+            {
+                if (h == null || h.Owner != conn || h.HasItem) continue;
+                if ((h.transform.position - transform.position).sqrMagnitude > 5f * 5f) return;
+                if (h.ServerTryHold(_food))
+                {
+                    _serverSlipAt = -10f;
+                    if (_log) Debug.Log($"[Котлета] «{name}»: ПОЙМАЛ!", this);
+                }
+                return;
+            }
+        }
+
+        /// <summary>Сервер: не поймали — шмякнулась: помялась; упала ниже, чем летела (на пол) — ещё и грязная.</summary>
+        private void ServerSlipTick()
+        {
+            if (_serverSlipAt < 0f || _food == null) return;
+            if (_food.IsHeld) { _serverSlipAt = -10f; return; }
+            float t = Time.time - _serverSlipAt;
+            Rigidbody rb = GetComponent<Rigidbody>();
+            bool still = rb == null || rb.isKinematic || rb.linearVelocity.sqrMagnitude < 0.16f;
+            if (t < 0.35f || (!still && t < 5f)) return;
+            _serverSlipAt = -10f;
+            bool floor = _slipFromY - transform.position.y > 0.6f;
+            AddWonk(0.25f);
+            if (floor) _food.ServerDirty(0.6f);
+            if (_log) Debug.Log($"[Котлета] «{name}»: ШМЯК — " + (floor ? "об пол: помятая и грязная" : "помялась"), this);
+            if (_mesh != null) RpcSplat(transform.TransformPoint(_mesh.bounds.center));
+        }
+
+        [ObserversRpc]
+        private void RpcSplat(Vector3 at) { CCPowderFx.Hit(at, Vector3.up, new Color(0.8f, 0.45f, 0.42f), 0.2f, 1f, 1f); }
+
+        // ── ЛКМ пустой лапой: взять комок из тары / перевернуть котлету ──
+
+        /// <summary>Сервер (из шлепка лапой): по котлете — перевернуть; по таре с отбитым фаршем — комок в лапы. true — обработано.</summary>
+        public static bool ServerPawUse(PlayerInteractor pi, Vector3 origin, Vector3 dir)
+        {
+            if (pi == null || pi.Hand == null || pi.Hand.HasItem) return false;
+            float reach = pi.Reach + 0.5f;
+            RaycastHit[] hits = Physics.RaycastAll(origin, dir, reach, ~0, QueryTriggerInteraction.Collide);
+            System.Array.Sort(hits, (a, b) => a.distance.CompareTo(b.distance));
+            Cookware cwHit = null;
+            foreach (RaycastHit h in hits)
+            {
+                if (h.collider == null || h.collider.GetComponentInParent<PlayerInteractor>() != null) continue;
+                CutletPatty p = h.collider.GetComponentInParent<CutletPatty>();
+                if (p != null && p._food != null && !p._food.IsHeld && !p._food.IsConsumed)
+                {
+                    return p.Shaped;                                             // v37b: переворот за край ведёт клиент (BeamInput)
+                }
+                Cookware c = h.collider.GetComponentInParent<Cookware>();
+                if (c != null && cwHit == null) cwHit = c;                       // котлета может лежать дальше, внутри этой тары
+                if (!h.collider.isTrigger) break;                                // стенка/дно/стол — дальше не тянемся
+            }
+            return cwHit != null && ServerTakeLump(pi, cwHit);
+        }
+
+
+        /// <summary>Из тары — стандартный комок отбитого (или плохого отбитого) фарша прямо в лапы.</summary>
+        private static bool ServerTakeLump(PlayerInteractor pi, Cookware cw)
+        {
+            FoodDatabase db = FoodDatabase.Instance;
+            if (db == null) return false;
+            ProductDef good = null, bad = null;
+            for (int i = 0; i < cw.ViewCount; i++)
+            {
+                BagView v = cw.GetView(i);
+                if (v.Count <= 0) continue;
+                ProductDef d = db.Get(v.Product);
+                if (d == null) continue;
+                if (d.Title == CookRecipeBook.Cutlets.Pounded) good = d;
+                else if (d.Title == CookRecipeBook.Cutlets.BadPounded) bad = d;
+            }
+            ProductDef src = good != null ? good : bad;
+            if (src == null) return false;
+            CutletSettings st = CutletSettings.Instance;
+            if (st == null || st.PattyPrefab == null) { Debug.LogWarning("[Котлеты] нет CutletSettings с префабом котлеты — меню Котлеты → 4, 5", cw); return true; }
+            CutletPatty proto = st.PattyPrefab.GetComponent<CutletPatty>();
+            int want = Mathf.Clamp(st.PawPortions, proto != null ? proto._minPortions : 1, proto != null ? proto._maxPortions : 24);
+            int have = cw.CountOf(src.Id);
+            if (have < (proto != null ? proto._minPortions : 1)) { Debug.Log($"[Котлеты] в «{cw.name}» мало фарша на котлету ({have} порц.)", cw); return true; }
+            int n = Mathf.Min(want, have);
+            float salt = 1f, pepper = 1f;
+            CookwareTaste.TryGet(cw, src.Id, out salt, out pepper);
+            ProductDef pattyDef = null;
+            for (int id = 1; id < 4096 && pattyDef == null; id++) { ProductDef d = db.Get((ushort)id); if (d != null && d.Title == CookRecipeBook.Cutlets.Patty) pattyDef = d; }
+            if (pattyDef == null) { Debug.LogWarning("[Котлеты] нет продукта «Котлета» — Котлеты → 1", cw); return true; }
+            Vector3 at = pi.AimOrigin.position + pi.AimOrigin.forward * 0.6f;
+            GameObject go = Object.Instantiate(st.PattyPrefab, at, Quaternion.identity);
+            FoodPiece fp = go.GetComponent<FoodPiece>();
+            CutletPatty cp = go.GetComponent<CutletPatty>();
+            if (fp == null || cp == null) { Object.Destroy(go); Debug.LogError("[Котлеты] на префабе котлеты нет FoodPiece/CutletPatty", st.PattyPrefab); return true; }
+            fp.ServerPreset(pattyDef, FoodState.Raw, (byte)100, 0, 100);
+            InstanceFinder.ServerManager.Spawn(go);
+            int took = cw.ServerTake(src.Id, n);
+            fp.ServerSetCount(Mathf.Max(1, took));
+            cp._bad.Value = src == bad;
+            if (cp._bad.Value) cp._wonk.Value = 70;                              // плохой фарш — сразу бугристый
+            cp.ServerSalt = salt; cp.ServerPepper = pepper;
+            pi.Hand.ServerTryHold(fp);
+            Debug.Log($"[Котлета] комок в лапах ({took} порц." + (src == bad ? ", плохой фарш" : "") + "). ЛКМ / ПКМ по очереди в ритм — лепить", go);
             return true;
+        }
+
+        // ── лоток с сухарями: низ обваливается сам, ЛКМ лапой — перевернуть ──
+        private Cookware _tray;
+        private float _trayAt, _trayAcc, _trayHintAt;
+        private static ProductDef _crumbsDef;
+
+        private void ServerTrayTick(float dt)
+        {
+            if (!Shaped || _food == null || _food.IsConsumed || _food.IsHeld || _carrier.Value != null) { _tray = null; return; }
+            if (_flipDrag.Value > 0) { _tray = null; _trayHeap = null; return; }   // держат за край — не обваливается
+            if (Time.time >= _trayAt) { _trayAt = Time.time + 0.25f; _tray = TrayUnder(); _trayHeap = _tray == null ? HeapUnder() : null; }
+            if ((_tray == null && _trayHeap == null) || CoatBot01 >= 1f) return;
+            float was = CoatBot01;
+            _trayAcc += dt / _trayCoatSeconds;
+            // сухарей на бок — _crumbsPerSide порций: берём по одной, пока обваливается
+            float per = 1f / Mathf.Max(1, _crumbsPerSide);
+            while (_trayAcc >= per)
+            {
+                int got = _tray != null ? _tray.ServerTake(_crumbsDef.Id, 1) : (_trayHeap != null && _trayHeap.Count > 0 ? _trayHeap.ServerTake(1) : 0);
+                if (got <= 0)
+                {
+                    if (_log && Time.time >= _trayHintAt) { _trayHintAt = Time.time + 5f; Debug.Log($"[Котлета] «{name}»: сухари под котлетой кончились — досыпь", this); }
+                    _trayHeap = null;
+                    _trayAcc = 0f; return;
+                }
+                _trayAcc -= per;
+                _coatBot.Value = (byte)Mathf.Clamp(_coatBot.Value + Mathf.RoundToInt(per * 255f), 0, 255);
+            }
+            if (_log && was < 0.8f && CoatBot01 >= 0.8f)
+                Debug.Log($"[Котлета] «{name}»: низ в сухарях ✔" + (CoatTop01 >= 0.8f ? "" : " — ЛКМ лапой: перевернуть"), this);
+            if (!Breaded || _food.State == FoodState.Breaded) return;
+            _food.ServerSetProductState(null, FoodState.Breaded);
+            if (_log) Debug.Log($"[Котлета] «{name}»: В ПАНИРОВКЕ — на сковороду", this);
+        }
+
+        private FoodHeap _trayHeap;
+        private static readonly List<FoodHeap> _crumbHeaps = new List<FoodHeap>();
+        private static float _crumbHeapsAt;
+
+        /// <summary>v37: кучка сухарей на столе/полу прямо под котлетой (насыпали из мешка).</summary>
+        private FoodHeap HeapUnder()
+        {
+            if (_crumbsDef == null) return null;
+            if (Time.time >= _crumbHeapsAt)
+            {
+                _crumbHeapsAt = Time.time + 0.5f;
+                _crumbHeaps.Clear();
+                foreach (FoodHeap h in Object.FindObjectsByType<FoodHeap>(FindObjectsSortMode.None))
+                    if (h != null && h.Count > 0 && h.Def == _crumbsDef) _crumbHeaps.Add(h);
+            }
+            if (_crumbHeaps.Count == 0) return null;
+            Bounds mb = _mesh != null ? _mesh.bounds : new Bounds(Vector3.zero, Vector3.one * 0.4f);
+            float R = Mathf.Max(0.25f, Mathf.Max(mb.extents.x, mb.extents.z) * Mathf.Abs(transform.lossyScale.x));
+            Vector3 p = transform.position;
+            FoodHeap best = null; float bd = float.MaxValue;
+            foreach (FoodHeap h in _crumbHeaps)
+            {
+                if (h == null || h.Count <= 0) continue;
+                Vector3 d = h.transform.position - p;
+                if (Mathf.Abs(d.y) > 0.4f) continue;
+                d.y = 0f;
+                float dd = d.magnitude;
+                if (dd < R * 1.1f && dd < bd) { bd = dd; best = h; }
+            }
+            return best;
+        }
+
+        /// <summary>Тара с сухарями, в которой лежит котлета (лоток, ведро).</summary>
+        private Cookware TrayUnder()
+        {
+            if (_crumbsDef == null)
+            {
+                FoodDatabase db = FoodDatabase.Instance;
+                if (db == null) return null;
+                for (int id = 1; id < 4096 && _crumbsDef == null; id++) { ProductDef d = db.Get((ushort)id); if (d != null && d.Title == CookRecipeBook.Cutlets.Crumbs) _crumbsDef = d; }
+                if (_crumbsDef == null) return null;
+            }
+            Vector3 p = _mesh != null ? transform.TransformPoint(_mesh.bounds.center) : transform.position + Vector3.up * 0.05f;
+            foreach (Cookware cw in Cookware.All)
+            {
+                if (cw == null || cw.CountOf(_crumbsDef.Id) <= 0) continue;
+                bool inside = cw.IsInside(p);
+                if (!inside)
+                {
+                    Collider c = cw.InsideVolume != null ? cw.InsideVolume : cw.GetComponent<Collider>();
+                    if (c != null) { Bounds bb = c.bounds; bb.Expand(new Vector3(0.1f, 0.4f, 0.1f)); inside = bb.Contains(p); }
+                }
+                if (inside) return cw;
+            }
+            return null;
+        }
+
+        // ── подсказки у прицела ──
+        private static Texture2D _px;
+        private static GUIStyle _formStyle;
+
+        private void FormGUI()
+        {
+            if (_food == null || Shaped || !CCHands.HeldByLocal(_food)) return;
+            if (_px == null) { _px = new Texture2D(1, 1) { hideFlags = HideFlags.DontSave }; _px.SetPixel(0, 0, Color.white); _px.Apply(); }
+            if (_formStyle == null) _formStyle = new GUIStyle(GUI.skin.label) { richText = true, alignment = TextAnchor.MiddleCenter, fontSize = 18, fontStyle = FontStyle.Bold };
+            float cx = Screen.width * 0.5f, cy = Screen.height * 0.5f + 70f;
+            float W = 320f, H = 14f;
+            // полоска ритма: зелёная зона в центре, метка едет к ней со стороны НУЖНОЙ лапы
+            GUI.color = new Color(0f, 0f, 0f, 0.45f); GUI.DrawTexture(new Rect(cx - W * 0.5f, cy, W, H), _px);
+            float zone = Window / _beat * W * 0.5f;
+            GUI.color = new Color(0.4f, 1f, 0.45f, 0.55f); GUI.DrawTexture(new Rect(cx - zone, cy, zone * 2f, H), _px);
+            GUI.color = new Color(1f, 1f, 1f, 0.9f); GUI.DrawTexture(new Rect(cx - 1f, cy - 3f, 2f, H + 6f), _px);
+            float since = Time.time - _lastSlapAt;
+            bool started = since <= _beat * 2.5f;
+            int next = _lastBtn == 0 ? 1 : 0;
+            if (started)
+            {
+                float k = Mathf.Clamp(since / _beat, 0f, 2f);                  // 1 — пора
+                float side = next == 0 ? -1f : 1f;
+                float x = cx + side * (1f - k) * W * 0.5f;
+                bool inZone = Mathf.Abs(since - _beat) <= Window;
+                GUI.color = inZone ? new Color(0.5f, 1f, 0.45f) : new Color(1f, 0.85f, 0.3f);
+                GUI.DrawTexture(new Rect(x - 5f, cy - 6f, 10f, H + 12f), _px);
+            }
+            GUI.color = Color.white;
+            string hand = !started ? "ЛКМ или ПКМ — начать" : next == 0 ? "◀ ЛКМ" : "ПКМ ▶";
+            GUI.Label(new Rect(cx - 200f, cy + H + 4f, 400f, 24f), $"<size=15>{hand} · лепится {Mathf.RoundToInt(Shape01 * 100f)}%</size>", _formStyle);
+            if (_combo >= 2 && Time.time - _comboAt <= ComboKeep)
+                GUI.Label(new Rect(cx - 200f, cy - 34f, 400f, 28f), $"<color=#FFD36A>СЕРИЯ {_combo}  ×{ComboK(_combo):0.0}</color>", _formStyle);
+            if (Time.time < _formMsgUntil && !string.IsNullOrEmpty(_formMsg))
+            {
+                GUI.color = _formMsgCol;
+                GUI.Label(new Rect(cx - 200f, cy - 62f, 400f, 28f), _formMsg, _formStyle);
+                GUI.color = Color.white;
+            }
+        }
+
+        /// <summary>v37b: держишь котлету за край — дуга-подсказка и сколько осталось.</summary>
+        private void FlipGUI()
+        {
+            bool mine = _fdPick == this;
+            bool msg = Time.time < _formMsgUntil && !string.IsNullOrEmpty(_formMsg) && !CCHands.HeldByLocal(_food);
+            if (!mine && !msg) return;
+            if (_formStyle == null) _formStyle = new GUIStyle(GUI.skin.label) { richText = true, alignment = TextAnchor.MiddleCenter, fontSize = 18, fontStyle = FontStyle.Bold };
+            float cx = Screen.width * 0.5f, cy = Screen.height * 0.5f;
+            if (mine)
+            {
+                if (_px == null) { _px = new Texture2D(1, 1) { hideFlags = HideFlags.DontSave }; _px.SetPixel(0, 0, Color.white); _px.Apply(); }
+                // полукруг из точек: пройденная часть — зелёная
+                const int N = 24; float r = 70f;
+                for (int i = 0; i <= N; i++)
+                {
+                    float k = i / (float)N, a = Mathf.PI * (1f - k);
+                    Vector2 q = new Vector2(cx + Mathf.Cos(a) * r, cy - Mathf.Sin(a) * r);
+                    GUI.color = k <= _fdLocal ? new Color(0.45f, 1f, 0.45f, 0.95f) : new Color(1f, 1f, 1f, 0.35f);
+                    GUI.DrawTexture(new Rect(q.x - 4f, q.y - 4f, 8f, 8f), _px);
+                }
+                GUI.color = Color.white;
+                GUI.Label(new Rect(cx - 220f, cy + 20f, 440f, 26f), $"<size=15>веди мышью по дуге · переворот {Mathf.RoundToInt(_fdLocal * 100f)}%</size>", _formStyle);
+            }
+            if (msg)
+            {
+                GUI.color = _formMsgCol;
+                GUI.Label(new Rect(cx - 220f, cy - 110f, 440f, 28f), _formMsg, _formStyle);
+                GUI.color = Color.white;
+            }
+        }
+
+        private void CatchGUI()
+        {
+            if (Time.time - _slipT > _catchSeconds) return;
+            PlayerHand h = CCHands.Local;
+            if (h == null || h.HasItem || (h.transform.position - transform.position).sqrMagnitude > 4.5f * 4.5f) return;
+            if (_formStyle == null) _formStyle = new GUIStyle(GUI.skin.label) { richText = true, alignment = TextAnchor.MiddleCenter, fontSize = 18, fontStyle = FontStyle.Bold };
+            GUI.Label(new Rect(Screen.width * 0.5f - 200f, Screen.height * 0.5f - 90f, 400f, 40f), "<size=30><color=#FF6A4A>ЛОВИ! [F]</color></size>", _formStyle);
         }
 
         // ───────────────────────── ВИД ─────────────────────────
 
         private void Rebuild()
         {
-            int key = (((((_shape.Value * 64 + Mathf.Clamp(Portions, 0, 63)) * 17 + _coatTop.Value / 16) * 17 + _coatBot.Value / 16) * 64 + Mathf.Min(63, (int)_loose.Value)) * 33 + _fryTop.Value / 8) * 33 + _fryBot.Value / 8;
+            int key = _wonk.Value * 7919 + (((((_shape.Value * 64 + Mathf.Clamp(Portions, 0, 63)) * 17 + _coatTop.Value / 16) * 17 + _coatBot.Value / 16) * 64 + Mathf.Min(63, (int)_loose.Value)) * 33 + _fryTop.Value / 8) * 33 + _fryBot.Value / 8;
             if (key == _builtKey) return;
             _builtKey = key;
             if (_model == null)
@@ -558,7 +1506,7 @@ namespace CatCooks.Food
             }
             float scale = Mathf.Max(0.25f, MeatCutSettings.WorldScale) / 4f;
             float mass = Mathf.Pow(Mathf.Max(1, Portions) / (float)_minPortions, 1f / 3f);
-            BuildMesh(_mesh, _pattyRadius * scale * mass, Shape01, CoatTop01, CoatBot01, _loose.Value, FryTop, FryBot, GetInstanceID());
+            BuildMesh(_mesh, _pattyRadius * _sizeK * scale * mass, Shape01, CoatTop01, CoatBot01, _loose.Value, FryTop, FryBot, GetInstanceID(), Wonk01);
             if (_box != null)
             {
                 Bounds b = _mesh.bounds;
@@ -567,7 +1515,7 @@ namespace CatCooks.Food
             }
         }
 
-        private struct Shp { public Vector3[] Bump; public float[] BumpA; public float R, K; }
+        private struct Shp { public Vector3[] Bump; public float[] BumpA; public float R, K, W; }
 
         /// <summary>
         /// Точка поверхности по направлению (th: 0 — верх, π — низ; ph — вокруг). Комок (бугристый, высокий) ↔ «лодочка»
@@ -589,7 +1537,14 @@ namespace CatCooks.Food
             float H = R * 0.85f * (1f - 0.2f * cp * cp);                            // к концам ниже
             Vector3 boat = new Vector3(cp * rxz * L, (sy * 0.5f + 0.5f) * H, sp * rxz * W);
             if (sy < 0f) boat.y *= 0.6f;                                              // дно приплюснуто
-            return Vector3.Lerp(lump, boat, s.K);
+            Vector3 res = Vector3.Lerp(lump, boat, s.K);
+            if (s.W > 0.001f)                                                         // v36: кривая — бугры, «уши», перекос
+            {
+                float bump = (n - 1f) * 1.4f + 0.18f * Mathf.Sin(ph * 3f + 1.3f) + 0.1f * Mathf.Sin(ph * 2f - th);
+                res.x *= 1f + s.W * bump; res.z *= 1f + s.W * bump * 0.8f;
+                res.y *= 1f + s.W * (0.35f * (n - 1f) + 0.25f * Mathf.Cos(ph));
+            }
+            return res;
         }
 
         /// <summary>Корочка по жарке: 0 — сырая, 1 — золотая, 1.6+ — горелая.</summary>
@@ -606,19 +1561,19 @@ namespace CatCooks.Food
         /// под ними — светлая основа (не розовое мясо); несхваченные сухари — тонкий слой крошек сверху.
         /// Жарка красит сторону: золотистая → коричневая → горелая.
         /// </summary>
-        private static void BuildMesh(Mesh m, float R, float k, float coatTop, float coatBot, int loose, float fryTop, float fryBot, int seed)
+        private static void BuildMesh(Mesh m, float R, float k, float coatTop, float coatBot, int loose, float fryTop, float fryBot, int seed, float wonk = 0f)
         {
             const int La = 18, Lo = 36;
             var v = new List<Vector3>(); var c = new List<Color>(); var t = new List<int>();
             var rnd = new System.Random(seed);
-            var sh = new Shp { Bump = new Vector3[6], BumpA = new float[6], R = R, K = k };
+            var sh = new Shp { Bump = new Vector3[6], BumpA = new float[6], R = R, K = k, W = wonk };
             for (int i = 0; i < 6; i++)
             {
                 Vector3 d = new Vector3((float)rnd.NextDouble() * 2 - 1, (float)rnd.NextDouble() * 1.4f - 0.4f, (float)rnd.NextDouble() * 2 - 1);
                 sh.Bump[i] = d.sqrMagnitude > 1e-4f ? d.normalized : Vector3.up;
                 sh.BumpA[i] = 0.25f + 0.3f * (float)rnd.NextDouble();
             }
-            Color meat = new Color(0.82f, 0.45f, 0.42f), dark = new Color(0.68f, 0.32f, 0.30f), onion = new Color(0.95f, 0.92f, 0.85f);
+            Color meat = Color.Lerp(new Color(0.82f, 0.45f, 0.42f), new Color(0.62f, 0.45f, 0.40f), wonk), dark = new Color(0.68f, 0.32f, 0.30f), onion = new Color(0.95f, 0.92f, 0.85f);
             Color crumbBase = new Color(0.86f, 0.72f, 0.50f);
             for (int i = 0; i <= La; i++)
             {
@@ -727,7 +1682,7 @@ namespace CatCooks.Food
 
         private void OnDestroy()
         {
-            if (_shaping && _fpc != null) { _fpc.SpeedMultiplier = 1f; _fpc.ResetLookToCurrent(); }
+            if (_shaping && _fpc != null) _fpc.SpeedMultiplier = 1f;
             if (_mesh != null) Destroy(_mesh);
         }
 
@@ -762,15 +1717,18 @@ namespace CatCooks.Food
         {
             int fb = Mathf.RoundToInt(FryBot * 100f), ft = Mathf.RoundToInt(FryTop * 100f);
             if (Burnt) return "Котлета <color=#FF8A6A>сгорела</color>";
+            if (InGoldBoth && _food != null && _food.State != FoodState.Fried) return "Корочка золотая <color=#7CFC6A>✔</color> — а внутри? <color=#FFD36A>проверь термощупом</color>";
             if (InGoldBoth) return "Котлета жареная <color=#7CFC6A>✔</color> — на тарелку!";
-            if (FryBot >= GoldFrom && FryTop < GoldFrom) return $"Низ золотой ✔ — <color=#FFD36A>переверни ({_flipKey})</color> · верх {ft}%";
+            if (FryBot >= GoldFrom && FryTop < GoldFrom) return $"Низ золотой ✔ — <color=#FFD36A>переверни (ЛКМ по дуге)</color> · верх {ft}%";
             if (FryBot > GoldTo) return $"<color=#FF8A6A>Низ темнеет {fb}%</color> — переверни/сними!";
+            if (FriedBoth && _food != null && _food.State != FoodState.Fried) return $"Корочка тёмная — а внутри? проверь термощупом (низ {fb}%, верх {ft}%)";
             if (FriedBoth) return $"Котлета жареная ✔ — снимай (низ {fb}%, верх {ft}%)";
             return $"Жарится низ {fb}% · ещё ~{Mathf.CeilToInt(Mathf.Max(0f, GoldFrom - FryBot) * _sideSeconds)} с · верх {ft}%";
         }
 
         private void OnGUI()
         {
+            if (Event.current.type == EventType.Repaint) { FormGUI(); CatchGUI(); FlipGUI(); }    // v36, v37b
             if (!_hud || Event.current.type != EventType.Repaint || _food == null || _food.IsConsumed || _food.IsHeld) return;
             Camera cam = Camera.main;
             if (cam == null || _mesh == null) return;
@@ -794,8 +1752,7 @@ namespace CatCooks.Food
                 if (active && !Burnt)
                 {
                     if (fs == FS_Dry) text += "\n<color=#FF8A6A>Сухо — пригорает! Налей масло</color>";
-                    else if (fs == FS_Butter) text += "\n<color=#FFD36A>Только сливочное — добавь подсолнечное (★)</color>";
-                    else if (fs == FS_Oil) text += "\n<color=#FFD36A>Только подсолнечное — добавь сливочное (★)</color>";
+
                 }
             }
             else if (Breaded) text = "Котлета в панировке <color=#7CFC6A>✔</color> — на сковороду с маслом (ПКМ по сковороде)";
@@ -803,7 +1760,7 @@ namespace CatCooks.Food
             {
                 bar = (CoatTop01 + CoatBot01) * 0.5f;
                 if (_loose.Value > 0) text = $"Сухари сверху — прихлопни мастерком (ЛКМ) · сверху {top}% · снизу {bot}%";
-                else if (CoatTop01 >= 0.8f) text = $"Сверху {top}% ✔ — переверни ({_flipKey}) и вторую сторону · снизу {bot}%";
+                else if (CoatTop01 >= 0.8f) text = $"Сверху {top}% ✔ — переверни (ЛКМ по дуге) и вторую сторону · снизу {bot}%";
                 else text = $"Панировка: сухари мастерком на котлету (ПКМ) · сверху {top}% · снизу {bot}%";
             }
             else if (_food.Count < _minPortions) text = $"Комок фарша {_food.Count}/{_minPortions} порц. — брось ещё мастерок (ПКМ по комку)";
@@ -811,6 +1768,7 @@ namespace CatCooks.Food
 
             if (_style == null) _style = new GUIStyle(GUI.skin.box) { alignment = TextAnchor.MiddleCenter, fontSize = 13, wordWrap = false, richText = true };
             if (_small == null) _small = new GUIStyle(GUI.skin.label) { fontSize = 10, richText = true, alignment = TextAnchor.MiddleLeft, padding = new RectOffset(0, 0, 0, 0) };
+            if (_stuck.Value) text = $"<color=#FF8A6A>ПРИЛИПЛА!</color> Отскреби лопатой: ЛКМ по котлете ×{_scrapeLeft.Value}\n" + text;
             Vector2 size = _style.CalcSize(new GUIContent(text));
             const float GW = 250f, GH = 74f;
             float bw = Mathf.Max(size.x + 12f, graph ? GW + 16f : 160f);

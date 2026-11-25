@@ -12,6 +12,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: fc7400e770994ce9bb4d1751f866837b, type: 3}
   m_Name: CutletSettings
   m_EditorClassIdentifier: Assembly-CSharp::CatCooks.Food.CutletSettings
-  PattyPrefab: {fileID: 1811549918006910636, guid: 75bb82031fc17e24f8dcd6a0af1e34e2, type: 3}
+  PattyPrefab: {fileID: 3803525873490676464, guid: 5780be87dd2d9934284a94222c8589c0, type: 3}
   MinHeapPortions: 2
   MaxPortions: 8
+  PawPortions: 6

@@ -15,47 +15,60 @@ MonoBehaviour:
   Title: "\u041C\u043E\u0440\u043E\u0436\u0435\u043D\u043E\u0435"
   Driver: 0
   Base: {fileID: 11400000, guid: 87f8b892b2c188b4191c8617b50be2f7, type: 2}
+  BaseAlt: {fileID: 0}
   BaseState: 0
-  BaseAmount: 0.25
-  BaseUnit: 1
+  BaseAmount: 1
+  BaseUnit: 0
   BaseFillsContainer: 0
   BaseMinFill: 0.9
-  PerContainer: 1
+  PerContainer: 0
   OnlyBaseBecomesResult: 0
   Ingredients:
   - Product: {fileID: 11400000, guid: b128facffd950224980d7a2a3036c3ad, type: 2}
     Alt: {fileID: 0}
-    Amount: 1.5
-    Unit: 2
+    Amount: 0.5
+    Unit: 0
     PortionsPerPiece: 0
     CleanOnly: 0
     State: 0
     Reduces: 0
+    Secret: 0
     Strictness: 0
     Need: 0
     Pain: 0
+    MinPortions: 0
+    OwnTolerance: 0
+    MinSlack: 0
   - Product: {fileID: 11400000, guid: 0e99bea9728e78b4286a926c2c5b054f, type: 2}
     Alt: {fileID: 11400000, guid: ad22c2d6dc3da9141b1fa16ae893bbb4, type: 2}
-    Amount: 2
-    Unit: 4
+    Amount: 0.5
+    Unit: 0
     PortionsPerPiece: 0
     CleanOnly: 0
     State: 0
     Reduces: 0
+    Secret: 0
     Strictness: 0
     Need: 0
     Pain: 0
+    MinPortions: 0
+    OwnTolerance: 0
+    MinSlack: 0
   - Product: {fileID: 11400000, guid: aeffc91678f57f6469a78aec38225ff3, type: 2}
     Alt: {fileID: 0}
-    Amount: 1
+    Amount: 0
     Unit: 4
     PortionsPerPiece: 0
     CleanOnly: 0
     State: 0
     Reduces: 0
+    Secret: 1
     Strictness: 0
     Need: 0
     Pain: 0
+    MinPortions: 1
+    OwnTolerance: 0
+    MinSlack: 1
   - Product: {fileID: 11400000, guid: b455449fcae564c45a0553b63157c710, type: 2}
     Alt: {fileID: 11400000, guid: bd5ec5da35656fd41970e7d50fbf456b, type: 2}
     Amount: 0
@@ -64,12 +77,18 @@ MonoBehaviour:
     CleanOnly: 0
     State: 0
     Reduces: 1
+    Secret: 0
     Strictness: 0
     Need: 0
     Pain: 0
+    MinPortions: 0
+    OwnTolerance: 0
+    MinSlack: 0
   OrderMatters: 0
   OnlyThese: 0
-  Tolerance: 0.5
+  Tolerance: 0.3
+  SmallExtras: []
+  SmallExtraShare: 0.1
   Steps:
   - Kind: 1
     Seconds: 6
@@ -81,4 +100,5 @@ MonoBehaviour:
     VolumeK: 0
   Result: {fileID: 11400000, guid: e2155ebacbacb1a449923b5951f59aa2, type: 2}
   IsMistake: 0
+  FailsToSlop: 0
   MeasureVersion: 2

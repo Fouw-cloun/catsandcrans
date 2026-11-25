@@ -41,6 +41,21 @@ public class MixerItem : InteractableItem, ISpinningTool
     [Tooltip("Насколько венчик может быть в стороне от центра горловины, м")]
     [SerializeField] private float _whiskReach = 0.45f;
 
+    [Header("v84: взбивание — ВОДИТЬ МИКСЕРОМ по таре (моторика, а не время)")]
+    [Tooltip("Вкл — смесь взбивается/мешается, только пока ВОДИШЬ венчиком по таре (смотришь по кругу — венчик ходит за прицелом). " +
+             "Держишь на месте — венчик крутится вхолостую. Выкл — как раньше, по времени")]
+    [SerializeField] private bool _mouseWhip = true;
+    [Tooltip("Скорость движения венчика, долей радиуса тары в секунду, — полная скорость взбивания")]
+    [SerializeField] private float _moveFull = 1.6f;
+    [Tooltip("Поворот направления, градусов в секунду, — полный бонус «кругами»")]
+    [SerializeField] private float _turnFull = 240f;
+    [Tooltip("Водишь по прямой туда-сюда — такая доля скорости")]
+    [Range(0.1f, 1f)][SerializeField] private float _straightShare = 0.5f;
+    [Tooltip("Наибольшая скорость взбивания (×обычной), когда водишь кругами быстро")]
+    [Range(1f, 2.5f)][SerializeField] private float _maxWhip = 1.6f;
+    [Tooltip("Полоска силы взбивания у прицела (только у себя)")]
+    [SerializeField] private bool _whipHud = true;
+
     [Header("Миксер — насадка (крутится в обычном режиме)")]
     [Tooltip("Дочерний меш вращающейся насадки")]
     [SerializeField] private Transform _attachment;
@@ -111,6 +126,12 @@ public class MixerItem : InteractableItem, ISpinningTool
 
     private const float MaxDt = 0.05f;
 
+    // v84: моторика — у владельца меряется движение венчика по таре, сервер получает силу 0.._maxWhip
+    private readonly CatCooks.Food.ToolStirMeter _meter = new CatCooks.Food.ToolStirMeter();
+    private float _ownWhip, _whipSendAt, _whipSent = -1f;
+    private float _serverWhip, _serverWhipAt;
+    private bool _ownInCw;
+
     protected override void Awake()
     {
         base.Awake();
@@ -161,11 +182,19 @@ public class MixerItem : InteractableItem, ISpinningTool
         if (!_kitchenMode || !_spinning.Value || _stuck.Value) return;
         Cookware cw = FindWhiskCookware();
         if (cw == null) return;
-        cw.ServerAgitate(0.85f);
+        float k = 1f;
+        if (_mouseWhip)
+        {
+            k = Time.time - _serverWhipAt < 0.5f ? _serverWhip : 0f;          // v83: давно не слали — не водят мышью
+            cw.ServerAgitate(Mathf.Lerp(0.3f, 0.95f, Mathf.Clamp01(k)));
+            if (k < 0.02f) return;                                              // венчик крутится вхолостую — смесь стоит
+        }
+        else cw.ServerAgitate(0.85f);
+        float dt = Mathf.Min(Time.deltaTime, 0.1f) * k;
         // Миксер и взбивает (яичная масса, меренга), и перемешивает (тесто, мороженое) — шаг выбирает рецепт.
-        bool step = CookRecipeBook.ServerProcessAny(cw, 0f, CookStepKind.Whip, CookStepKind.Mix);
+        bool step = CookRecipeBook.ServerProcessAny(cw, Mathf.Max(0.0001f, dt), CookStepKind.Whip, CookStepKind.Mix);
         // Не рецепт — может, шоколад: жидкую пасту мешаем (темперируем, застывает быстрее), застывший — скребём.
-        if (!step) ChocolateWork.ServerMix(cw, Time.deltaTime);
+        if (!step) ChocolateWork.ServerMix(cw, dt);
     }
 
     private void Update()
@@ -259,8 +288,40 @@ public class MixerItem : InteractableItem, ISpinningTool
         }
     }
 
+    /// <summary>
+    /// v84: МОТОРИКА. Пока венчик крутится в таре — меряем, как его ВОДЯТ по таре (рабочая поза ведёт венчик за прицелом):
+    /// быстрее — быстрее взбивается, кругами / со сменой направления — до ×Max Whip, по прямой — вполсилы, стоит — 0.
+    /// </summary>
+    private void OwnerWhipInput()
+    {
+        Cookware cw = _mouseWhip && _kitchenMode && _spinning.Value && !_stuck.Value ? FindWhiskCookware() : null;
+        _ownInCw = cw != null;
+        _meter.MoveFull = _moveFull; _meter.TurnFull = _turnFull; _meter.StraightShare = _straightShare; _meter.Max = _maxWhip;
+        Transform w = WhiskT;
+        _ownWhip = _meter.Tick(w != null ? w.position : transform.position, cw, Time.deltaTime);
+        if (Time.time >= _whipSendAt && (Mathf.Abs(_ownWhip - _whipSent) > 0.04f || Time.time - _whipSendAt > 0.3f))
+        {
+            _whipSendAt = Time.time + 0.1f;
+            if (_ownInCw || _whipSent > 0f) { _whipSent = _ownInCw ? _ownWhip : 0f; CmdWhip(_whipSent); }
+        }
+    }
+
+    [ServerRpc(RequireOwnership = true)]
+    private void CmdWhip(float k)
+    {
+        _serverWhip = Mathf.Clamp(k, 0f, _maxWhip);
+        _serverWhipAt = Time.time;
+    }
+
+    private void OnGUI()
+    {
+        if (!_whipHud || !_ownInCw || !base.IsOwner) return;
+        CatCooks.Food.ToolStirMeter.DrawHud(_ownWhip, _maxWhip, "Взбиваешь");
+    }
+
     private void HandleOwnerInput()
     {
+        OwnerWhipInput();
         if (_holdToSpin)
         {
             bool held = Input.GetMouseButton(0);

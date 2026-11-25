@@ -79,6 +79,11 @@ namespace CatCooks.Food.Tools
         [Tooltip("Больше этого движения мыши за кадр не засчитывается (нельзя «рвануть» и сбить сразу)")]
         [SerializeField] private float _maxMousePerFrame = 1.5f;
 
+        [Header("v83: окно между стадиями (сливки → масло)")]
+        [Tooltip("Сливки сбились — столько секунд ВЗБИВАНИЯ ничего не происходит: успей вынуть щуп. " +
+                 "Продолжаешь взбивать дольше — начнётся следующая стадия (масло). 0 — без окна")]
+        [Range(0f, 15f)][SerializeField] private float _stagePause = 5f;
+
         [Header("Взбивание по кругу (v4)")]
         [Tooltip("Щуп считается «у стенок», если дальше этой доли радиуса от центра")]
         [Range(0.1f, 0.85f)][SerializeField] private float _circleMinRadius = 0.42f;
@@ -144,6 +149,14 @@ namespace CatCooks.Food.Tools
         }
         private readonly Dictionary<Cookware, CircleStats> _circle = new Dictionary<Cookware, CircleStats>();
 
+        // v83: окно между стадиями — по таре (сервер)
+        private sealed class StageGate { public ushort LastFrom; public float Left; public bool Open; public float LastAt; public string Done; }
+        private readonly Dictionary<Cookware, StageGate> _gate = new Dictionary<Cookware, StageGate>();
+        /// <summary>v83: сколько секунд окна осталось (0 — нет) и что готово — видят все (надпись над тарой).</summary>
+        private readonly SyncVar<float> _pauseLeft = new SyncVar<float>(0f);
+        private readonly SyncVar<string> _pauseText = new SyncVar<string>("");
+        private float _pauseShownAt;
+
         // ───────── владелец ─────────
         private NetworkObject _lastFocus;
         private float _mouseAcc;
@@ -178,6 +191,7 @@ namespace CatCooks.Food.Tools
         {
             if (base.IsOwner) OwnerInput();
             if (base.IsServerInitialized && _churning.Value && Time.time > _churnUntil) _churning.Value = false;
+            if (base.IsServerInitialized && _pauseLeft.Value > 0f && Time.time - _pauseShownAt > 1.5f) _pauseLeft.Value = 0f;   // v83: перестали взбивать — надпись прячем (окно ждёт)
             UpdateVisual();
         }
 
@@ -445,6 +459,7 @@ namespace CatCooks.Food.Tools
         {
             int have = cw.CountOf(fromDef.Id);
             if (have < need || have < minFrom) { batch[i] = 0; return false; }
+            if (Gate(cw, fromDef, toDef, need)) return true;                        // v83: окно — успей вынуть
             // Работа на порцию: своя (Work) или так, чтобы всё сырьё ушло за Whole Batch Seconds.
             if (have > batch[i]) batch[i] = have;                   // долили — партия больше
             float per = ruleWork;
@@ -473,6 +488,60 @@ namespace CatCooks.Food.Tools
             }
             return true;
         }
+
+        /// <summary>
+        /// v83: ОКНО МЕЖДУ СТАДИЯМИ. Прошлая стадия (молоко → сливки) закончилась в этой таре, а следующая (сливки → масло)
+        /// хочет начаться — первые Stage Pause секунд взбивания ничего не происходит: «СЛИВКИ ГОТОВЫ — вынимай!».
+        /// true — ждём (не превращать).
+        /// </summary>
+        private bool Gate(Cookware cw, ProductDef fromDef, ProductDef toDef, int need)
+        {
+            if (!_gate.TryGetValue(cw, out StageGate g)) { g = new StageGate(); _gate[cw] = g; }
+            float now = Time.time;
+            float dt = g.LastAt > 0f ? Mathf.Clamp(now - g.LastAt, 0f, 0.3f) : 0.1f;
+            g.LastAt = now;
+            if (_stagePause <= 0f || g.LastFrom == 0 || g.LastFrom == fromDef.Id)
+            {
+                g.LastFrom = fromDef.Id; g.Open = false;
+                return false;
+            }
+            // прошлая стадия ещё идёт (её сырья хватает) — это не переход
+            if (cw.CountOf(g.LastFrom) >= need) { g.LastFrom = fromDef.Id; g.Open = false; return false; }
+            if (!g.Open)
+            {
+                g.Open = true; g.Left = _stagePause; g.Done = fromDef.Title;
+                CookwareJournal jj = CookwareJournal.Of(cw);
+                jj.Hint = $"{fromDef.Title.ToUpperInvariant()} ГОТОВЫ — вынимай щуп! Ещё {_stagePause:0} с взбивания — пойдёт «{toDef.Title}»";
+                if (_log) Debug.Log($"[Вибратор] «{cw.name}»: {fromDef.Title} готовы — окно {_stagePause:0} с, потом «{toDef.Title}»", this);
+            }
+            g.Left -= dt;
+            _pauseLeft.Value = Mathf.Max(0.01f, g.Left);
+            string pt = $"{fromDef.Title} готовы — вынимай! дальше «{toDef.Title}»";
+            if (_pauseText.Value != pt) _pauseText.Value = pt;
+            _pauseShownAt = now;
+            if (g.Left > 0f) return true;
+            g.Open = false; g.LastFrom = fromDef.Id;
+            _pauseLeft.Value = 0f;
+            if (_log) Debug.Log($"[Вибратор] «{cw.name}»: окно прошло — {fromDef.Title} → {toDef.Title}", this);
+            return false;
+        }
+
+        private void OnGUI()
+        {
+            if (Event.current.type != EventType.Repaint) return;
+            if (_pauseLeft.Value <= 0f || _focus.Value == null) return;
+            Camera cam = Camera.main;
+            if (cam == null) return;
+            Vector3 w = _focus.Value.transform.position + Vector3.up * 1.1f;
+            if ((w - cam.transform.position).sqrMagnitude > 12f * 12f) return;
+            Vector3 sp = cam.WorldToScreenPoint(w);
+            if (sp.z <= 0f) return;
+            if (_pauseStyle == null) _pauseStyle = new GUIStyle(GUI.skin.box) { alignment = TextAnchor.MiddleCenter, fontSize = 16, richText = true };
+            string t = $"<color=#FFE066>{_pauseText.Value}</color> через {_pauseLeft.Value:0.0} с";
+            Vector2 size = _pauseStyle.CalcSize(new GUIContent(t));
+            GUI.Box(new Rect(sp.x - size.x * 0.5f - 4f, Screen.height - sp.y - size.y, size.x + 8f, size.y + 4f), t, _pauseStyle);
+        }
+        private static GUIStyle _pauseStyle;
 
         private float QualityOf(Cookware cw)
         {

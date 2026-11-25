@@ -73,6 +73,8 @@ public class WaterJet : MonoBehaviour
     [Header("Выталкивание предметов (сервер)")]
     [Tooltip("ВКЛ — струя толкает Rigidbody на пути")]
     [SerializeField] private bool _pushObjects = true;
+    /// <summary>v49b: общий выключатель — струя пока НЕ сносит предметы (true — вернуть).</summary>
+    public static bool PushEnabled = false;
     [Tooltip("Сила толчка на полном напоре")]
     [SerializeField] private float _maxPushForce = 18f;
     [Tooltip("Напор, ниже которого вода не толкает (просто льётся)")]
@@ -223,7 +225,7 @@ public class WaterJet : MonoBehaviour
     {
         // Физику толкаем только там, где считается физика "ничьих" объектов — на
         // сервере/хосте. На чистом клиенте кинематичные RB всё равно не сдвинуть.
-        if (!_pushObjects || Flow01 < _pushThreshold) return;
+        if (!_pushObjects || !PushEnabled || Flow01 < _pushThreshold) return;
         if (_pipe != null) _pipe.PushAlongCone(this, _maxPushForce);
         else PushObjectsAlongJet();
     }

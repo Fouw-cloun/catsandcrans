@@ -14,7 +14,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::CatCooks.Food.CookwareDef
   Title: "\u041A\u043E\u0440\u044B\u0442\u043E"
   Kind: 4
-  Capacity: 400
+  Capacity: 160
   HeatProcess: 0
   NeedsHeatSource: 0
   Absorbs: 1

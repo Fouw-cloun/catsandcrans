@@ -15,7 +15,14 @@ public sealed class CCConcreteTruckVehicle : WheeledVehicle
     [Min(.25f)] public float portionsPerSecond = 6;
     public LiquidPuddle puddlePrefab;
 
+    [Tooltip("v76: горячее этой температуры — вращение только перемешивает (шаг «Варить» не сбивается)")]
+    public float autoSpinFromC = 60f;
+    private CookwareHeat _heat;
     private readonly SyncVar<int> _direction = new(0);
+    // v76: рычаг барабана — 3 положения по кругу: вверх (+1) → стоп → вниз (−1) → стоп …
+    private readonly SyncVar<byte> _mixStep = new(0);
+    // v76: рычаг подачи — вкл/выкл слив в жёлоб в любой момент (готово или нет)
+    private readonly SyncVar<bool> _pourOn = new(false);
     private readonly SyncVar<int> _chuteStep = new(0);
     private readonly SyncVar<bool> _pouring = new(false);
     private readonly RaycastHit[] _hits = new RaycastHit[32];
@@ -33,9 +40,15 @@ public sealed class CCConcreteTruckVehicle : WheeledVehicle
             _chuteStep.Value = (_chuteStep.Value + 1) % 3;
             return;
         }
-        // Either lever returns a running drum to neutral. Press again to start in that direction.
-        _direction.Value = _direction.Value != 0 ? 0 :
-            action == CCConcreteTruckRearPart.Action.Mix ? 1 : -1;
+        if (action == CCConcreteTruckRearPart.Action.Mix)
+        {
+            // v76: рычаг барабана: стоп → вверх (крутит в одну сторону) → стоп → вниз (в другую) → стоп …
+            _mixStep.Value = (byte)((_mixStep.Value + 1) % 4);
+            _direction.Value = _mixStep.Value == 1 ? 1 : _mixStep.Value == 3 ? -1 : 0;
+            return;
+        }
+        // v76: рычаг подачи — включить/выключить слив по жёлобу
+        _pourOn.Value = !_pourOn.Value;
     }
 
     protected override void ApplyVisuals()
@@ -60,12 +73,16 @@ public sealed class CCConcreteTruckVehicle : WheeledVehicle
         _chuteAngle = Mathf.MoveTowards(_chuteAngle, target, 75f * dt);
         if (chutePivot != null)
             chutePivot.localRotation = _chuteRest * Quaternion.AngleAxis(_chuteAngle, Vector3.up);
-        AnimateLever(mixLever, _mixRest, ref _mixAngle, _direction.Value > 0, dt);
-        AnimateLever(dischargeLever, _dischargeRest, ref _dischargeAngle, _direction.Value < 0, dt);
+        AnimateLever3(mixLever, _mixRest, ref _mixAngle, _direction.Value, dt);
+        AnimateLever(dischargeLever, _dischargeRest, ref _dischargeAngle, _pourOn.Value, dt);
 
         if (IsServerInitialized && cookware != null)
         {
-            if (_direction.Value > 0 && _speed > 5)
+            // v76: крутит игрок рычагом. Горячее — вращение только мешает (шаг «Варить» не сбиваем)
+            if (_heat == null) _heat = cookware.GetComponent<CookwareHeat>();
+            bool cooking = _heat != null && _heat.TemperatureC >= autoSpinFromC && !cookware.IsEmpty;
+            if (cooking && _direction.Value != 0 && Mathf.Abs(_speed) > 5) cookware.ServerAgitate(.5f);
+            else if (_direction.Value != 0 && Mathf.Abs(_speed) > 5)
             {
                 cookware.ServerAgitate(.5f);
                 if (!CookRecipeBook.ServerProcessAny(cookware, dt, CookStepKind.Mix, CookStepKind.Whip))
@@ -81,6 +98,17 @@ public sealed class CCConcreteTruckVehicle : WheeledVehicle
         }
     }
 
+    private static void AnimateLever3(Transform lever, Quaternion rest, ref float angle, int dir, float dt)
+    {
+        if (lever == null) return;
+        angle = Mathf.MoveTowards(angle, dir * 22f, dt * 135);
+        lever.localRotation = rest * Quaternion.AngleAxis(angle, Vector3.forward);
+    }
+
+    /// <summary>v76: что сейчас с рычагами (для подсказки).</summary>
+    public int DrumDirection => _direction.Value;
+    public bool PourOn => _pourOn.Value;
+
     private static void AnimateLever(Transform lever, Quaternion rest, ref float angle, bool active, float dt)
     {
         if (lever == null) return;
@@ -90,7 +118,7 @@ public sealed class CCConcreteTruckVehicle : WheeledVehicle
 
     private void TickDischarge(float dt)
     {
-        if (_direction.Value != -1 || _speed >= -5 || chuteOutlet == null || cookware.IsEmpty)
+        if (!_pourOn.Value || chuteOutlet == null || cookware.IsEmpty)
         {
             _pourBudget = 0;
             _pouring.Value = false;
@@ -123,8 +151,9 @@ public sealed class CCConcreteTruckVehicle : WheeledVehicle
         }
         if (i < 0) return false;
         BagView top = cookware.GetView(i);
-        if (!FoodHeapLook.IsLiquid(db.Get(top.Product), top.State)) return false;
+        bool liquid = FoodHeapLook.IsLiquid(db.Get(top.Product), top.State);
         if (!FindLanding(out RaycastHit hit, out Cookware target)) return false;
+        if (!liquid && target == null) return false;                              // v76: гущу — только в тару (на пол лужей не льём)
 
         LiquidPuddle puddle = puddlePrefab != null ? puddlePrefab : LiquidPuddle.DefaultPrefab;
         if (target == null && puddle == null) return false;

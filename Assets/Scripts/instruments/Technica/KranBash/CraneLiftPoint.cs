@@ -8,6 +8,8 @@ public sealed class CraneLiftPoint : MonoBehaviour
     [Min(0.05f)] public float CaptureRadius = 0.35f;
     [Tooltip("Свободное качание по умолчанию. Включить для жёсткого крепления груза к крюку.")]
     public bool LockRotation;
+    [Tooltip("v63: крепить ровно в эту точку (груз висит по центру), даже если крюк зацепил стропы сбоку")]
+    public bool AnchorAtPoint;
     public CraneLoad Load => GetComponentInParent<CraneLoad>();
     public Vector3 WorldPoint => transform.position;
     public float WorldRadius => CaptureRadius; // метры мира, не локальный масштаб банки

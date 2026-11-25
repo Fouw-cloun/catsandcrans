@@ -19,7 +19,12 @@ public sealed class CCCarcassSling : MonoBehaviour
     private Vector3 startLocal, endLocal;
     private float coreRadius;
     private bool fitted;
-    public float Radius => coreRadius + Mathf.Max(0f, capturePadding);
+    public float Radius => zoneCenter != null ? Mathf.Max(0.1f, zoneRadius) : coreRadius + Mathf.Max(0f, capturePadding);
+
+    [Header("v63: зона строповки — шар (рюмка и т.п.)")]
+    [Tooltip("Если задано — зона строповки не капсула по всей модели, а шар вокруг этой точки (обычно — петля строп)")]
+    public Transform zoneCenter;
+    [Min(0.1f)] public float zoneRadius = 1.2f;
 
     private void Awake()
     {
@@ -30,6 +35,13 @@ public sealed class CCCarcassSling : MonoBehaviour
     private void FitCapsule()
     {
         fitted = false;
+        if (zoneCenter != null)
+        {
+            startLocal = endLocal = transform.InverseTransformPoint(zoneCenter.position);
+            coreRadius = zoneRadius;
+            fitted = true;
+            return;
+        }
         // Work near the origin even for construction sites far out in world space.
         var corners = new System.Collections.Generic.List<Vector3>();
         Quaternion inv = Quaternion.Inverse(transform.rotation);
@@ -109,6 +121,11 @@ public sealed class CCCarcassSling : MonoBehaviour
             distance = 0f;
             return true;
         }
+        if ((b - a).sqrMagnitude < 1e-8f)
+        {
+            distance = CapEntry(ray.origin - a, ray.direction.normalized, r);   // шар
+            return distance <= reach;
+        }
         Vector3 n = (b - a).normalized, m = ray.origin - a, dir = ray.direction.normalized;
         float length = Vector3.Distance(a, b);
         float md = Vector3.Dot(m, n), nd = Vector3.Dot(dir, n);
@@ -139,6 +156,7 @@ public sealed class CCCarcassSling : MonoBehaviour
         if (!Application.isPlaying) FitCapsule();
         if (!fitted) return;
         Vector3 a = transform.TransformPoint(startLocal), b = transform.TransformPoint(endLocal);
+        if ((b - a).sqrMagnitude < 1e-8f) { Gizmos.color = new Color(.15f, 1f, .65f); Gizmos.DrawWireSphere(a, Radius); return; }
         Vector3 n = (b - a).normalized;
         Vector3 side = Vector3.Cross(n, Mathf.Abs(n.y) > .9f ? Vector3.right : Vector3.up).normalized;
         Vector3 up = Vector3.Cross(n, side);

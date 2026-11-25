@@ -41,7 +41,8 @@ namespace CatCooks.Food
         [SerializeField] private bool _log = true;
 
         private float _next, _acc, _rippleT;
-        private Cookware _lastFull;
+        private Cookware _lastFull, _sticky;
+        private float _stickyUntil;
 
         private void Awake()
         {
@@ -75,6 +76,9 @@ namespace CatCooks.Food
             _next = Time.time + _scanInterval;
 
             Cookware cw = FindTarget(out _);
+            // v49d: стабильнее — кадр-другой промаха (струя дрогнула) не обрывает налив
+            if (cw != null) { _sticky = cw; _stickyUntil = Time.time + 0.4f; }
+            else if (_sticky != null && Time.time < _stickyUntil) cw = _sticky;
             if (cw == null) return;
             if (!Accepts(cw, out string why))
             {
@@ -97,7 +101,11 @@ namespace CatCooks.Food
             cw.ServerAgitate(0.4f * _jet.Flow01);
         }
 
-        /// <summary>Тара, в которую сейчас льётся струя: дуга проходит у горловины или конец струи внутри.</summary>
+        /// <summary>
+        /// v49d: тара, в которую сейчас льётся струя. Вода засчитывается, если ЛЮБАЯ точка дуги входит во внутренний
+        /// объём тары (цилиндр полости: по ширине горловины, от дна до кромки) — хоть в середину, хоть у стенки,
+        /// хоть в дно; плюс старые проверки (конец внутри, пересечение горловины). Берётся первая по ходу струи.
+        /// </summary>
         private Cookware FindTarget(out Vector3 at)
         {
             at = default;
@@ -106,25 +114,43 @@ namespace CatCooks.Food
             if (pts == null || count < 2) return null;
             Vector3 end = pts[count - 1];
             Cookware best = null;
-            float bd = float.MaxValue;
+            float bestAlong = float.MaxValue;                       // насколько далеко по струе (первое попадание — главное)
             foreach (Cookware c in Cookware.All)
             {
                 if (c == null) continue;
-                if (c.IsInside(end)) { at = end; return c; }      // упёрлась в дно/воду внутри
                 Vector3 m = c.MouthPoint;
-                // упёрлась в кромку/край горловины изнутри — тоже в тару
-                float de = new Vector2(end.x - m.x, end.z - m.z).magnitude;
-                if (de < _mouthRadius && Mathf.Abs(end.y - m.y) < 0.15f && de < bd) { bd = de; best = c; at = end; }
-                // ближайшая к горловине точка дуги, которая идёт СВЕРХУ ВНИЗ через неё
+                float mr = _mouthRadius;
+                Collider iv = c.InsideVolume;
+                Bounds ib = iv != null ? iv.bounds : new Bounds(m, Vector3.zero);
+                if (iv != null) mr = Mathf.Max(mr, Mathf.Min(ib.extents.x, ib.extents.z));
+                float yLo = iv != null ? ib.min.y - 0.35f : m.y - 0.5f;
+                float yHi = (iv != null ? Mathf.Max(ib.max.y, m.y) : m.y) + 0.1f;
+                float along = 0f;
                 for (int i = 1; i < count; i++)
                 {
                     Vector3 a = pts[i - 1], b = pts[i];
-                    if (a.y < m.y || b.y > m.y + 0.05f) continue;    // этот отрезок не пересекает уровень горловины
-                    float t = Mathf.Approximately(a.y, b.y) ? 0f : Mathf.Clamp01((a.y - m.y) / (a.y - b.y));
-                    Vector3 cross = Vector3.Lerp(a, b, t);
-                    float d = new Vector2(cross.x - m.x, cross.z - m.z).magnitude;
-                    if (d < _mouthRadius && d < bd) { bd = d; best = c; at = cross; }
+                    float len = Vector3.Distance(a, b);
+                    int n = Mathf.Clamp(Mathf.CeilToInt(len / 0.15f), 1, 12);
+                    for (int k = 1; k <= n; k++)
+                    {
+                        Vector3 p = Vector3.Lerp(a, b, k / (float)n);
+                        float d = new Vector2(p.x - m.x, p.z - m.z).magnitude;
+                        bool inside = (p.y >= yLo && p.y <= yHi && d <= mr) || c.IsInside(p);
+                        if (inside)
+                        {
+                            float al = along + len * k / n;
+                            if (al < bestAlong) { bestAlong = al; best = c; at = p; }
+                            goto nextCookware;
+                        }
+                    }
+                    along += len;
                 }
+                // конец струи упёрся внутри/у кромки
+                if (c.IsInside(end) || c.IsInside(end + Vector3.up * 0.15f))
+                {
+                    if (along < bestAlong) { bestAlong = along; best = c; at = end; }
+                }
+                nextCookware:;
             }
             return best;
         }

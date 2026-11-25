@@ -15,9 +15,10 @@ MonoBehaviour:
   Title: "\u042F\u0438\u0447\u043D\u0430\u044F \u043C\u0430\u0441\u0441\u0430"
   Driver: 0
   Base: {fileID: 11400000, guid: ad22c2d6dc3da9141b1fa16ae893bbb4, type: 2}
+  BaseAlt: {fileID: 0}
   BaseState: 0
-  BaseAmount: 6
-  BaseUnit: 4
+  BaseAmount: 1
+  BaseUnit: 0
   BaseFillsContainer: 0
   BaseMinFill: 0.9
   PerContainer: 0
@@ -25,18 +26,24 @@ MonoBehaviour:
   Ingredients:
   - Product: {fileID: 11400000, guid: b128facffd950224980d7a2a3036c3ad, type: 2}
     Alt: {fileID: 0}
-    Amount: 2
-    Unit: 2
+    Amount: 0.6666667
+    Unit: 0
     PortionsPerPiece: 0
     CleanOnly: 0
     State: 0
     Reduces: 0
-    Strictness: 1
+    Secret: 0
+    Strictness: 0
     Need: 0
     Pain: 0
+    MinPortions: 0
+    OwnTolerance: 0
+    MinSlack: 0
   OrderMatters: 0
   OnlyThese: 1
-  Tolerance: 0.2
+  Tolerance: 0.3
+  SmallExtras: []
+  SmallExtraShare: 0.1
   Steps:
   - Kind: 6
     Seconds: 8
@@ -44,4 +51,5 @@ MonoBehaviour:
     VolumeK: 1.5
   Result: {fileID: 11400000, guid: a6ce2b84433fd0849b68a1b66d33c151, type: 2}
   IsMistake: 0
+  FailsToSlop: 0
   MeasureVersion: 2

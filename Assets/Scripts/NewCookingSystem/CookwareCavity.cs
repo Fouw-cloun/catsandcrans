@@ -78,6 +78,8 @@ namespace CatCooks.Food
         [Range(0.25f, 2.5f)][SerializeField] private float _curve = 0.6f;
         [Tooltip("«Полная» тара ниже края перелива на эту долю глубины")]
         [Range(0f, 0.3f)][SerializeField] private float _rimMargin = 0.05f;
+        [Tooltip("v70: нижняя граница приёма (доля глубины). −1 — как раньше (конус 0.3). Рюмка — 0: куски на дне остаются «в таре»")]
+        [SerializeField] private float _receiveLow = -1f;
 
         [Header("Что собрать")]
         [SerializeField] private bool _makeColliders = true;
@@ -360,7 +362,7 @@ namespace CatCooks.Food
 
             // ── приём ──
             Transform recv = Recreate(ReceiveName);
-            float tLow = _shape == Shape.Cone ? 0.3f : 0.15f;
+            float tLow = _receiveLow >= 0f ? Mathf.Clamp(_receiveLow, 0f, 0.8f) : (_shape == Shape.Cone ? 0.3f : 0.15f);
             Vector2 hr = HalfAt(_shape == Shape.Cone ? tLow : 0.5f);
             Vector2 cr = CenterAt(0.5f);
             float k = _shape == Shape.Cone ? 1.35f : 1.9f;                // круг → вписанный квадрат; ковш — почти вся ширина

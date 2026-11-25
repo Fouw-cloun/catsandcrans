@@ -177,6 +177,95 @@ namespace CatCooks.Food
         }
         private bool IsRemoved(int i) => (_removed.Value & (1UL << i)) != 0;
 
+        /// <summary>v31: часть годится в фарш (не рёбра, не грудинка/брискет).</summary>
+        public static bool MinceablePart(MeatPart p)
+        {
+            int k = CarcassModel.Kind(p);
+            return k != 1 && k != 3;
+        }
+
+        /// <summary>Порций в части (единая мерка — как у мясорубки).</summary>
+        public float PartPortions(int i) => i >= 0 && i < PartCount && _parts[i] != null ? FoodMeasure.MeshVolume(_parts[i], false) * 0.6f / FoodMeasure.PortionM3 : 0f;
+
+        /// <summary>
+        /// v31: ДОСТАВКА ЧАСТЬЮ ТУШИ. Оставить из туши набор кусков, годных в фарш, суммой ≥ portions и как можно ближе
+        /// (полсвиньи и говяжий окорок — поровну). Остальное — как будто уже отпилено (не появляется). Сервер, сразу после Spawn.
+        /// </summary>
+        // v32: доставка частью — только «как у мясника»: окорок, пара окороков, полтуши, туша (не случайные ножки)
+        private static readonly MeatPart[][] PorkSets =
+        {
+            new[] { MeatPart.RearL },
+            new[] { MeatPart.RearL, MeatPart.RearR },
+            new[] { MeatPart.FrontL, MeatPart.LoinL, MeatPart.RearL, MeatPart.LegFL, MeatPart.LegHL },
+            new[] { MeatPart.FrontL, MeatPart.LoinL, MeatPart.RearL, MeatPart.LegFL, MeatPart.LegHL, MeatPart.RearR, MeatPart.LegHR },
+            new[] { MeatPart.FrontL, MeatPart.FrontR, MeatPart.LoinL, MeatPart.LoinR, MeatPart.RearL, MeatPart.RearR, MeatPart.LegFL, MeatPart.LegFR, MeatPart.LegHL, MeatPart.LegHR },
+        };
+        private static readonly MeatPart[][] BeefSets =
+        {
+            new[] { MeatPart.LoinL },
+            new[] { MeatPart.FrontL },
+            new[] { MeatPart.RearL },
+            new[] { MeatPart.RearL, MeatPart.LegHL },
+            new[] { MeatPart.FrontL, MeatPart.LegFL, MeatPart.RearL },
+            new[] { MeatPart.RearL, MeatPart.RearR, MeatPart.LegHL, MeatPart.LegHR },
+            new[] { MeatPart.FrontL, MeatPart.LoinL, MeatPart.RearL, MeatPart.LegFL, MeatPart.LegHL },
+        };
+
+        /// <summary>
+        /// v31–32: ДОСТАВКА ЧАСТЬЮ ТУШИ. Из готовых наборов «как у мясника» (окорок, два окорока, полтуши…) берётся
+        /// самый маленький, где фарша ≥ portions (нет такого — самый большой). Остальное — как будто уже отпилено.
+        /// Сервер, сразу после Spawn.
+        /// </summary>
+        [Server]
+        public int ServerTrimTo(int portions)
+        {
+            if (portions <= 0 || PartCount == 0 || PartCount > 60) return 0;
+            var byPart = new Dictionary<MeatPart, int>();
+            MeatSpecies sp = MeatSpecies.Pork; bool any = false;
+            for (int i = 0; i < PartCount; i++)
+            {
+                if (_parts[i] == null) continue;
+                MeatPartTag tag = _parts[i].GetComponent<MeatPartTag>();
+                if (tag == null) continue;
+                byPart[tag.Part] = i; sp = tag.Species; any = true;
+            }
+            if (!any) return 0;
+            MeatPart[][] sets = sp == MeatSpecies.Beef ? BeefSets : PorkSets;
+            MeatPart[] pick = null; float pickSum = 0f;
+            MeatPart[] biggest = null; float bigSum = -1f;
+            foreach (MeatPart[] set in sets)
+            {
+                float sum = 0f; bool ok = true;
+                foreach (MeatPart mp in set) { if (!byPart.TryGetValue(mp, out int i)) { ok = false; break; } sum += PartPortions(i); }
+                if (!ok) continue;
+                if (sum > bigSum) { bigSum = sum; biggest = set; }
+                if (sum >= portions && (pick == null || sum < pickSum)) { pick = set; pickSum = sum; }
+            }
+            if (pick == null) { pick = biggest; pickSum = bigSum; }
+            if (pick == null) return 0;
+            var keep = new HashSet<int>();
+            foreach (MeatPart mp in pick) keep.Add(byPart[mp]);
+            ulong removed = 0;
+            for (int i = 0; i < PartCount; i++) if (!keep.Contains(i)) removed |= 1UL << i;
+            _removed.Value = removed;
+            if (_food != null) _food.ServerSetCount(Mathf.Max(1, PartsLeft));
+            if (_log) Debug.Log($"[Туша] «{name}»: привезли частью — {string.Join(", ", pick)} ≈ {pickSum:0} порц. фарша (нужно {portions})", this);
+            return Mathf.RoundToInt(pickSum);
+        }
+
+        /// <summary>v31: сколько фарша во всей туше (части, годные в фарш). Для каталога доставки.</summary>
+        public float MinceablePortions()
+        {
+            float sum = 0f;
+            for (int i = 0; i < PartCount; i++)
+            {
+                if (_parts[i] == null) continue;
+                MeatPartTag tag = _parts[i].GetComponent<MeatPartTag>();
+                if (tag != null && MinceablePart(tag.Part)) sum += PartPortions(i);
+            }
+            return sum;
+        }
+
         // ───────────────────────── ICuttable ─────────────────────────
 
         public bool CanCut => PartsLeft > 0 && _food != null && !_food.IsConsumed && RuleAllows();

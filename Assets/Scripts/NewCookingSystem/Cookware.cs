@@ -378,6 +378,9 @@ namespace CatCooks.Food
         [SerializeField] private ContentBag _bag = new ContentBag();
         private readonly HashSet<FoodPiece> _loose = new HashSet<FoodPiece>();
         private CookwareSoupFloat _soupFloat;
+        private CookwareKeepWhole _keepWhole;       // v29.5: мясо лежит куском (бочка-корыто)
+        /// <summary>v29.7: тара от стольких порций — «большая»: целые овощи и куски мяса в ней лежат штуками.</summary>
+        public const int BigCapacity = 60;
 
         /// <summary>Куски, которые лежат/плавают в таре собой (не проглочены): сковорода, кастрюля-суп. Сервер.</summary>
         public IEnumerable<FoodPiece> Loose => _loose;
@@ -450,6 +453,47 @@ namespace CatCooks.Food
         /// <summary>Забрать count порций КОНКРЕТНОГО продукта (любое состояние). Возвращает,
         /// сколько взято. Для взбивания: молоко → сливки → масло.</summary>
         [Server]
+        /// <summary>
+        /// v50: отбойник по таре — варёная картошка, лежащая ЦЕЛИКОМ (штуками), разминается в содержимое «Пюре» (6 порций на штуку).
+        /// Сервер. Сколько порций размяли.
+        /// </summary>
+        public int ServerMashLooseBoiled()
+        {
+            if (_loose.Count == 0) return 0;
+            var tmp = new List<FoodPiece>(_loose);
+            int n = 0;
+            foreach (FoodPiece p in tmp)
+            {
+                if (p == null || p.IsConsumed || p.IsHeld || p.Def == null || p.Def.Title == null) continue;
+                if (!p.Def.Title.ToLowerInvariant().StartsWith("картоф")) continue;
+                if (p.State != FoodState.Boiled && p.State != FoodState.Overcooked) continue;
+                int count = Mathf.Max(1, p.Count);
+                ushort id = p.ProductId; byte cook = p.Cook;
+                if (!p.ServerTryConsume()) continue;
+                _loose.Remove(p);
+                ServerAddContent(id, FoodState.Puree, count, cook, false);
+                if (p.NetworkObject != null && p.NetworkObject.IsSpawned) p.NetworkObject.Despawn();
+                n += count;
+            }
+            return n;
+        }
+
+        /// <summary>v50: сменить состояние продукта в таре (картофель «Переготовлено» → «Варёное»). Сервер. Сколько порций сменили.</summary>
+        public int ServerRestate(ushort product, FoodState from, FoodState to)
+        {
+            int n = 0;
+            for (int i = 0; i < _bag.Entries.Count; i++)
+            {
+                BagEntry e = _bag.Entries[i];
+                if (e.Product != product || e.State != from) continue;
+                e.State = to; e.Timer = default;
+                _bag.Entries[i] = e;
+                n += e.Count;
+            }
+            if (n > 0) Publish(true);
+            return n;
+        }
+
         public int ServerTake(ushort product, int count)
         {
             int left = count;
@@ -647,6 +691,7 @@ namespace CatCooks.Food
             if (_spillHeapPrefab != null && _defaultHeap == null) _defaultHeap = _spillHeapPrefab;
             _temp = GetComponent<ITemperatureSource>();
             _soupFloat = GetComponent<CookwareSoupFloat>();
+            _keepWhole = GetComponent<CookwareKeepWhole>();
         }
 
         public override void OnStartNetwork()
@@ -705,11 +750,29 @@ namespace CatCooks.Food
         [Server]
         public void ServerTakeOff() => _heatOn = false;
 
+        /// <summary>v29.8: фильтр приёма кусков (ковш техники: целое не берёт — только клещи / грейфер).</summary>
+        public System.Predicate<FoodPiece> PutFilter;
+        private float _carcassLogAt;
+
         /// <summary>Положить продукт из мира.</summary>
         [Server]
         public bool ServerPut(FoodPiece item)
         {
             if (Def == null || item == null || item.IsHeld || item.IsConsumed) return false;
+            if (PutFilter != null && !PutFilter(item)) return false;
+            // v29.8: целую тушу (ещё не распилена на куски) в тару не кладут — она остаётся тушей
+            FoodCarcass carcass = item.GetComponent<FoodCarcass>();
+            if (carcass != null && carcass.PartsLeft > 3)
+            {
+                if (_log && Time.time >= _carcassLogAt) { _carcassLogAt = Time.time + 3f; Debug.Log($"[{Def.Title}] туша целиком в тару не лезет — сначала распили на куски (осталось {carcass.PartsLeft})", this); }
+                return false;
+            }
+            // v32: остаток туши (1–3 куска: окорок, пара окороков) — лежит в таре целым, мульчер перемелет; в кубики не рассыпается
+            if (carcass != null && Def.Absorbs)
+            {
+                if (_loose.Add(item) && _log) Debug.Log($"[{Def.Title}] кусок туши лежит целым — перемели мульчером", this);
+                return true;
+            }
 
             // Продукт сам решает, как ему попасть в тару (какао-зёрна: сырые лежат
             // куском и жарятся, обжаренные уходят в тару порциями).
@@ -719,6 +782,26 @@ namespace CatCooks.Food
             if (!Def.Absorbs)
             {
                 _loose.Add(item);
+                return true;
+            }
+            // v55: клюква горстями лежит ягодами (в любой таре), пока её не раздавят — ногами в рюмке или отбойником
+            if (CookwareKeepWhole.IsWholeBerry(item))
+            {
+                if (_loose.Add(item) && _log) Debug.Log($"[{Def.Title}] клюква лежит ягодами — дави ногами (прыжками) или отбойником", this);
+                return true;
+            }
+            // v30: мякиш батоном лежит целым — впитывает молоко из тары, набухает и сам расползается (CutletsDirector)
+            if (CookwareKeepWhole.IsWholeCrumb(item) || (CookwareKeepWhole.IsSwollenCrumb(item) && _agitation < SwollenMixAgitation))
+            {
+                if (_loose.Add(item) && _log) Debug.Log($"[{Def.Title}] мякиш лежит батоном — залей молоком, впитает и разбухнет", this);
+                return true;
+            }
+            // v29.5: тара держит куски мяса целыми (их потом мелют мульчером прямо в ней)
+            if (_keepWhole == null) _keepWhole = GetComponent<CookwareKeepWhole>();      // мог появиться позже (ковш экскаватора)
+            if ((_keepWhole != null && _keepWhole.Keeps(item)) ||
+                (_keepWhole == null && Def.Capacity >= BigCapacity && CookwareKeepWhole.DefaultKeeps(item)))
+            {
+                if (_loose.Add(item) && _log) Debug.Log($"[{Def.Title}] «{item.Def?.Title}» лежит куском — смели мульчером", this);
                 return true;
             }
             // Кастрюля-суп (Cookware Soup Float): целые куски не глотаем — плавают собой, варятся, их можно достать.
@@ -1032,6 +1115,27 @@ namespace CatCooks.Food
             return take;
         }
 
+        /// <summary>v29.9: крыса в таре — портит n порций сверху (становятся «Испортилось»). Сервер.</summary>
+        [Server]
+        public int ServerSpoilPortions(int n)
+        {
+            if (n <= 0 || _bag.IsEmpty) return 0;
+            int left = n;
+            for (int i = _bag.Entries.Count - 1; i >= 0 && left > 0; i--)
+            {
+                BagEntry e = _bag.Entries[i];
+                if (FoodStateInfo.IsSpoiled(e.State)) continue;
+                int take = Mathf.Min(left, e.Count);
+                e.Count -= take; left -= take;
+                if (e.Count <= 0) _bag.Entries.RemoveAt(i); else _bag.Entries[i] = e;
+                _bag.Add(e.Product, FoodState.Spoiled, take, 0);
+            }
+            foreach (FoodPiece p in _loose) if (p != null && !p.IsConsumed) p.ServerDirty(0.3f);
+            int done = n - left;
+            if (done > 0) { if (_log) Debug.Log($"[{Def?.Title}] крыса испортила {done} порц.", this); Publish(true); }
+            return done;
+        }
+
         /// <summary>Прогнать содержимое процессом снаружи — миксер в ведре,
         /// отбойник в тазике. Зовёт FoodTool на сервере.</summary>
         [Server]
@@ -1075,6 +1179,7 @@ namespace CatCooks.Food
 
             bool heating = IsHeatActive();
             if (_heatingNet.Value != heating) _heatingNet.Value = heating;
+            RecheckLoose();
 
             if (heating && Def.HeatProcess != FoodProcess.None)
             {
@@ -1088,12 +1193,15 @@ namespace CatCooks.Food
                 }
                 TickLoose(dt);
             }
-            else if (_loose.Count > 0)
+            else if (_loose.Count > 0 && _wasHeatingLoose)
             {
                 // Огонь погас под сковородой — куски снимаем с процесса,
                 // иначе они «доварились» бы, когда снова включат.
+                // v29.9: ОДИН раз при погасании. Раньше звалось каждый кадр холодной тары и
+                // сбрасывало любую работу над кусками в ней — мойку, чистку миксером и шлифмашинкой.
                 StopLoose();
             }
+            _wasHeatingLoose = heating && Def.HeatProcess != FoodProcess.None;
 
             // Рецепт, который перестали «делать» (выключили миксер, сняли с огня),
             // через секунду бросается. Время НЕ копится втихую.
@@ -1133,6 +1241,35 @@ namespace CatCooks.Food
         {
             _externalC = celsius;
             _externalUntil = Time.time + 0.5f;
+        }
+
+        private bool _wasHeatingLoose;
+        /// <summary>v30: набухший мякиш уходит в общую массу только когда тару МЕШАЮТ (миксер 0.85, мульчер 0.9, кувалда 0.8),
+        /// а не когда в неё льют молоко (0.4–0.6).</summary>
+        private const float SwollenMixAgitation = 0.75f;
+        private float _recheckLooseAt;
+        private readonly List<FoodPiece> _recheckTmp = new List<FoodPiece>();
+
+        /// <summary>v29.9: кусок лежал целым (батон с коркой, нечищеный лук), а теперь правило его не держит
+        /// (корку сняли → «Мякиш») — тара глотает его в содержимое.</summary>
+        private void RecheckLoose()
+        {
+            if (_loose.Count == 0 || !Def.Absorbs || Time.time < _recheckLooseAt) return;
+            _recheckLooseAt = Time.time + 0.5f;
+            if (_keepWhole == null) _keepWhole = GetComponent<CookwareKeepWhole>();
+            _recheckTmp.Clear();
+            foreach (FoodPiece p in _loose)
+            {
+                if (p == null || p.IsConsumed || p.IsHeld) continue;
+                bool keep = p.GetComponent<FoodCarcass>() != null || CookwareKeepWhole.IsWholeBerry(p) || CookwareKeepWhole.IsWholeCrumb(p) || (CookwareKeepWhole.IsSwollenCrumb(p) && _agitation < SwollenMixAgitation) ||
+                            (_keepWhole != null ? _keepWhole.Keeps(p) : (Def.Capacity >= BigCapacity && CookwareKeepWhole.DefaultKeeps(p)));
+                if (!keep && (_soupFloat == null || !_soupFloat.KeepsWhole(p))) _recheckTmp.Add(p);
+            }
+            foreach (FoodPiece p in _recheckTmp)
+            {
+                _loose.Remove(p);
+                if (!ServerPut(p)) _loose.Add(p);
+            }
         }
 
         private void TickLoose(float dt)

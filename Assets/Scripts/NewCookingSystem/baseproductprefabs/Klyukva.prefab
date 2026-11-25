@@ -11,11 +11,12 @@ GameObject:
   - component: {fileID: 8189542989991058462}
   - component: {fileID: 1855677088613124349}
   - component: {fileID: 4412418408026878335}
-  - component: {fileID: 2164281159948303139}
   - component: {fileID: 6436191217788087891}
   - component: {fileID: 4391293112969524623}
   - component: {fileID: 2387960224934757037}
   - component: {fileID: 339162959409506686}
+  - component: {fileID: 8143697169394742937}
+  - component: {fileID: 5540324673012433102}
   m_Layer: 7
   m_Name: Klyukva
   m_TagString: Untagged
@@ -33,7 +34,7 @@ Transform:
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
   m_LocalPosition: {x: 0, y: 0, z: 0}
-  m_LocalScale: {x: 5, y: 5, z: 5}
+  m_LocalScale: {x: 2, y: 2, z: 2}
   m_ConstrainProportionsScale: 0
   m_Children: []
   m_Father: {fileID: 0}
@@ -96,27 +97,6 @@ MeshRenderer:
   m_SortingOrder: 0
   m_MaskInteraction: 0
   m_AdditionalVertexStreams: {fileID: 0}
---- !u!135 &2164281159948303139
-SphereCollider:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 2672180247951014884}
-  m_Material: {fileID: 0}
-  m_IncludeLayers:
-    serializedVersion: 2
-    m_Bits: 0
-  m_ExcludeLayers:
-    serializedVersion: 2
-    m_Bits: 0
-  m_LayerOverridePriority: 0
-  m_IsTrigger: 0
-  m_ProvidesContacts: 0
-  m_Enabled: 1
-  serializedVersion: 3
-  m_Radius: 0.04
-  m_Center: {x: 0, y: 0.025, z: 0}
 --- !u!54 &6436191217788087891
 Rigidbody:
   m_ObjectHideFlags: 0
@@ -126,8 +106,8 @@ Rigidbody:
   m_GameObject: {fileID: 2672180247951014884}
   serializedVersion: 5
   m_Mass: 0.75
-  m_LinearDamping: 0
-  m_AngularDamping: 0.05
+  m_LinearDamping: 1.5
+  m_AngularDamping: 4
   m_CenterOfMass: {x: 0, y: 0, z: 0}
   m_InertiaTensor: {x: 1, y: 1, z: 1}
   m_InertiaRotation: {x: 0, y: 0, z: 0, w: 1}
@@ -143,7 +123,7 @@ Rigidbody:
   m_IsKinematic: 0
   m_Interpolate: 1
   m_Constraints: 0
-  m_CollisionDetection: 0
+  m_CollisionDetection: 3
 --- !u!114 &4391293112969524623
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -175,7 +155,7 @@ MonoBehaviour:
   _initializeOrder: 0
   _preventDespawnOnDisconnect: 0
   _defaultDespawnType: 0
-  _initializedTimestamp: -8584063939631788374
+  _initializedTimestamp: -8584061311011351561
   _localLevelOfDetailCalculationType: 0
   _useLevelOfDetail: 0
   _useRootLevelOfDetail: 1
@@ -194,7 +174,7 @@ MonoBehaviour:
   _spectatorInterpolation: 2
   _enableTeleport: 0
   _teleportThreshold: 1
-  <PrefabId>k__BackingField: 74
+  <PrefabId>k__BackingField: 73
   <SpawnableCollectionId>k__BackingField: 0
   <AssetPathHash>k__BackingField: 6917576613775094774
   SceneId: 0
@@ -279,3 +259,39 @@ MonoBehaviour:
   _dirtyPerHit: 0.35
   _spawnGrace: 1.5
   _log: 1
+  _carryOverhead: 1
+--- !u!65 &8143697169394742937
+BoxCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2672180247951014884}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 0
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Size: {x: 0.47241905, y: 0.3241001, z: 0.41827017}
+  m_Center: {x: -0.0023545027, y: 0.16139455, z: 0.003529437}
+--- !u!114 &5540324673012433102
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2672180247951014884}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 448fb2c38702d2e44bbbe74152752b07, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::CatCooks.Food.BerryHandfulLook
+  _full: 5
+  _flat: 0.35

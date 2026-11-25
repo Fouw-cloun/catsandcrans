@@ -13,6 +13,8 @@ namespace CatCooks.Food
     public sealed class CookwareAnalyzerHud : MonoBehaviour
     {
         public static bool Visible = true;
+        /// <summary>v33: старая отладочная панель «Тест кухни» (клавиши) — скрыта; Shift+F4 — показать.</summary>
+        public static bool TestPanel = false;
         public static KeyCode Toggle = KeyCode.F4;
         /// <summary>Отладка (только хост), смотришь на тару: J — +1 ведро воды, Shift+J — до полной, K — опустошить.</summary>
         public static KeyCode FillKey = KeyCode.J;
@@ -58,9 +60,27 @@ namespace CatCooks.Food
                 foreach (Cookware c in Cookware.All)
                     if (c != null && c.IsServerInitialized) CookwareJournal.Of(c);
             }
-            if (Input.GetKeyDown(Toggle)) Visible = !Visible;
-            if (Input.GetKeyDown(FillKey)) DebugFillWater(Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift));
-            if (Input.GetKeyDown(EmptyKey)) DebugEmpty();
+            if (Input.GetKeyDown(Toggle))
+            {
+                if (Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift)) TestPanel = !TestPanel;
+                else Visible = !Visible;
+            }
+            if (Input.GetKeyDown(FillKey))
+            {
+                bool shiftJ = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
+                bool altJ = Input.GetKey(KeyCode.LeftAlt) || Input.GetKey(KeyCode.RightAlt);
+                if (altJ && !(Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl))) DebugMors();   // v54: Alt+J — морс по этапам
+                else if (Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl))     // v34: Ctrl+J — фарш, Ctrl+Shift+J — отбитый; с Alt — плохой
+                    DebugFillMince(altJ ? (shiftJ ? CookRecipeBook.Cutlets.BadPounded : CookRecipeBook.Cutlets.Bad)
+                                        : (shiftJ ? CookRecipeBook.Cutlets.Pounded : CookRecipeBook.Cutlets.Mince));
+                else DebugFillWater(shiftJ);
+            }
+            if (Input.GetKeyDown(EmptyKey))
+            {
+                // v49h: Alt+K — вся картошка в кастрюлю (Ctrl+K занят Unity, Alt+K — пробивка кастрюли у PotDamage)
+                if (Input.GetKey(KeyCode.LeftAlt) || Input.GetKey(KeyCode.RightAlt)) DebugPotatoes();
+                else DebugEmpty();
+            }
             if (Input.GetKeyDown(RecipeFillKey))
             {
                 bool shift = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
@@ -78,11 +98,83 @@ namespace CatCooks.Food
             _text = _target != null ? Build(_target) : null;
         }
 
+        /// <summary>
+        /// v49f. ОТЛАДКА (хост): Alt+K — ВСЯ сырая картошка на уровне: помыть, почистить и сложить в кастрюлю под прицелом
+        /// (не смотришь на тару — в самую большую тару с нагревом). Варёную не трогает. Сколько влезет по месту.
+        /// </summary>
+        private void DebugPotatoes()
+        {
+            Cookware cw = Aim();
+            if (cw == null)
+            {
+                int bestCap = -1;
+                foreach (Cookware c in Cookware.All)
+                {
+                    if (c == null || c.GetComponent<CookwareHeat>() == null || c.Def == null) continue;
+                    if (c.Def.Capacity > bestCap) { bestCap = c.Def.Capacity; cw = c; }
+                }
+            }
+            if (cw == null) { Flash("Alt+K: нет кастрюли — наведись на тару"); return; }
+            if (!cw.IsServerInitialized) { Flash("Alt+K работает у хоста"); return; }
+            Collider iv = cw.InsideVolume;
+            Bounds ib = iv != null ? iv.bounds : new Bounds(cw.MouthPoint, Vector3.one);
+            float r = Mathf.Max(0.1f, Mathf.Min(ib.extents.x, ib.extents.z) * 0.6f);
+            int room = Mathf.Max(0, cw.FreeSpace) / FoodMeasure.PotatoPortions;
+            int moved = 0, skipped = 0;
+            foreach (FoodPiece p in Object.FindObjectsByType<FoodPiece>(FindObjectsSortMode.None))
+            {
+                if (p == null || p.IsConsumed || p.IsHeld || !p.IsServerInitialized) continue;
+                ProductDef d = p.Def;
+                if (d == null || d.Title == null || !d.Title.ToLowerInvariant().StartsWith("картоф")) continue;
+                FoodState st = p.State;
+                if (st != FoodState.Raw && st != FoodState.Dirty && st != FoodState.Washed && st != FoodState.Peeled) continue;
+                bool inPot = false;
+                foreach (FoodPiece lp in cw.Loose) if (lp == p) { inPot = true; break; }
+                if (inPot) { p.ServerWash(); if (st != FoodState.Peeled) p.ServerSetProductState(null, FoodState.Peeled); continue; }
+                if (moved >= room) { skipped++; continue; }
+                p.ServerWash();
+                p.ServerSetProductState(null, FoodState.Peeled);
+                // раскладка кольцами над водой — падают внутрь, не друг в друга
+                float ang = moved * 2.399f, rr = r * Mathf.Sqrt((moved % 12 + 0.5f) / 12f);
+                Vector3 at = new Vector3(ib.center.x + Mathf.Cos(ang) * rr, ib.max.y + 0.3f + (moved / 12) * 0.35f, ib.center.z + Mathf.Sin(ang) * rr);
+                Rigidbody rb = p.GetComponent<Rigidbody>();
+                if (rb != null) { rb.linearVelocity = Vector3.zero; rb.angularVelocity = Vector3.zero; rb.position = at; }
+                p.transform.position = at;
+                moved++;
+            }
+            // v49i: и из ЗАКРЫТЫХ ящиков доставки — картошка появляется сразу в кастрюле, мытая и чищеная
+            int fromCrates = 0;
+            var taken = new System.Collections.Generic.List<Supply.SupplyItem>();
+            foreach (Supply.SupplyCrate crate in Object.FindObjectsByType<Supply.SupplyCrate>(FindObjectsSortMode.None))
+            {
+                if (crate == null || !crate.IsServerInitialized) continue;
+                taken.Clear();
+                int left = room - moved;
+                crate.ServerTakeOut(it => it.Product != null && it.Product.Title != null && it.Product.Title.ToLowerInvariant().StartsWith("картоф") && !it.Bucket,
+                                    Mathf.Max(0, left), taken);
+                foreach (Supply.SupplyItem it in taken)
+                {
+                    float ang = moved * 2.399f, rr = r * Mathf.Sqrt((moved % 12 + 0.5f) / 12f);
+                    Vector3 at = new Vector3(ib.center.x + Mathf.Cos(ang) * rr, ib.max.y + 0.3f + (moved / 12) * 0.35f, ib.center.z + Mathf.Sin(ang) * rr);
+                    FishNet.Object.NetworkObject nob = Supply.SupplyDelivery.ServerSpawnItem(crate, it, at, Quaternion.Euler(0f, Random.Range(0f, 360f), 0f));
+                    FoodPiece fp = nob != null ? nob.GetComponent<FoodPiece>() : null;
+                    if (fp != null) { fp.ServerWash(); fp.ServerSetProductState(null, FoodState.Peeled); }
+                    moved++; fromCrates++;
+                }
+                if (moved >= room) break;
+            }
+            string msg = $"Alt+K: картошка помыта, почищена — в «{(cw.Def != null ? cw.Def.Title : cw.name)}» {moved} шт." + (fromCrates > 0 ? $" (из ящиков {fromCrates})" : "") + (skipped > 0 ? $" (не влезло {skipped})" : "");
+            if (moved == 0) msg = "Alt+K: картошки нет — ни на уровне, ни в закрытых ящиках (или кастрюля полная)";
+            Flash(msg);
+            Debug.Log("[Отладка Alt+K] " + msg, cw);
+            _t = 0f;
+        }
+
         private Cookware Aim()
         {
             Camera cam = Camera.main;
             if (cam == null) return null;
-            int n = Physics.RaycastNonAlloc(cam.transform.position, cam.transform.forward, _hits, 3f, ~0, QueryTriggerInteraction.Collide);
+            int n = Physics.RaycastNonAlloc(cam.transform.position, cam.transform.forward, _hits, 7f, ~0, QueryTriggerInteraction.Collide);   // v33: большое корыто — издалека
             float best = float.MaxValue;
             Cookware res = null;
             for (int i = 0; i < n; i++)
@@ -108,6 +200,118 @@ namespace CatCooks.Food
             Flash($"K: «{title}» опустошена ({was} порц.)");
             Debug.Log($"[Отладка K] «{cw.name}» опустошена — было {was} порц.", cw);
             _t = 0f;
+        }
+
+        /// <summary>v34 (отладка, хост): Ctrl+J — в тару под прицелом 2 ведра «Фарш для котлет» (бить кувалдой);
+        /// Ctrl+Shift+J — сразу «Фарш отбитый» (лепить котлеты). Чтобы не готовить фарш каждый раз.</summary>
+        private void DebugFillMince(string want)
+        {
+            bool pounded = want == CookRecipeBook.Cutlets.Pounded || want == CookRecipeBook.Cutlets.BadPounded;
+            Cookware cw = Aim();
+            if (cw == null) { Flash("Ctrl+J: наведись на тару"); return; }
+            if (!cw.IsServerInitialized) { Flash("Ctrl+J работает у хоста"); return; }
+            FoodDatabase db = FoodDatabase.Instance;
+            ProductDef p = null;
+            if (db != null)
+                for (int id = 1; id < 4096 && p == null; id++) { ProductDef d = db.Get((ushort)id); if (d != null && d.Title == want) p = d; }
+            if (p == null) { Flash($"нет продукта «{want}» — CatCooks → Котлеты → 1"); return; }
+            int n = Mathf.Min(2 * FoodUnits.Bucket, Mathf.Max(0, cw.FreeSpace));
+            int put = cw.ServerAddContent(p.Id, p.StartState, n, 0, false);
+            Flash($"Ctrl+J: «{want}» +{FoodUnits.Describe(put, CookUnit.Bucket)} в «{(cw.Def != null ? cw.Def.Title : cw.name)}»" + (pounded ? "" : " — теперь бей кувалдой"));
+            Debug.Log($"[Отладка Ctrl+J] «{cw.name}»: +{put} порц. «{want}»", cw);
+            _t = 0f;
+        }
+
+        /// <summary>
+        /// v54 (отладка, хост): Alt+J — МОРС по этапам, в тару под прицелом (каждое нажатие — следующий):
+        /// клюква 12 (давить отбойником) → жмых 6 + вода 36 (варить) → сок 6 + сахар 6 (в кипящий отвар) → готовый морс 48.
+        /// </summary>
+        private static int _morsStage;
+        private void DebugMors()
+        {
+            Cookware cw = Aim();
+            if (cw == null) { Flash("Alt+J: наведись на тару"); return; }
+            if (!cw.IsServerInitialized) { Flash("Alt+J (морс) работает у хоста"); return; }
+            var M = CookRecipeBook.Mors.Title;
+            string[][] stages =
+            {
+                new[] { CookRecipeBook.Mors.Berry, "12" },
+                new[] { CookRecipeBook.Mors.Pulp, "6", CookRecipeBook.Mors.Water, "36" },
+                new[] { CookRecipeBook.Mors.Juice, "6", CookRecipeBook.Mors.Sugar, "6" },
+                new[] { M, "48" },
+            };
+            string[] what = { "теперь прыгай в рюмке или отбойником", "теперь на огонь, варить 20 с", "в кипящий отвар — кипятить 8 с и снять", "готово — разливать" };
+            int k = ((_morsStage % stages.Length) + stages.Length) % stages.Length;
+            _morsStage++;
+            if (k == 0) { DebugBerries(cw, 12); return; }      // v55: клюква — горстями (ягодами), а не в содержимое
+            var sb = new StringBuilder();
+            for (int i = 0; i + 1 < stages[k].Length; i += 2)
+            {
+                ProductDef p = FindTitle(stages[k][i]);
+                if (p == null) { Flash($"Alt+J: нет «{stages[k][i]}» — CatCooks → Морс → 1"); return; }
+                int n = Mathf.Min(int.Parse(stages[k][i + 1]), Mathf.Max(0, cw.FreeSpace));
+                int put = cw.ServerAddContent(p.Id, TestState(p, FoodState.None, false), n, 0, false);
+                sb.Append($"{p.Title} +{put}; ");
+            }
+            cw.ServerAgitate(0.4f);
+            Flash($"Alt+J [{k + 1}/{stages.Length}]: {sb}— {what[k]}");
+            Debug.Log($"[Отладка Alt+J] «{cw.name}»: морс, этап {k + 1}: {sb}", cw);
+            _t = 0f;
+        }
+
+        /// <summary>v55: горсти клюквы (с уровня, потом из закрытых ящиков) — над тарой под прицелом, падают ягодами. Хост.</summary>
+        private void DebugBerries(Cookware cw, int portions)
+        {
+            Collider iv = cw.InsideVolume;
+            Bounds ib = iv != null ? iv.bounds : new Bounds(cw.MouthPoint, Vector3.one);
+            float r = Mathf.Max(0.1f, Mathf.Min(ib.extents.x, ib.extents.z) * 0.5f);
+            int got = 0, n = 0, fromCrates = 0;
+            System.Func<int, Vector3> slot = i =>
+            {
+                float ang = i * 2.399f, rr = r * Mathf.Sqrt((i % 6 + 0.5f) / 6f);
+                return new Vector3(ib.center.x + Mathf.Cos(ang) * rr, ib.max.y + 0.4f + (i / 6) * 0.5f, ib.center.z + Mathf.Sin(ang) * rr);
+            };
+            foreach (FoodPiece p in Object.FindObjectsByType<FoodPiece>(FindObjectsSortMode.None))
+            {
+                if (got >= portions) break;
+                if (p == null || p.IsConsumed || p.IsHeld || !p.IsServerInitialized || !CookwareKeepWhole.IsWholeBerry(p)) continue;
+                bool inPot = false;
+                foreach (FoodPiece lp in cw.Loose) if (lp == p) { inPot = true; break; }
+                if (inPot) continue;
+                Vector3 at = slot(n++);
+                Rigidbody rb = p.GetComponent<Rigidbody>();
+                if (rb != null) { rb.linearVelocity = Vector3.zero; rb.angularVelocity = Vector3.zero; rb.position = at; }
+                p.transform.position = at;
+                got += Mathf.Max(1, p.Count);
+            }
+            var taken = new System.Collections.Generic.List<Supply.SupplyItem>();
+            foreach (Supply.SupplyCrate crate in Object.FindObjectsByType<Supply.SupplyCrate>(FindObjectsSortMode.None))
+            {
+                if (got >= portions) break;
+                if (crate == null || !crate.IsServerInitialized) continue;
+                taken.Clear();
+                crate.ServerTakeOut(it => it.Product != null && it.Product.Title == CookRecipeBook.Mors.Berry && !it.Bucket, Mathf.Max(1, (portions - got + 4) / 5), taken);
+                foreach (Supply.SupplyItem it in taken)
+                {
+                    FishNet.Object.NetworkObject nob = Supply.SupplyDelivery.ServerSpawnItem(crate, it, slot(n++), Quaternion.Euler(0f, Random.Range(0f, 360f), 0f));
+                    FoodPiece fp = nob != null ? nob.GetComponent<FoodPiece>() : null;
+                    got += fp != null ? Mathf.Max(1, fp.Count) : 5;
+                    fromCrates++;
+                }
+            }
+            string msg = got > 0 ? $"Alt+J [1/4]: клюква {got} порц. ({n} горстей{(fromCrates > 0 ? $", из ящиков {fromCrates}" : "")}) → «{(cw.Def != null ? cw.Def.Title : cw.name)}» — прыгай в рюмке или отбойником"
+                                 : "Alt+J: клюквы нет — ни на уровне, ни в закрытых ящиках (Home — доставка)";
+            Flash(msg);
+            Debug.Log("[Отладка Alt+J] " + msg, cw);
+            _t = 0f;
+        }
+
+        private static ProductDef FindTitle(string title)
+        {
+            FoodDatabase db = FoodDatabase.Instance;
+            if (db == null) return null;
+            for (int id = 1; id < 4096; id++) { ProductDef d = db.Get((ushort)id); if (d != null && d.Title == title) return d; }
+            return null;
         }
 
         private void DebugFillWater(bool toFull)
@@ -354,42 +558,85 @@ namespace CatCooks.Food
 
         private void Flash(string text) { _flash = text; _flashT = 2.5f; }
 
+        // ═══════════════════ v33: НОВАЯ ПОДСКАЗКА ТАРЫ ═══════════════════
+        // Смотришь на тару — справа карточка: что в ней, какой рецепт выходит, каждого ингредиента
+        // «есть / надо» с допуском и значком (✔ в норме, ▼ мало, ▲ перебор), что лишнее, что делать дальше
+        // и что ещё можно приготовить. F4 — скрыть. Shift+F4 — старая отладочная панель кухни.
+
+        private const string Ok = "#7CE07C", Low = "#FFB84D", High = "#FF6B6B", Dim = "#A0A0A0", Acc = "#FFE066";
+
+        private static string C(string col, string t) => $"<color={col}>{t}</color>";
+
         private static string Build(Cookware cw)
         {
             var sb = new StringBuilder();
             string title = cw.Def != null ? cw.Def.Title : cw.name;
-            float buckets = FoodUnits.BucketsIn(cw);
-            if (!PanelShown) sb.AppendLine("<size=11>J +1 ведро воды · Shift+J до полной · K опустошить</size>");
-            sb.AppendLine($"<size=11>N — положить всё для «{TestRecipeTitle}» · X — сразу готовое · Ctrl+N / Ctrl+Shift+N — другой рецепт</size>");
-            sb.AppendLine(ShowcaseHint(cw));
-            sb.AppendLine($"<b>{title}</b>  (вмещает {FoodUnits.Describe(Mathf.RoundToInt(buckets * FoodUnits.Bucket), CookUnit.Bucket)}, налито {FoodUnits.Describe(cw.TotalCount, CookUnit.Bucket)})   [F4]");
+            int cap = Mathf.RoundToInt(FoodUnits.BucketsIn(cw) * FoodUnits.Bucket);
+            sb.AppendLine($"<size=17><b>{title}</b></size>  {C(Dim, $"{FoodUnits.Describe(cw.TotalCount, CookUnit.Bucket)} из {FoodUnits.Describe(cap, CookUnit.Bucket)}")}");
             CookwareHeat heat = cw.GetComponent<CookwareHeat>();
             if (heat != null)
             {
                 float tc = heat.TemperatureC;
-                sb.AppendLine($"Температура: {tc:0} °C" + (heat.IsBoiling ? " — КИПИТ" : tc > 60f ? " — греется" : ""));
+                if (tc > 30f) sb.AppendLine(C(tc >= 95f ? High : Low, $"{tc:0} °C" + (heat.IsBoiling ? " — кипит" : " — греется")));
                 string car = heat.CaramelStatus();
                 if (!string.IsNullOrEmpty(car)) sb.AppendLine("<b>" + car + "</b>");
             }
-            CookwareJournal j = CookwareJournal.Peek(cw);
-            string loose = LooseLine(cw);
-            if (j != null && !j.IsEmpty)
-            {
-                sb.Append(j.Report());
-                if (loose != null) sb.AppendLine(loose);
-                string sug = CookRecipeBook.Suggest(cw, j);
-                if (!string.IsNullOrEmpty(sug)) sb.AppendLine("➜ " + sug);
-                return sb.ToString();
-            }
-            // клиент без журнала — просто содержимое
-            FoodDatabase db = CookRecipeBook.Db();                 // v23.2 (FPS): из кэша
-            if (cw.ViewCount == 0) { sb.AppendLine("пусто"); if (j != null && !string.IsNullOrEmpty(j.LastResult)) sb.AppendLine("✔ " + j.LastResult); return sb.ToString(); }
+
+            // что лежит (кратко)
+            FoodDatabase db = CookRecipeBook.Db();
+            var have = new System.Collections.Generic.List<string>();
             for (int i = 0; i < cw.ViewCount; i++)
             {
                 BagView v = cw.GetView(i);
                 if (v.Count == 0) continue;
                 ProductDef d = db != null ? db.Get(v.Product) : null;
-                sb.AppendLine($"• {(d != null ? d.Title : "#" + v.Product)} — {FoodUnits.Describe(v.Count, FoodUnits.NaturalUnit(d, v.State))}");
+                string st = v.State != FoodState.None && v.State != FoodState.Raw && d != null && v.State != d.StartState ? " " + FoodStateInfo.NameOf(v.State) : "";
+                have.Add($"{(d != null ? d.Title : "#" + v.Product)}{st} {FoodUnits.Describe(v.Count, FoodUnits.NaturalUnit(d, v.State))}");
+            }
+            string loose = LooseLine(cw);
+            if (have.Count == 0 && loose == null) sb.AppendLine(C(Dim, "пусто"));
+            else
+            {
+                if (have.Count > 0) sb.AppendLine(C(Dim, "В таре: ") + string.Join(" · ", have));
+                if (loose != null) sb.AppendLine(C(Dim, loose));
+            }
+
+            CookwareJournal j = CookwareJournal.Peek(cw);
+            if (j == null) return sb.ToString();                                // клиент: рецепты считает хост
+            if (!string.IsNullOrEmpty(j.LastResult) && j.Recipe == null) sb.AppendLine(C(Ok, "✔ " + j.LastResult));
+
+            var tips = CookRecipeBook.Analyze(cw, j, 3);
+            if (tips.Count == 0) return sb.ToString();
+            CookRecipeBook.TipView t0 = tips[0];
+            sb.AppendLine();
+            string head = t0.Running ? "ГОТОВИТСЯ" : t0.Ready ? "ГОТОВО К ОБРАБОТКЕ" : "СОБИРАЕТСЯ";
+            sb.AppendLine($"<size=15><b>{t0.Recipe.Title}</b></size> ×{t0.Batches}  {C(t0.Running || t0.Ready ? Ok : Acc, head)}" +
+                          (t0.Ready || t0.Running ? C(Dim, $"  оценка ≈{t0.Score:0}") : ""));
+            foreach (CookRecipeBook.TipRow r in t0.Rows)
+            {
+                string mark, col;
+                switch (r.Status)
+                {
+                    case 3: mark = "●"; col = Acc; break;
+                    case 0: mark = "✔"; col = Ok; break;
+                    case 1: mark = "▲"; col = High; break;
+                    case 2: mark = "✖"; col = High; break;
+                    default: mark = r.Have > 0 || r.Pending > 0 ? "▼" : "○"; col = Low; break;
+                }
+                string pend = r.Pending > 0 ? C(Dim, $" (+{r.Pending} порц. кусками)") : "";
+                if (r.Status == 3 || (r.Status == -1 && r.Min == 0 && r.Max == 0))
+                    sb.AppendLine($"{C(col, mark)} {r.Title}: {r.HaveText}{pend} {C(Dim, "— " + r.RangeText)}");
+                else
+                    sb.AppendLine($"{C(col, mark)} {r.Title}: {C(col, r.HaveText)}{pend} {C(Dim, $"/ надо {r.NeedText} ({r.RangeText})")}");
+            }
+            foreach (string e in t0.Allowed) sb.AppendLine(C(Ok, "✔ ") + C(Dim, e));
+            foreach (string e in t0.Extras) sb.AppendLine(C(High, "✖ лишнее: ") + e);
+            if (!string.IsNullOrEmpty(t0.NextAction)) sb.AppendLine(C(Acc, "➜ ") + "<b>" + t0.NextAction + "</b>");
+            if (tips.Count > 1)
+            {
+                var alt = new System.Collections.Generic.List<string>();
+                for (int i = 1; i < tips.Count; i++) alt.Add(tips[i].Recipe.Title + (tips[i].Ready ? " (всё есть)" : ""));
+                sb.AppendLine(C(Dim, "Ещё можно: " + string.Join(" · ", alt)));
             }
             return sb.ToString();
         }
@@ -408,7 +655,7 @@ namespace CatCooks.Food
             if (counts.Count == 0) return null;
             var parts = new System.Collections.Generic.List<string>();
             foreach (var kv in counts) parts.Add($"{kv.Key} ×{kv.Value}");
-            return "Куском в таре: " + string.Join(", ", parts);
+            return "Целиком: " + string.Join(", ", parts);
         }
 
         private void OnGUI()
@@ -421,12 +668,17 @@ namespace CatCooks.Food
                 GUI.Box(new Rect(Screen.width * 0.5f - sz.x * 0.5f - 6f, Screen.height * 0.5f + 70f, sz.x + 12f, 26f), _flash, fs);
             }
             if (!Visible || string.IsNullOrEmpty(_text)) return;
-            if (_style == null) _style = new GUIStyle(GUI.skin.box) { fontSize = 14, alignment = TextAnchor.UpperLeft, richText = true, wordWrap = true };
-            float w = 420f;
+            if (_style == null)
+            {
+                _style = new GUIStyle(GUI.skin.box) { fontSize = 14, alignment = TextAnchor.UpperLeft, richText = true, wordWrap = true, padding = new RectOffset(12, 12, 10, 10) };
+                var bg = new Texture2D(1, 1); bg.SetPixel(0, 0, new Color(0.08f, 0.07f, 0.06f, 0.82f)); bg.Apply();
+                _style.normal.background = bg; _style.normal.textColor = new Color(0.95f, 0.93f, 0.88f);
+            }
+            float w = Mathf.Min(460f, Screen.width * 0.34f);
             float h = _style.CalcHeight(new GUIContent(_text), w);
-            // над панелью теста кухни (Bonfire Test Keys), а не поверх неё
-            float bottom = PanelShown ? Tools.BonfireTestKeys.ReservedBottom : 90f;
-            GUI.Box(new Rect(12f, Screen.height - h - bottom - 8f, w, h + 8f), _text, _style);
+            // справа, на уровне прицела — не закрывает тару и подсказки снизу
+            float y = Mathf.Clamp(Screen.height * 0.5f - h * 0.35f, 60f, Screen.height - h - 20f);
+            GUI.Box(new Rect(Screen.width - w - 18f, y, w, h), _text, _style);
         }
     }
 }

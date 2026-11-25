@@ -38,10 +38,17 @@ namespace CatCooks.Food
             ProductDef mass = DS.Ensure(C.BreadMass, paste, new Color(0.95f, 0.91f, 0.82f), 0.05f, true, dir, ref next, log);
             ProductDef mince = DS.Ensure(C.Mince, minceG, new Color(0.80f, 0.42f, 0.40f), 0.05f, true, dir, ref next, log);
             ProductDef pounded = DS.Ensure(C.Pounded, minceG, new Color(0.84f, 0.48f, 0.46f), 0.05f, true, dir, ref next, log);
+            // v35: провалы — плохой фарш (±50%, кривые котлеты) и «Бурда» (намешали не пойми что)
+            ProductDef bad = DS.Ensure(C.Bad, minceG, new Color(0.62f, 0.45f, 0.42f), 0.05f, true, dir, ref next, log);
+            ProductDef badPounded = DS.Ensure(C.BadPounded, minceG, new Color(0.66f, 0.50f, 0.46f), 0.05f, true, dir, ref next, log);
+            ProductDef slop = DS.Ensure(CookRecipeBook.Slop, paste, new Color(0.45f, 0.42f, 0.24f), 0.05f, true, dir, ref next, log);
+            ProductDef mashed = DS.Ensure(CookRecipeBook.Puree.Title, paste, new Color(0.98f, 0.92f, 0.66f), 0.05f, true, dir, ref next, log);   // v42
+            ProductDef mashedLumpy = DS.Ensure(CookRecipeBook.Puree.Lumpy, paste, new Color(0.96f, 0.89f, 0.64f), 0.05f, true, dir, ref next, log); // v44 комочки
+            ProductDef mashedBad = DS.Ensure(CookRecipeBook.Puree.Bad, paste, new Color(0.86f, 0.80f, 0.58f), 0.05f, true, dir, ref next, log); // v43 комками
             ProductDef crumbs = DS.Ensure(C.Crumbs, bulk, new Color(0.88f, 0.70f, 0.40f), 0.01f, false, dir, ref next, log);
             FoodGroupDef meatG = BS.Or(BS.Or(DS.GroupOf("Говядина"), DS.GroupOf("Свинина")), DS.FindGroup("Group_Meat"));
             ProductDef patty = DS.Ensure(C.Patty, meatG, new Color(0.82f, 0.45f, 0.42f), 0.1f, true, dir, ref next, log);
-            foreach (ProductDef p in new[] { mass, mince, pounded })
+            foreach (ProductDef p in new[] { mass, mince, pounded, bad, badPounded, slop, mashed, mashedBad, mashedLumpy })
             {
                 if (p == null) continue;
                 if (p.Solid) { p.Solid = false; EditorUtility.SetDirty(p); }
@@ -65,15 +72,22 @@ namespace CatCooks.Food
             FoodHeapLook looks = EnsureLooks(log);
             if (looks != null)
             {
+                Look(looks, crumb, FoodHeapRenderer.HeapPreset.Mince, log);          // v30: размокший мякиш — рыхлые комья, не кубики
                 Look(looks, mass, FoodHeapRenderer.HeapPreset.Puree, log);
                 Look(looks, mince, FoodHeapRenderer.HeapPreset.Mince, log);
                 Look(looks, pounded, FoodHeapRenderer.HeapPreset.Puree, log);        // отбитый — плотный гладкий, ровно по таре (не «плитой»)
                 Look(looks, crumbs, FoodHeapRenderer.HeapPreset.Powder, log);
+                Look(looks, bad, FoodHeapRenderer.HeapPreset.Mince, log);           // v35
+                Look(looks, badPounded, FoodHeapRenderer.HeapPreset.Puree, log);
+                Look(looks, slop, FoodHeapRenderer.HeapPreset.Puree, log);
+                Look(looks, mashed, FoodHeapRenderer.HeapPreset.Puree, log);
+                Look(looks, mashedBad, FoodHeapRenderer.HeapPreset.Mince, log);      // комками
+                Look(looks, mashedLumpy, FoodHeapRenderer.HeapPreset.Mince, log);    // v44: комочки видно
                 EditorUtility.SetDirty(looks);
             }
 
             log.AppendLine("\nЧТО НУЖНО:");
-            foreach (string t in new[] { C.BeefMince, C.PorkMince, "Молоко", "Лук репчатый", "Соль", "Перец чёрный" })
+            foreach (string t in new[] { C.BeefMince, C.PorkMince, "Молоко", "Лук репчатый", "Соль", "Перец чёрный", "Картофель", "Сливочное масло", "Сливки" })
                 log.AppendLine(DS.Find(t) != null ? $"✔ «{t}»" : $"✖ нет «{t}»" + (t == C.PorkMince ? " — тогда фарш только говяжий (4 мастерка)" : ""));
 
             AssetDatabase.SaveAssets();
@@ -85,11 +99,13 @@ namespace CatCooks.Food
             log.AppendLine($"  1. Хлебная масса (ведро/банка): мякиш целыми батонами (~{C.CrumbN:0} мастерка) + молоко налить → размокает {C.SoakSeconds:0} с → отбойником {C.GrindSeconds:0} с.");
             log.AppendLine($"  2. Фарш для котлет: говяжий фарш {C.BeefN:0} + свиной {C.PorkN:0} + хлебная масса {C.MassN:0} + лук тёртый {C.OnionN:0} + соль {C.SaltN:0} + перец {C.PepperN:0} → миксером {C.MixSeconds:0} с.");
             log.AppendLine($"  3. Отбить: кувалдой по ведру/банке {C.PoundSeconds:0} ударов → «Фарш отбитый» (завитки → гладкая плотная масса).");
+            log.AppendLine($"  ✖ Не сошлось ±25%, но в ±50% (соль/перец — любые) → «{C.Bad}» (кривые котлеты; пересол/перец запоминаются).");
+            log.AppendLine($"  ✖✖ Дальше ±50% или лишнее в таре — мешать {CookRecipeBook.SlopSeconds:0} с → «{CookRecipeBook.Slop}».");
             log.AppendLine("\nДальше: 2 (выдели ведро/банку для фарша), 3 (проверка).");
             DS.Done("Котлеты — продукты", log);
         }
 
-        private static FoodHeapLook EnsureLooks(StringBuilder log)
+        internal static FoodHeapLook EnsureLooks(StringBuilder log)
         {
             foreach (string g in AssetDatabase.FindAssets("t:FoodHeapLook"))
             {
@@ -107,7 +123,7 @@ namespace CatCooks.Food
             return a;
         }
 
-        private static void Look(FoodHeapLook l, ProductDef p, FoodHeapRenderer.HeapPreset look, StringBuilder log)
+        internal static void Look(FoodHeapLook l, ProductDef p, FoodHeapRenderer.HeapPreset look, StringBuilder log)
         {
             if (p == null) return;
             for (int i = 0; i < l.Products.Count; i++)
@@ -271,6 +287,20 @@ namespace CatCooks.Food
                 so.ApplyModifiedProperties();
                 log.AppendLine($"✔ Bulk Sack: «{crumbs.Title}», бесконечный, горка в горловине" + (heapPrefab != null ? $" (кучка — «{heapPrefab.name}»)" : " — ✖ не нашёл префаб кучки: укажи Heap Prefab руками (тот же, что у мешка сахара/измельчителя)"));
             }
+            // v37: мешок как у доставки — взять (F), сыпать (ПКМ зажать) в тару или кучкой на стол/пол, кинуть (ЛКМ)
+            Rigidbody rb = DS.Need<Rigidbody>(go);
+            rb.mass = 10f; rb.interpolation = RigidbodyInterpolation.Interpolate; rb.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
+            DS.AddByName(go, "NetworkTransform", log);
+            foreach (Component c in go.GetComponents<Component>())
+            {
+                if (c == null || c.GetType().Name != "NetworkTransform") continue;
+                var nso = new SerializedObject(c);
+                SerializedProperty a = nso.FindProperty("_clientAuthoritative"); if (a != null) a.boolValue = true;
+                SerializedProperty sd = nso.FindProperty("_sendToOwner"); if (sd != null) sd.boolValue = true;
+                nso.ApplyModifiedProperties();
+            }
+            if (go.GetComponent<CatCooks.Food.Supply.SupplySackThrow>() == null) go.AddComponent<CatCooks.Food.Supply.SupplySackThrow>();
+            log.AppendLine("✔ мешок берётся в руки: F — взять, ПКМ зажать — сыпать (в тару или кучкой на стол/пол), ЛКМ — кинуть, G — поставить");
             Selection.activeGameObject = go;
             EditorSceneManager.MarkSceneDirty(go.scene);
             log.AppendLine($"✔ «Sack_Breadcrumbs» — мешковина в синюю полоску, этикетка, горловина подвёрнута, сверху сухари. Высота {H * 100f:0} см.");

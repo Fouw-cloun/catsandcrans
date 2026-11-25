@@ -20,6 +20,14 @@ namespace CatCooks.Food
 
         private void Awake() => _r = GetComponentInChildren<Renderer>();
 
+        // v30: пар — только у хлеба из духовки. Привезённый доставкой холодный — не парит.
+        private void Start()
+        {
+            foreach (BakeOven o in Object.FindObjectsByType<BakeOven>(FindObjectsSortMode.None))
+                if (o != null && (o.transform.position - transform.position).sqrMagnitude < 9f) return;
+            enabled = false;
+        }
+
         private void Update()
         {
             _t += Time.deltaTime;

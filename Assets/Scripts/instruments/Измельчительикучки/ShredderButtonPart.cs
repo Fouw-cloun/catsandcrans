@@ -30,7 +30,20 @@ namespace CatCooks.Food.Tools
     /// </summary>
     public class ShredderButtonPart : MonoBehaviour, IVehiclePart
     {
-        [Tooltip("Да — зелёная (включить). Нет — красная (выключить).")]
+        public enum Action : byte
+        {
+            [InspectorName("По галочке Turn On (старые кнопки вкл / выкл)")] ByTurnOn = 0,
+            [InspectorName("Питание: вкл ↔ выкл")] Toggle = 1,
+            [InspectorName("Режим: пюре → кусочки → кубики → тёртое")] NextMode = 2,
+            [InspectorName("ВКЛ")] On = 3,
+            [InspectorName("ВЫКЛ")] Off = 4,
+            [InspectorName("Режим: этот (Mode Value)")] SetMode = 5,
+        }
+        [Tooltip("Для «Режим: этот» — какой режим ставит кнопка")]
+        [SerializeField] private ShredderStation.GrindMode _modeValue = ShredderStation.GrindMode.Puree;
+        [Tooltip("v29: что делает кнопка")]
+        [SerializeField] private Action _action = Action.ByTurnOn;
+        [Tooltip("Да — зелёная (включить). Нет — красная (выключить). Только для «По галочке Turn On»")]
         [SerializeField] private bool _turnOn = true;
         [Tooltip("Уникальный номер части внутри станка: 0, 1…")]
         [SerializeField] private int _partId;
@@ -50,6 +63,8 @@ namespace CatCooks.Food.Tools
         private Quaternion _restLocalRot;
         private bool _captured;
         private float _pressT;
+        private int _seenMode;
+        private float _clickUntil;
 
         private void Awake()
         {
@@ -70,14 +85,31 @@ namespace CatCooks.Food.Tools
 
         public void ServerUse(PlayerInteractor interactor)
         {
-            if (_station != null) _station.ServerSetOn(_turnOn);
+            if (_station == null) return;
+            if (_action == Action.Toggle) _station.ServerToggle();
+            else if (_action == Action.NextMode) _station.ServerNextMode();
+            else if (_action == Action.On) _station.ServerSetOn(true);
+            else if (_action == Action.Off) _station.ServerSetOn(false);
+            else if (_action == Action.SetMode) _station.ServerSetMode(_modeValue);
+            else _station.ServerSetOn(_turnOn);
         }
 
         private void Update()
         {
             if (_station == null || !_captured) return;
             // Кнопка «горит» — утоплена, пока её состояние совпадает со станком.
-            float target = _station.IsOn == _turnOn ? 1f : 0f;
+            float target;
+            if (_action == Action.Toggle) target = _station.IsOn ? 1f : 0f;
+            else if (_action == Action.On) target = _station.IsOn ? 1f : 0f;
+            else if (_action == Action.Off) target = _station.IsOn ? 0f : 1f;
+            else if (_action == Action.SetMode) target = _station.CurrentMode == _modeValue ? 1f : 0f;
+            else if (_action == Action.NextMode)
+            {
+                // кнопка режима — щелчок: утапливается на миг при каждой смене режима (у всех)
+                if (_station.ModeVersion != _seenMode) { _seenMode = _station.ModeVersion; _clickUntil = Time.time + 0.18f; }
+                target = Time.time < _clickUntil ? 1f : 0f;
+            }
+            else target = _station.IsOn == _turnOn ? 1f : 0f;
             if (Mathf.Approximately(_pressT, target)) return;
             _pressT = Mathf.MoveTowards(_pressT, target, Time.deltaTime * _pressSpeed);
             transform.position = PressedWorld(_pressT);

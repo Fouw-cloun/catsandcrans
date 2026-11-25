@@ -1,4 +1,5 @@
 using FishNet.Object;
+using FishNet.Object.Synchronizing;
 using UnityEngine;
 
 // В пространстве имён НАМЕРЕННО: в проекте ещё живёт старая система со
@@ -106,8 +107,37 @@ namespace CatCooks.Food.Tools
         [Tooltip("v18: разлёт пыли при ударе по продукту (какао-боб): 1 — как по полу, 0.5 — вдвое меньше")]
         [Range(0.1f, 2f)][SerializeField] private float _foodSpread = 0.5f;
 
+        [Header("v34: слетает боёк")]
+        [Tooltip("Железная часть, которая может слететь. Пусто — берётся Head (если у него есть меш).")]
+        [SerializeField] private Transform _headVisual;
+        [Tooltip("Шанс, что боёк слетит при ударе (0.06 = 6%)")]
+        [Range(0f, 1f)][SerializeField] private float _headOffChance = 0.06f;
+        [Tooltip("Первые столько ударов после насадки боёк держится крепко")]
+        [Min(0)][SerializeField] private int _headSafeHits = 4;
+        [Tooltip("Насадить обратно")]
+        [SerializeField] private KeyCode _reloadKey = KeyCode.R;
+        [Tooltip("Сколько секунд боёк летит обратно на рукоять")]
+        [Range(0.1f, 2f)][SerializeField] private float _reloadTime = 0.5f;
+
         [Header("Отладка")]
         [SerializeField] private bool _log = true;
+
+        // v34: боёк
+        private readonly SyncVar<bool> _headOff = new SyncVar<bool>(false);
+        private int _hitsSinceReload;
+        private Transform _headParent;
+        private Vector3 _headLocalPos, _headLocalScale;
+        private Quaternion _headLocalRot;
+        private bool _headCached, _headDetached;
+        private Rigidbody _headBody;
+        private BoxCollider _headCol;
+        private float _reloadT = -1f;                       // ≥0 — боёк летит обратно
+        private Vector3 _reloadFrom;
+        private Quaternion _reloadFromRot;
+        private Transform HeadPart => _headVisual != null ? _headVisual
+            : (_head != null && _head.GetComponentInChildren<Renderer>() != null ? _head : null);
+        /// <summary>Боёк на месте и можно бить.</summary>
+        public bool HeadOn => !_headOff.Value && _reloadT < 0f;
 
         private float _swingT = -1f;          // −1 — не машем
         private bool _hitDone;
@@ -153,6 +183,8 @@ namespace CatCooks.Food.Tools
 
         private void Update()
         {
+            TickReload();
+            if (base.IsOwner && Input.GetKeyDown(_reloadKey) && _headOff.Value) CmdReattach();
             if (_swingT >= 0f)
             {
                 _swingT += Time.deltaTime;
@@ -191,7 +223,7 @@ namespace CatCooks.Food.Tools
             Bounds lb = new Bounds(Vector3.zero, Vector3.zero);
             foreach (Renderer r in GetComponentsInChildren<Renderer>(true))
             {
-                if (r is ParticleSystemRenderer) continue;
+                if (r is ParticleSystemRenderer || !r.enabled || !r.gameObject.activeInHierarchy) continue;   // v34: старые выключенные меши не в счёт
                 Bounds wb = r.bounds;
                 Vector3 c = wb.center, e = wb.extents;
                 for (int i = 0; i < 8; i++)
@@ -227,6 +259,7 @@ namespace CatCooks.Food.Tools
         private bool HeadBlocked(Vector3 pos, Quaternion rot, out Vector3 contact)
         {
             contact = Vector3.zero;
+            if (!HeadOn && HeadPart != null) return false;                         // v34: бойка нет — бьёт голая палка
             Vector3 hp = pos + rot * Vector3.Scale(_headLocal, transform.lossyScale);
             int n = Physics.OverlapSphereNonAlloc(hp, _headRadius, _blockHits, _blockMask, QueryTriggerInteraction.Ignore);
             for (int i = 0; i < n; i++)
@@ -271,7 +304,34 @@ namespace CatCooks.Food.Tools
                     if (ht is Component comp) target = comp.GetComponentInParent<NetworkObject>();
                 }
             }
-            if (hitAnything) CmdHit(target, point);
+            // v37c: бьёшь ПО ФАРШУ в таре — он глубже, чем достаёт луч (или луч прошёл в полость): засчитать тару
+            if (target == null)
+            {
+                float reachIn = range + 0.9f;
+                foreach (CookwarePoundTarget pt in CookwarePoundTarget.All)
+                {
+                    Cookware cw = pt != null ? pt.Cookware : null;
+                    if (cw == null || cw.TotalCount <= 0) continue;
+                    Collider iv = cw.InsideVolume;
+                    if (iv == null) continue;
+                    if (!iv.bounds.IntersectRay(ray, out float d) || d > reachIn) continue;
+                    if (hitAnything && d > best + 0.05f) continue;                     // перед тарой что-то стоит
+                    NetworkObject no = pt.GetComponentInParent<NetworkObject>();
+                    if (no == null) continue;
+                    target = no;
+                    point = ray.GetPoint(d);
+                    best = d;
+                    hitAnything = true;
+                }
+            }
+            if (!hitAnything) return;
+            if (!HeadOn && HeadPart != null)
+            {
+                if (_log) Debug.Log("[Кувалда] бойка нет — палкой не отбить. R — насадить");
+                CCPowderFx.Hit(point, Vector3.up, new Color(0.8f, 0.72f, 0.55f), 0.12f, 0.4f, 0.5f);
+                return;
+            }
+            CmdHit(target, point);
         }
 
         // ───────────────────────── СЕРВЕР ─────────────────────────
@@ -286,6 +346,13 @@ namespace CatCooks.Food.Tools
         private void CmdHit(NetworkObject target, Vector3 point)
         {
             if ((point - transform.position).sqrMagnitude > (_range + 2f) * (_range + 2f)) return;
+            if (_headOff.Value && HeadPart != null) return;
+            ServerHit(target, point);
+            ServerMaybeLoseHead(point);
+        }
+
+        private void ServerHit(NetworkObject target, Vector3 point)
+        {
 
             // Поддон, ящик и т.п. — у него своя реакция на удар.
             IHammerTarget hammerTarget = target != null ? target.GetComponentInChildren<IHammerTarget>() : null;
@@ -335,6 +402,152 @@ namespace CatCooks.Food.Tools
             if (!piece.ServerTryConsume()) return;
             RpcShatter(centre, size, skin, flesh);
             piece.NetworkObject.Despawn();
+        }
+
+        // ───────────────────────── v34: БОЁК СЛЕТАЕТ / R — НАСАДИТЬ ─────────────────────────
+
+        public override void OnStartNetwork()
+        {
+            base.OnStartNetwork();
+            _headOff.OnChange += OnHeadOffChanged;
+        }
+
+        public override void OnStopNetwork()
+        {
+            base.OnStopNetwork();
+            _headOff.OnChange -= OnHeadOffChanged;
+        }
+
+        public override void OnStartClient()
+        {
+            base.OnStartClient();
+            if (_headOff.Value) DetachHead(Vector3.zero, Vector3.zero);           // зашёл позже — боёк уже валяется
+        }
+
+        [Server]
+        private void ServerMaybeLoseHead(Vector3 point)
+        {
+            if (HeadPart == null) return;
+            _hitsSinceReload++;
+            if (_hitsSinceReload <= _headSafeHits || Random.value >= _headOffChance) return;
+            _headOff.Value = true;
+            // летит вперёд-вверх от удара, с вращением
+            Vector3 fwd = Vector3.ProjectOnPlane(point - transform.position, Vector3.up);
+            if (fwd.sqrMagnitude < 1e-4f) fwd = transform.forward;
+            Vector3 vel = fwd.normalized * Random.Range(2.5f, 4.5f) + Vector3.up * Random.Range(3.5f, 5.5f)
+                        + Vector3.Cross(Vector3.up, fwd.normalized) * Random.Range(-1.5f, 1.5f);
+            Vector3 spin = Random.onUnitSphere * Random.Range(8f, 16f);
+            if (_log) Debug.Log("[Кувалда] БОЁК СЛЕТЕЛ! R — насадить обратно");
+            RpcHeadFly(vel, spin);
+        }
+
+        [ObserversRpc]
+        private void RpcHeadFly(Vector3 vel, Vector3 spin)
+        {
+            DetachHead(vel, spin);
+            CCPowderFx.Hit(HeadPart != null ? HeadPart.position : transform.position, Vector3.up, new Color(0.55f, 0.55f, 0.58f), 0.25f, 1f, 1f);
+        }
+
+        [ServerRpc(RequireOwnership = true)]
+        private void CmdReattach()
+        {
+            if (!_headOff.Value) return;
+            _hitsSinceReload = 0;
+            _headOff.Value = false;
+        }
+
+        private void OnHeadOffChanged(bool prev, bool next, bool asServer)
+        {
+            if (asServer) return;                                                 // визуал — только на клиентской стороне (у хоста тоже)
+            if (next) DetachHead(Vector3.zero, Vector3.zero);
+            else BeginReattach();
+        }
+
+        private void CacheHead()
+        {
+            if (_headCached) return;
+            Transform h = HeadPart;
+            if (h == null) return;
+            if (!_headInit) InitHead();                                           // точку бойка запомнить, пока он на месте
+            _headCached = true;
+            _headParent = h.parent;
+            _headLocalPos = h.localPosition; _headLocalRot = h.localRotation; _headLocalScale = h.localScale;
+        }
+
+        /// <summary>Отцепить боёк и бросить (локальная физика, у каждого своя — это просто вид).</summary>
+        private void DetachHead(Vector3 vel, Vector3 spin)
+        {
+            Transform h = HeadPart;
+            if (h == null) return;
+            CacheHead();
+            _reloadT = -1f;
+            if (!_headDetached)
+            {
+                _headDetached = true;
+                h.SetParent(null, true);
+                _headCol = h.GetComponent<BoxCollider>();
+                if (_headCol == null)
+                {
+                    _headCol = h.gameObject.AddComponent<BoxCollider>();         // по мешу бойка
+                }
+                _headCol.enabled = true;
+                _headBody = h.GetComponent<Rigidbody>();
+                if (_headBody == null) _headBody = h.gameObject.AddComponent<Rigidbody>();
+                _headBody.isKinematic = false;
+                _headBody.mass = 4f;
+                _headBody.interpolation = RigidbodyInterpolation.Interpolate;
+                _headBody.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
+                foreach (Collider c in GetComponentsInChildren<Collider>(true)) Physics.IgnoreCollision(_headCol, c, true);
+            }
+            if (vel.sqrMagnitude > 0f && _headBody != null)
+            {
+                _headBody.linearVelocity = vel;
+                _headBody.angularVelocity = spin;
+            }
+        }
+
+        private void BeginReattach()
+        {
+            Transform h = HeadPart;
+            if (h == null || !_headDetached) return;
+            if (_headBody != null) { Destroy(_headBody); _headBody = null; }
+            if (_headCol != null) _headCol.enabled = false;
+            _reloadFrom = h.position; _reloadFromRot = h.rotation;
+            _reloadT = 0f;
+        }
+
+        /// <summary>Боёк летит дугой обратно на рукоять и защёлкивается.</summary>
+        private void TickReload()
+        {
+            if (_reloadT < 0f) return;
+            Transform h = HeadPart;
+            if (h == null || _headParent == null) { _reloadT = -1f; return; }
+            _reloadT += Time.deltaTime;
+            float k = Mathf.Clamp01(_reloadT / _reloadTime);
+            Vector3 to = _headParent.TransformPoint(_headLocalPos);
+            Quaternion toRot = _headParent.rotation * _headLocalRot;
+            float e = 1f - (1f - k) * (1f - k);
+            Vector3 p = Vector3.Lerp(_reloadFrom, to, e) + Vector3.up * (Mathf.Sin(k * Mathf.PI) * 0.6f);
+            h.SetPositionAndRotation(p, Quaternion.Slerp(_reloadFromRot, toRot, e));
+            if (k < 1f) return;
+            h.SetParent(_headParent, false);
+            h.localPosition = _headLocalPos; h.localRotation = _headLocalRot; h.localScale = _headLocalScale;
+            _headDetached = false;
+            _reloadT = -1f;
+            CCPowderFx.Hit(h.position, Vector3.up, new Color(0.6f, 0.6f, 0.62f), 0.15f, 0.6f, 0.5f);   // «дзынь»
+        }
+
+        private void OnDestroy()
+        {
+            if (_headDetached && HeadPart != null) Destroy(HeadPart.gameObject);  // кувалда пропала — боёк тоже
+        }
+
+        private void OnGUI()
+        {
+            if (!base.IsOwner || !_headOff.Value || HeadPart == null) return;
+            GUIStyle st = new GUIStyle(GUI.skin.label) { fontSize = 22, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
+            st.normal.textColor = new Color(1f, 0.85f, 0.3f);
+            GUI.Label(new Rect(0, Screen.height * 0.62f, Screen.width, 40), $"Боёк слетел! [{_reloadKey}] — насадить", st);
         }
 
         private static Vector3 CentreOf(FoodPiece p)

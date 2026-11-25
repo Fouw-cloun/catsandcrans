@@ -56,6 +56,9 @@ public abstract class InteractableItem : NetworkBehaviour
     /// </summary>
     public virtual bool AllowInteractWhileHeld => false;
 
+    /// <summary>v36: предмет в руке сам читает ЛКМ/ПКМ (комок фарша — лепка шлепками), бросок и «применить» не срабатывают.</summary>
+    public virtual bool CapturesMouse => TryGetComponent(out IHeldMouseCapture c) && c.CapturesMouse;
+
     public bool CanPickup => _canPickup;
 
     /// <summary>v25.6: сервер — предмет нельзя взять в руку (пила застряла в туше). Ставит тот, кто держит предмет.</summary>
@@ -183,4 +186,10 @@ public abstract class InteractableItem : NetworkBehaviour
         if (_col != null && other != null)
             Physics.IgnoreCollision(_col, other, false);
     }
+}
+
+/// <summary>v36: компонент на предмете, который в руке сам обрабатывает мышь (CutletPatty — лепка).</summary>
+public interface IHeldMouseCapture
+{
+    bool CapturesMouse { get; }
 }

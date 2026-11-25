@@ -59,6 +59,16 @@ namespace CatCooks.Food
         [Tooltip("Как часто проверять попадание, с")]
         [Min(0.02f)][SerializeField] private float _scanInterval = 0.08f;
 
+        [Header("v29.7: мытьё ОБЛАСТЬЮ")]
+        [Tooltip("Во сколько раз быстрее моет то, во что попала струя: провёл струёй — помыл (а не держи по 3 с)")]
+        [Range(1f, 20f)][SerializeField] private float _hitBoost = 8f;
+        [Tooltip("Струя попала в тару — моет все целые куски в таре в этом радиусе от места удара, м (× масштаб тары). " +
+                 "Водишь струёй по таре — моешь всё, что там лежит")]
+        [Min(0f)][SerializeField] private float _splashRadius = 0.9f;
+
+        [Tooltip("v29.8: сколько секунд (в сумме, с перерывами) кусок должен побыть под струёй, чтобы стать мытым")]
+        [Min(0.05f)][SerializeField] private float _secondsUnderJet = 3f;
+
         [Header("Напор толкает продукт")]
         [Min(0f)][SerializeField] private float _pushForce = 2.5f;
 
@@ -67,12 +77,15 @@ namespace CatCooks.Food
 
         private readonly Collider[] _hits = new Collider[24];
         private readonly HashSet<FoodPiece> _wet = new HashSet<FoodPiece>();
+        private readonly Dictionary<FoodPiece, float> _washAcc = new Dictionary<FoodPiece, float>();
         private readonly HashSet<FoodPiece> _seen = new HashSet<FoodPiece>();
         private readonly List<FoodPiece> _tmp = new List<FoodPiece>();
         private readonly Dictionary<FoodPiece, Vector3> _pushDir = new Dictionary<FoodPiece, Vector3>();
         private readonly HashSet<IWashable> _washables = new HashSet<IWashable>();
         private readonly List<IWashable> _washTmp = new List<IWashable>();
-        private float _scanTimer;
+        private float _scanTimer, _nextDiag;
+
+        private static int CountLoose(Cookware c) { int n = 0; foreach (FoodPiece p in c.Loose) if (p != null) n++; return n; }
 
         /// <summary>Сколько продуктов под струёй прямо сейчас (для HUD).</summary>
         public int WetCount => _wet.Count;
@@ -118,11 +131,23 @@ namespace CatCooks.Food
             {
                 if (p == null || p.IsConsumed) { _wet.Remove(p); continue; }
 
-                if (p.CanApplyNow(FoodProcess.Wash) &&
-                    p.ServerAddWork(FoodProcess.Wash, dt * _washSpeed * flow, flow) && _log)
-                    Debug.Log($"[Мойка] {p}", p);
+                // v29.8: мытьё копится в САМОЙ мойке (таймер куска сбивают другие процессы — тара, вода);
+                // набрал Seconds Under Jet под струёй (с перерывами) — кусок вымыт разом.
+                if (p.CanApplyNow(FoodProcess.Wash))
+                {
+                    _washAcc.TryGetValue(p, out float acc);
+                    acc += dt * flow * _washSpeed;
+                    if (acc >= _secondsUnderJet)
+                    {
+                        _washAcc.Remove(p);
+                        bool done = p.ServerAddWork(FoodProcess.Wash, 600f, 1f);
+                        if (p.CanApplyNow(FoodProcess.Wash)) p.ServerStopWork();     // процесс с окном — фиксируем
+                        if (_log) Debug.Log($"[Мойка] вымыт {p}{(done ? "" : " (через окно)")}", p);
+                    }
+                    else _washAcc[p] = acc;
+                }
 
-                p.ServerAddClean(dt * flow / _secondsToClean);
+                p.ServerAddClean(dt * flow * _hitBoost / _secondsToClean);
 
                 if (_pushForce > 0f && !p.IsHeld && _pushDir.TryGetValue(p, out Vector3 dir))
                 {
@@ -166,20 +191,43 @@ namespace CatCooks.Food
                 }
             }
 
+            // v29.7: струя бьёт в тару — моем ВСЁ, что лежит в таре рядом с местом удара (область, а не точка)
+            if (pts != null && _splashRadius > 0f)
+                for (int i = 0; i < count && i < pts.Length; i++)
+                {
+                    Cookware hit = null;
+                    foreach (Cookware c in Cookware.All)
+                        if (c != null && c.IsInside(pts[i])) { hit = c; break; }
+                    if (hit == null) continue;
+                    float r = _splashRadius * Mathf.Max(0.3f, hit.transform.lossyScale.x);
+                    Vector3 at = pts[i];
+                    int near = 0, washable = 0; FoodPiece sample = null;
+                    foreach (FoodPiece p in hit.Loose)
+                    {
+                        if (p == null || p.IsConsumed || p.IsHeld) continue;
+                        Vector3 d = p.transform.position - at; d.y = 0f;
+                        if (d.sqrMagnitude > r * r) continue;
+                        near++; if (p.CanApplyNow(FoodProcess.Wash)) washable++; else sample = p;
+                        _seen.Add(p);
+                    }
+                    if (_log && Time.time >= _nextDiag)
+                    {
+                        _nextDiag = Time.time + 2f;
+                        Debug.Log($"[Мойка] струя в «{hit.Def?.Title}»: рядом {near} кусков (всего лежит {CountLoose(hit)}), моются {washable}" +
+                                  (sample != null ? $" · «{sample.Def?.Title}» в состоянии {sample.State} — мыть нечего (уже мытый или не грязный)" : ""), hit);
+                    }
+                    // волна дальше по дуге тоже моет — не останавливаемся на первой точке
+                }
+
             // Кто вышел из-под струи — фиксируем результат.
             _tmp.Clear();
             foreach (FoodPiece p in _wet) if (p == null || !_seen.Contains(p)) _tmp.Add(p);
-            foreach (FoodPiece p in _tmp)
-            {
-                _wet.Remove(p);
-                if (p != null) p.ServerStopWork();
-            }
+            foreach (FoodPiece p in _tmp) _wet.Remove(p);                // v29.8: вышел из-под струи — мытьё НЕ сбрасывается (водишь струёй — копится)
             foreach (FoodPiece p in _seen) _wet.Add(p);
         }
 
         private void StopAll()
         {
-            foreach (FoodPiece p in _wet) if (p != null) p.ServerStopWork();
             _wet.Clear();
             _pushDir.Clear();
         }

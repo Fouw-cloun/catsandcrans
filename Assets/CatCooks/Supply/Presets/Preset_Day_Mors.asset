@@ -22,10 +22,14 @@ MonoBehaviour:
   LimitedStock: 1
   Lines:
   - Product: {fileID: 11400000, guid: a9612d0f8fa91a74e89ab29c75788d44, type: 2}
-    Amount: 40
+    Amount: 34.782608
     Unit: 1
-    Note: "\u0441\u043E\u043A + \u043E\u0442\u0432\u0430\u0440 \u0436\u043C\u044B\u0445\u0430"
+    Note: "\u043C\u043E\u0440\u0441: 1 \u043F\u043E\u0440\u0446. \u043A\u043B\u044E\u043A\u0432\u044B
+      \u043D\u0430 \u043F\u043E\u0440\u0446\u0438\u044E (12 \u043F\u043E\u0440\u0446.
+      \u2014 12)"
   - Product: {fileID: 11400000, guid: b128facffd950224980d7a2a3036c3ad, type: 2}
-    Amount: 20
+    Amount: 17.391304
     Unit: 1
-    Note: "\u0432 \u043E\u0442\u0432\u0430\u0440"
+    Note: "\u043C\u043E\u0440\u0441: \u043F\u043E\u043B\u043C\u0430\u0441\u0442\u0435\u0440\u043A\u0430
+      \u043D\u0430 \u043F\u043E\u0440\u0446\u0438\u044E (12 \u043F\u043E\u0440\u0446.
+      \u2014 3 \u043C\u0430\u0441\u0442\u0435\u0440\u043A\u0430)"

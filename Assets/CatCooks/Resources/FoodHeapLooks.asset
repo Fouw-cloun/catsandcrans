@@ -36,8 +36,35 @@ MonoBehaviour:
     Look: 8
   - Product: {fileID: 11400000, guid: 5394355d900f3d845b5035d54d4ba539, type: 2}
     State: 0
-    Look: 7
+    Look: 4
   - Product: {fileID: 11400000, guid: fd96c6055fd826f468dad0fe258dc0d0, type: 2}
     State: 0
     Look: 5
+  - Product: {fileID: 11400000, guid: c884f9d25374a924f825548ed05d014e, type: 2}
+    State: 0
+    Look: 8
+  - Product: {fileID: 11400000, guid: 767246d64ebdc7b498f0dab159c864d6, type: 2}
+    State: 0
+    Look: 8
+  - Product: {fileID: 11400000, guid: fd1d55ea2f265d8488824f4e92589924, type: 2}
+    State: 0
+    Look: 4
+  - Product: {fileID: 11400000, guid: 6036df4b9ccfd7c40867f18febd9d2da, type: 2}
+    State: 0
+    Look: 4
+  - Product: {fileID: 11400000, guid: 29615d3729def504fae9598ec1d1997e, type: 2}
+    State: 0
+    Look: 4
+  - Product: {fileID: 11400000, guid: e6995777e087cfd45a286a17379ab99b, type: 2}
+    State: 0
+    Look: 8
+  - Product: {fileID: 11400000, guid: dd4360c358862464d9c0b75a17e198cd, type: 2}
+    State: 0
+    Look: 8
+  - Product: {fileID: 11400000, guid: 2045385d4c198ec4e853310a4652f179, type: 2}
+    State: 0
+    Look: 4
+  - Product: {fileID: 11400000, guid: 7e7c004b4e345484f905c6717c57eee9, type: 2}
+    State: 0
+    Look: 7
   States: []

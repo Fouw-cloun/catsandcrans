@@ -77,6 +77,10 @@ public class HydrantNut : NetworkBehaviour
              "Тогда боковой выход сразу льёт воду, а верхним ты потом ГЛУШИШЬ. " +
              "Для боковых крышек оставь ВЫКЛ.")]
     [SerializeField] private bool _startFullyOpen = false;
+    [Tooltip("v29.7: боковой выход БЕЗ крышки с самого начала (выход для шланга на трубе) — кольцо вставляется сразу")]
+    [SerializeField] private bool _startCapOff = false;
+    [Tooltip("v29.8: кольцо шланга можно накрутить сразу — заглушка сама снимается (без ключа). Выкл — сначала открутить ключом")]
+    [SerializeField] private bool _ringRemovesCap = true;
 
     [Header("Кручение (ключ тянется за мышью)")]
     [Tooltip("Сколько ОБОРОТОВ от закрыто (0) до полностью открыто (1)")]
@@ -186,6 +190,8 @@ public class HydrantNut : NetworkBehaviour
         // а верхним потом ГЛУШИШЬ поток. Ставит только сервер.
         if (base.IsServerInitialized && _startFullyOpen && _kind == NutKind.TopValve)
             _angle.Value = Mathf.Max(1f, _turnsToOpen * 360f);
+        if (base.IsServerInitialized && _startCapOff && _kind == NutKind.SideOutlet)
+            _capOff.Value = true;
 
         _localAngle = _angle.Value;
         _displayAngle = _angle.Value;
@@ -297,6 +303,13 @@ public class HydrantNut : NetworkBehaviour
             {
                 _ringAttached.Value = false;
                 _attachedRing = null;
+            }
+
+            // v29.8: кольцо накручивается вместо заглушки — заглушка отлетает предметом (её можно вернуть)
+            if (_ringRemovesCap && _kind == NutKind.SideOutlet && !_capOff.Value && !_ringAttached.Value)
+            {
+                Debug.Log($"[Ring] '{name}': заглушка снята — накручиваю кольцо", this);
+                ServerPopCap();
             }
 
             if (!CanAttachRing)

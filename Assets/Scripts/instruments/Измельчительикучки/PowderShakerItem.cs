@@ -73,6 +73,26 @@ namespace CatCooks.Food.Tools
         [Tooltip("Облачко там, куда падает порошок, раз в столько секунд")]
         [SerializeField] private float _landPuffEvery = 0.22f;
 
+        [Header("v29.9: ТРЯСТИ МЫШЬЮ (держать ЛКМ) — как Реми рулит поваром")]
+        [Tooltip("Держишь ЛКМ — банка открыта, камера стоит, мышь вбок (в сторону Tilt Side) наклоняет банку, обратно — выпрямляет; резкие рывки мышью трясут")]
+        [SerializeField] private bool _manualShake = true;
+        [Tooltip("Чувствительность наклона: градусов на единицу мыши")]
+        [SerializeField] private float _tiltSensitivity = 6f;
+        [Tooltip("С какого наклона начинает сыпаться (0 — горлышком вверх, 180 — вниз), градусы")]
+        [Range(30f, 150f)][SerializeField] private float _flowFromDeg = 80f;
+        [Tooltip("Наклон, при котором сыплется в полную силу, градусы")]
+        [Range(60f, 180f)][SerializeField] private float _flowFullDeg = 135f;
+        [Tooltip("Без тряски, просто наклонив — щепоток в секунду (сыплется еле-еле)")]
+        [SerializeField] private float _trickle = 0.6f;
+        [Tooltip("От тряски — до стольки щепоток в секунду (сильно трясёшь — много)")]
+        [SerializeField] private float _shakeFlow = 7f;
+        [Tooltip("Перевернул вверх дном (больше 155°) — вываливается само, щепоток в секунду")]
+        [SerializeField] private float _dumpFlow = 10f;
+        [Tooltip("Сильная тряска вниз горлышком — шанс в секунду, что вывалится комок")]
+        [Range(0f, 3f)][SerializeField] private float _clumpChance = 0.7f;
+        [Tooltip("Комок — до стольки щепоток разом")]
+        [SerializeField] private int _clumpMax = 12;
+
         [Header("Отладка")]
         [SerializeField] private bool _log = true;
 
@@ -81,6 +101,18 @@ namespace CatCooks.Food.Tools
         /// <summary>Тара под прицелом (её выбирает владелец по камере).</summary>
         private readonly SyncVar<NetworkObject> _target = new SyncVar<NetworkObject>();
         private Cookware _aimCw;           // владелец: что под прицелом сейчас
+
+        // ── ручная тряска ──
+        private readonly SyncVar<bool> _mOn = new SyncVar<bool>(false);
+        private readonly SyncVar<Vector3> _mPose = new SyncVar<Vector3>(Vector3.zero);   // x — к себе/от себя, y — вбок, z — тряска 0..1
+        private readonly SyncVar<ushort> _mSession = new SyncVar<ushort>(0);              // сколько щепоток насыпал за этот раз
+        private bool _mLocal;
+        private float _pitch, _roll, _shake, _sendT, _mAcc, _jitterT;
+        private Vector2 _prevMouse, _jitter;
+        private FirstPersonController _fpc;
+        private Transform _lid;
+        private Quaternion _lidRest;
+        private float _lidOpen;
 
         private float _tilt, _acc, _shakePhase, _puffT, _mouthPuffT, _doseT, _shakeStart;
         private bool _delivered, _shakingWas;
@@ -94,6 +126,11 @@ namespace CatCooks.Food.Tools
         {
             base.Awake();
             _canPickup = true;
+            foreach (Transform t in GetComponentsInChildren<Transform>(true))
+            {
+                string n = t.name.ToLowerInvariant();
+                if (t != transform && (n.Contains("lid") || n.Contains("крыш") || n.Contains("cap"))) { _lid = t; _lidRest = t.localRotation; break; }
+            }
         }
 
         public override void OnStartServer()
@@ -103,8 +140,67 @@ namespace CatCooks.Food.Tools
         }
 
         private bool HasPowder => _infinite || _left.Value > 0;
-        private bool Pouring => _shaking.Value && _tilt >= PourFrom && HasPowder && _product != null;
+        private bool Pouring => ((_shaking.Value && _tilt >= PourFrom) || ManualFlow01 > 0.01f) && HasPowder && _product != null;
+
+        /// <summary>Ручная тряска: насколько сейчас сыплется 0..1 (по наклону и тряске) — у всех одинаково.</summary>
+        private float ManualFlow01
+        {
+            get
+            {
+                if (!_mOn.Value) return 0f;
+                Vector3 p = MPose;
+                float tilt = TiltDeg(p.x, p.y);
+                float f = Mathf.InverseLerp(_flowFromDeg, _flowFullDeg, tilt);
+                return f <= 0f ? 0f : Mathf.Clamp01(f * (0.15f + p.z) + (tilt > 155f ? 1f : 0f));
+            }
+        }
+
+        private float SideSign => _tiltSide >= 0f ? 1f : -1f;
+
+        private Vector3 MPose => base.IsOwner && _mLocal ? new Vector3(_pitch, _roll, _shake) : _mPose.Value;
+
+        /// <summary>Угол горлышка от вертикали по наклону «от себя» и «вбок».</summary>
+        private static float TiltDeg(float pitch, float roll)
+            => Vector3.Angle(Vector3.up, Quaternion.Euler(pitch, 0f, -roll) * Vector3.up);
         private Transform Mouth => _mouth != null ? _mouth : transform;
+
+        // v30: горлышко в осях банки (не доверяем криво поставленному Mouth): ось «из горлышка» и точка горлышка
+        private Vector3 _localNeck = Vector3.up, _localMouth;
+        private bool _neckReady;
+
+        private void EnsureNeck()
+        {
+            if (_neckReady) return;
+            _neckReady = true;
+            bool useMouth = false;
+            if (_mouth != null && _mouth != transform)
+            {
+                Vector3 n = transform.InverseTransformDirection(_mouth.forward).normalized;
+                if (Vector3.Angle(n, Vector3.up) < 45f) { _localNeck = n; _localMouth = transform.InverseTransformPoint(_mouth.position); useMouth = true; }
+            }
+            if (useMouth) return;
+            // горлышко — верх модели по своей оси Y
+            _localNeck = Vector3.up;
+            float top = float.MinValue; Vector3 sum = Vector3.zero; int cnt = 0;
+            foreach (MeshFilter mf in GetComponentsInChildren<MeshFilter>(true))
+            {
+                if (mf.sharedMesh == null) continue;
+                Bounds b = mf.sharedMesh.bounds;
+                for (int i = 0; i < 8; i++)
+                {
+                    Vector3 c = b.center + Vector3.Scale(b.extents, new Vector3((i & 1) == 0 ? -1 : 1, (i & 2) == 0 ? -1 : 1, (i & 4) == 0 ? -1 : 1));
+                    Vector3 l = transform.InverseTransformPoint(mf.transform.TransformPoint(c));
+                    top = Mathf.Max(top, l.y); sum += l; cnt++;
+                }
+            }
+            _localMouth = cnt > 0 ? new Vector3(sum.x / cnt, top, sum.z / cnt) : Vector3.up * 0.1f;
+            if (_log && _mouth != null) Debug.Log($"[Посыпалка] «{name}»: Mouth смотрит не из горлышка — беру верх банки", this);
+        }
+
+        /// <summary>Горлышко в мире (точка).</summary>
+        private Vector3 MouthPos { get { EnsureNeck(); return transform.TransformPoint(_localMouth); } }
+        /// <summary>Куда смотрит горлышко (из банки наружу).</summary>
+        private Vector3 MouthDir { get { EnsureNeck(); return transform.TransformDirection(_localNeck).normalized; } }
         private Color PowderColor
             => _powderColor.a > 0.01f ? _powderColor : (_product != null ? _product.BaseColor : new Color(0.95f, 0.93f, 0.88f));
 
@@ -122,17 +218,112 @@ namespace CatCooks.Food.Tools
             float shakeTime = _doseSeconds * (1f - ReachPart);
             float tt = Time.time - _shakeStart - _doseSeconds * ReachPart;
             _shakePhase = sh && tt > 0f ? Mathf.Min(tt / shakeTime, 1f) * _shakesPerDose * Mathf.PI * 2f : 0f;
-            if (base.IsServerInitialized) ServerDose(Time.deltaTime);
+            if (base.IsServerInitialized) { ServerDose(Time.deltaTime); ServerManual(Time.deltaTime); }
+            _lidOpen = Mathf.MoveTowards(_lidOpen, _mOn.Value || _shaking.Value ? 1f : 0f, Time.deltaTime * 4f);
+            if (_lid != null) _lid.localRotation = _lidRest * Quaternion.Euler(-110f * Mathf.SmoothStep(0f, 1f, _lidOpen), 0f, 0f);
             UpdateVisual(Time.deltaTime);
         }
 
         private void OwnerInput()
         {
+            if (_manualShake) ManualInput();
+            if (_mLocal) return;
             if (!_shaking.Value) _aimCw = AimCookware();
             if (Input.GetMouseButtonDown(1) && !_shaking.Value)
             {
                 _doseCw = _aimCw;
                 CmdDose(_doseCw != null ? _doseCw.NetworkObject : null);
+            }
+        }
+
+        // ───────────────────────── РУЧНАЯ ТРЯСКА (владелец) ─────────────────────────
+
+        private void ManualInput()
+        {
+            bool want = Input.GetMouseButton(0) && !_shaking.Value && !UiModal.AnyOpen && HasPowder && _product != null;
+            if (want && !_mLocal)
+            {
+                _mLocal = true;
+                _doseCw = AimCookware();
+                _pitch = 0f; _roll = 0f; _shake = 0f; _jitter = Vector2.zero; _prevMouse = Vector2.zero;
+                CmdManual(true, _doseCw != null ? _doseCw.NetworkObject : null);
+            }
+            else if (!want && _mLocal)
+            {
+                _mLocal = false;
+                CmdManual(false, null);
+            }
+            if (!_mLocal) return;
+
+            if (_fpc == null && Camera.main != null) _fpc = Camera.main.GetComponentInParent<FirstPersonController>();
+            if (_fpc != null) _fpc.HoldLook();                                     // камера стоит — мышь в банке
+
+            float dt = Mathf.Max(Time.deltaTime, 1e-4f);
+            Vector2 m = new Vector2(Input.GetAxis("Mouse X"), Input.GetAxis("Mouse Y"));
+            // v30: наклон в ОДНУ сторону (Tilt Side): мышь в эту сторону — наклоняешь, обратно — выпрямляешь
+            _pitch = 0f;
+            _roll = Mathf.Clamp(_roll + m.x * _tiltSensitivity * SideSign, 0f, 175f);
+            // тряска — резкие рывки мышью (смена скорости), сама затухает
+            float jerk = (m - _prevMouse).magnitude;
+            _prevMouse = m;
+            float target = Mathf.Clamp01(jerk * 0.45f);
+            _shake = target > _shake ? Mathf.Lerp(_shake, target, 1f - Mathf.Exp(-25f * dt)) : Mathf.Lerp(_shake, target, 1f - Mathf.Exp(-4f * dt));
+            _jitter = Vector2.Lerp(_jitter, m * 0.012f, 1f - Mathf.Exp(-30f * dt));
+
+            _sendT -= dt;
+            if (_sendT <= 0f)
+            {
+                _sendT = 1f / 15f;
+                CmdManualPose(new Vector3(_pitch, _roll, _shake));
+            }
+        }
+
+        [ServerRpc(RequireOwnership = true)]
+        private void CmdManual(bool on, NetworkObject target)
+        {
+            if (on && (_shaking.Value || !HasPowder || _product == null)) return;
+            _mOn.Value = on;
+            if (on) { _target.Value = target; _mSession.Value = 0; _mAcc = 0f; _mPose.Value = Vector3.zero; }
+            else if (_log && _mSession.Value > 0 && _product != null) Debug.Log($"[Посыпалка] {_product.Title}: насыпал {_mSession.Value} щеп.", this);
+        }
+
+        [ServerRpc(RequireOwnership = true)]
+        private void CmdManualPose(Vector3 pose)
+        {
+            pose.x = Mathf.Clamp(pose.x, -20f, 175f);
+            pose.y = Mathf.Clamp(pose.y, -175f, 175f);
+            pose.z = Mathf.Clamp01(pose.z);
+            _mPose.Value = pose;
+        }
+
+        /// <summary>Сервер: ручная тряска — сыплется по наклону и тряске, бывает комок.</summary>
+        private void ServerManual(float dt)
+        {
+            if (!_mOn.Value) return;
+            if (!HasPowder || _product == null) { _mOn.Value = false; return; }
+            Vector3 p = _mPose.Value;
+            float tilt = TiltDeg(p.x, p.y);
+            float f = Mathf.InverseLerp(_flowFromDeg, _flowFullDeg, tilt);
+            if (f <= 0f) { _mAcc = 0f; return; }
+            float rate = f * (_trickle + _shakeFlow * Mathf.Pow(p.z, 1.4f));
+            if (tilt > 155f) rate += _dumpFlow;                                       // вверх дном — вываливается
+            _mAcc += rate * dt;
+
+            // комок: сильно трясёшь горлышком вниз — бывает, что вываливается разом
+            if (p.z > 0.7f && f > 0.5f && Random.value < _clumpChance * p.z * dt)
+            {
+                int clump = Random.Range(3, Mathf.Max(4, _clumpMax + 1));
+                _mAcc += clump;
+                if (_log) Debug.Log($"[Посыпалка] ой! {_product.Title} — комок {clump} щеп. разом", this);
+            }
+
+            int guard = 0;
+            while (_mAcc >= 1f && HasPowder && guard++ < 40)
+            {
+                _mAcc -= 1f;
+                Deliver();
+                if (!_infinite && _left.Value > 0) _left.Value = (ushort)(_left.Value - 1);
+                if (_mSession.Value < ushort.MaxValue) _mSession.Value = (ushort)(_mSession.Value + 1);
             }
         }
 
@@ -170,6 +361,7 @@ namespace CatCooks.Food.Tools
         {
             base.OnOwnershipServer(prevOwner);
             if (_shaking.Value) _shaking.Value = false;      // бросили — перестала сыпать
+            if (_mOn.Value) _mOn.Value = false;
         }
 
         // ───────────────────────── СЕРВЕР ─────────────────────────
@@ -197,8 +389,8 @@ namespace CatCooks.Food.Tools
             Cookware cw = null;
             if (_target.Value != null)
             {
-                Cookware t = CookwareLookup.Of(_target.Value, Mouth.position);
-                if (t != null && Vector3.Distance(t.MouthPoint, Mouth.position) < 1.2f) cw = t;
+                Cookware t = CookwareLookup.Of(_target.Value, MouthPos);
+                if (t != null && Vector3.Distance(t.MouthPoint, MouthPos) < 1.2f) cw = t;
             }
             if (cw == null && Trace(out Vector3 point, out Cookware direct))
                 cw = direct != null ? direct : NearestCookware(point);
@@ -218,9 +410,8 @@ namespace CatCooks.Food.Tools
         private bool Trace(out Vector3 point, out Cookware direct)
         {
             direct = null;
-            Transform m = Mouth;
-            Vector3 pos = m.position;
-            Vector3 vel = m.forward * 0.5f;
+            Vector3 pos = MouthPos;
+            Vector3 vel = MouthDir * 0.5f;
             const float dt = 0.02f;
             for (int i = 0; i < 150; i++)
             {
@@ -291,13 +482,14 @@ namespace CatCooks.Food.Tools
             }
             if (_grains == null) return;
 
-            Transform m = Mouth;
+            Vector3 mp = MouthPos, md = MouthDir;
             Color c = PowderColor;
             Color c2 = Color.Lerp(c, Color.white, 0.4f);
             // Тряска рывками: порошок высыпается толчками, а не ровной струёй.
             // три толчка за дозу: сыплется на каждом рывке вниз
             float pulse = _shakePhase > 0f ? Mathf.Pow(Mathf.Max(0f, Mathf.Sin(_shakePhase)), 2f) : 0f;
-            CCRuntimeParticles.SetStream(_grains, on, m.position, m.forward, c, c2, _grainsPerSecond * pulse);
+            if (_mOn.Value) pulse = Mathf.Clamp(ManualFlow01 * 1.5f, 0f, 2.5f);           // ручная тряска: струйка по наклону и тряске
+            CCRuntimeParticles.SetStream(_grains, on, mp, md, c, c2, _grainsPerSecond * pulse);
             if (!on) return;
 
             // облачко у горлышка на каждом встряхивании
@@ -305,7 +497,7 @@ namespace CatCooks.Food.Tools
             if (_mouthPuffT <= 0f && pulse > 0.9f)
             {
                 _mouthPuffT = _doseSeconds * (1f - ReachPart) / Mathf.Max(1, _shakesPerDose) * 0.8f;   // одно облачко на встряхивание
-                Puff(m.position + m.forward * 0.02f, m.forward, 0.55f);
+                Puff(mp + md * 0.02f, md, 0.55f);
             }
 
             // там, куда падает
@@ -320,7 +512,7 @@ namespace CatCooks.Food.Tools
                 if (tcw != null)
                 {
                     // сыплем в тару под прицелом — точка под горлышком на уровне горловины
-                    p = new Vector3(Mouth.position.x, tcw.MouthPoint.y, Mouth.position.z);
+                    p = new Vector3(MouthPos.x, tcw.MouthPoint.y, MouthPos.z);
                     hitSomething = true;
                 }
                 else hitSomething = Trace(out p, out direct);
@@ -367,6 +559,7 @@ namespace CatCooks.Food.Tools
         public override void UpdateHeldPose(Transform handAnchor)
         {
             base.UpdateHeldPose(handAnchor);
+            if (_mOn.Value || _mLocal) { ManualPose(); return; }
             if (_tilt <= 0.001f) return;
             float k = Mathf.SmoothStep(0f, 1f, _tilt);
 
@@ -389,21 +582,87 @@ namespace CatCooks.Food.Tools
             float shake = Mathf.Max(0f, Mathf.Sin(_shakePhase));
             downDir = Quaternion.AngleAxis(-_tiltSide * shake * _shakeAngle, flat) * downDir;
 
-            Quaternion turn = Quaternion.FromToRotation(Mouth.forward, downDir);
+            Quaternion turn = Quaternion.FromToRotation(MouthDir, downDir);
             Quaternion rot = Quaternion.Slerp(transform.rotation, turn * transform.rotation, k);
             transform.rotation = rot;
-            Vector3 offset = aimPos - Mouth.position;
+            Vector3 offset = aimPos - MouthPos;
             transform.position += offset * k + Vector3.down * (shake * 0.02f * k);
+        }
+
+        /// <summary>Ручная тряска: банка перед камерой (над тарой под прицелом), горлышко — куда наклонил мышью, дрожит от тряски.</summary>
+        private void ManualPose()
+        {
+            Camera cam = Camera.main;
+            Vector3 camFwd = cam != null ? cam.transform.forward : transform.forward;
+            Vector3 flat = Vector3.ProjectOnPlane(camFwd, Vector3.up);
+            if (flat.sqrMagnitude < 1e-4f) flat = Vector3.forward;
+            flat.Normalize();
+            Vector3 right = Vector3.Cross(Vector3.up, flat);
+
+            Cookware aimCw = base.IsOwner ? _doseCw : CookwareLookup.Of(_target.Value, transform.position);
+            Vector3 aimPos;
+            // над тарой: горлышко выше края и чуть в сторону наклона-наоборот (струйка летит вбок из горлышка и падает в центр),
+            // банка — ближе к игроку, чтобы не залезала в тару и не закрывала её
+            if (aimCw != null) aimPos = aimCw.MouthPoint + Vector3.up * (_aboveMouth + 0.3f) - right * (SideSign * 0.1f) - flat * 0.12f;
+            else if (cam != null) aimPos = cam.transform.position + camFwd * (_freeDistance + JarSize()) + Vector3.down * 0.25f + right * (SideSign * 0.15f);
+            else aimPos = transform.position;
+
+            Vector3 pose = MPose;
+            float t = Time.time;
+            float sh = pose.z;
+            // дрожь: у владельца — от самой мыши, у остальных — по силе тряски
+            Vector2 j = base.IsOwner && _mLocal ? _jitter
+                      : new Vector2(Mathf.Sin(t * 41f), Mathf.Sin(t * 37f + 1.3f)) * 0.02f * sh;
+            Quaternion basis = Quaternion.LookRotation(flat, Vector3.up);
+            // в одну сторону (вбок), чуть от себя — струйка видна, банка не закрывает обзор
+            Vector3 neck = basis * (Quaternion.Euler(8f + j.y * 300f, 0f, -SideSign * pose.y - j.x * 300f) * Vector3.up);
+            // АБСОЛЮТНЫЙ поворот: горлышко → куда наклонил, «лицо» банки → к камере. Ничего не копится и не крутится.
+            EnsureNeck();
+            Vector3 n = neck.normalized;
+            Vector3 front = Vector3.ProjectOnPlane(-flat, n);
+            if (front.sqrMagnitude < 1e-4f) front = Vector3.ProjectOnPlane(Vector3.up, n);
+            Vector3 lf = Mathf.Abs(Vector3.Dot(_localNeck, Vector3.forward)) < 0.9f ? Vector3.forward : Vector3.right;
+            lf = Vector3.ProjectOnPlane(lf, _localNeck).normalized;
+            transform.rotation = Quaternion.LookRotation(front.normalized, n) * Quaternion.Inverse(Quaternion.LookRotation(lf, _localNeck));
+            transform.position += (aimPos - MouthPos) + right * j.x + Vector3.up * j.y;
+        }
+
+        private float _jarSize = -1f;
+
+        /// <summary>Размер банки (большую держим дальше от камеры, чтобы не закрывала обзор).</summary>
+        private float JarSize()
+        {
+            if (_jarSize >= 0f) return _jarSize;
+            Bounds b = new Bounds(transform.position, Vector3.zero); bool any = false;
+            foreach (Renderer r in GetComponentsInChildren<Renderer>())
+            {
+                if (r is ParticleSystemRenderer) continue;
+                if (!any) { b = r.bounds; any = true; } else b.Encapsulate(r.bounds);
+            }
+            _jarSize = any ? Mathf.Clamp(b.size.magnitude, 0f, 2f) : 0f;
+            return _jarSize;
         }
 
         private void OnGUI()
         {
+            if (base.IsOwner && _manualShake && _product != null && (_mLocal || _mOn.Value))
+            {
+                float tilt = TiltDeg(_pitch, _roll);
+                string state = tilt < _flowFromDeg ? (SideSign < 0f ? "наклони: мышь влево" : "наклони: мышь вправо") : tilt > 155f ? "ВВЕРХ ДНОМ — высыпается!" : _shake > 0.7f ? "трясёшь сильно — может вывалиться комок" : "сыплется";
+                string mt = $"{_product.Title}: насыпал {_mSession.Value} щеп. · наклон {tilt:0}° · тряска {Mathf.RoundToInt(_shake * 100)}% — {state}" +
+                            (_infinite ? "" : $" · в банке {_left.Value}");
+                var ms = new GUIStyle(GUI.skin.box) { fontSize = 14 };
+                Vector2 msz = ms.CalcSize(new GUIContent(mt));
+                GUI.Box(new Rect(Screen.width * 0.5f - msz.x * 0.5f - 6f, Screen.height * 0.5f + 34f, msz.x + 12f, 24f), mt, ms);
+                return;
+            }
             if (!base.IsOwner || _product == null) return;
             Cookware cw = _aimCw;
             if (cw == null || _shaking.Value) return;
             FoodCulture fc = FoodCulture.Instance;
             string norm = fc != null && fc.Starter == _product ? $"  (норма: {fc.DosesFor(cw)} доз., в таре уже {cw.CountOf(_product.Id)})" : "";
-            string t = $"ПКМ — доза: {_product.Title} → {(cw.Def != null ? cw.Def.Title : cw.name)}{norm}";
+            string t = $"ПКМ — доза: {_product.Title} → {(cw.Def != null ? cw.Def.Title : cw.name)}{norm}" +
+                       (_manualShake ? " · ЛКМ держать — трясти мышью" : "");
             var st = new GUIStyle(GUI.skin.box) { fontSize = 14 };
             Vector2 size = st.CalcSize(new GUIContent(t));
             GUI.Box(new Rect(Screen.width * 0.5f - size.x * 0.5f - 6f, Screen.height * 0.5f + 34f, size.x + 12f, 24f), t, st);

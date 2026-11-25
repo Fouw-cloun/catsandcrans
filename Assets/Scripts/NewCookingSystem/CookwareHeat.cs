@@ -47,6 +47,14 @@ namespace CatCooks.Food
         [Tooltip("Температура, если тару греет плита (флаг Heat On у Cookware), °C")]
         [SerializeField] private float _stoveC = 200f;
 
+        [Header("v40: сковорода (плоская тара) — металл держит тепло")]
+        [Tooltip("Как быстро СКОВОРОДА догоняет огонь (1/с). 0.03 — до 170 °C на сильном огне ~40 с, не рывком")]
+        [Range(0.005f, 0.2f)][SerializeField] private float _panHeatSpeed = 0.03f;
+        [Tooltip("Сколько «порций» весит сама сковорода: холодная котлета остужает её на долю своего веса")]
+        [Min(1f)][SerializeField] private float _panMass = 24f;
+        [Tooltip("Масло без воды выше этого не греется — дымит (подсолнечное ~210 °C)")]
+        [SerializeField] private float _fatSmokeC = 210f;
+
         [Header("Пузыри и пар")]
         [Tooltip("С какой температуры идёт пар")]
         [SerializeField] private float _steamFromC = 60f;
@@ -160,16 +168,17 @@ namespace CatCooks.Food
             if (Time.time < _countAt || _cw == null) return;
             _countAt = Time.time + 0.2f;
             FoodDatabase db = FoodDatabase.Instance;
-            int s = 0, w = 0;
+            int s = 0, w = 0, fat = 0;
             for (int i = 0; i < _cw.ViewCount; i++)
             {
                 BagView v = _cw.GetView(i);
                 if (v.Count <= 0) continue;
                 ProductDef d = db != null ? db.Get(v.Product) : null;
                 if (IsSyrup(d)) s += v.Count;
+                else if (IsFat(d)) { fat += v.Count; continue; }                // v38: масло не кипит при 100 — сковорода с маслом греется до огня
                 else if (IsLiquid(v.Product, v.State, db)) w += v.Count;
             }
-            _syrupN = s; _waterN = w;
+            _syrupN = s; _waterN = w; _fatN = fat;
         }
 
         /// <summary>В таре карамель и нет воды — кипит с 160 °C, а не с 100.</summary>
@@ -219,7 +228,21 @@ namespace CatCooks.Food
                 Debug.LogWarning($"[Нагрев] «{name}»: на кастрюле ещё старый PotThermal — убери его, иначе костёр греет через него, а не через CookwareHeat", this);
         }
 
-        private float _overheatLogAt;
+        private float _overheatLogAt, _smokeLogAt;
+        private int _fatN;
+
+        /// <summary>v40: сковорода (плоская тара / жарит).</summary>
+        public bool IsPan => _cw != null && _cw.Def != null && (_cw.Def.Kind == CookwareKind.Flat || _cw.Def.HeatProcess == FoodProcess.Fry);
+
+        /// <summary>v40: положили холодное куском (котлету) — сковорода остывает на долю его веса. Сервер.</summary>
+        public void ServerCoolBy(float portions, float itemC)
+        {
+            if (!base.IsServerInitialized || portions <= 0f || _cw == null) return;
+            float m = (IsPan ? _panMass : 1f) + _cw.TotalCount;
+            float was = _t;
+            _t = (_t * m + itemC * portions) / (m + portions);
+            if (_log && was - _t > 3f) Debug.Log($"[Нагрев] «{name}»: положили холодное — {was:0} → {_t:0} °C", this);
+        }
 
         public override void OnStartServer()
         {
@@ -262,9 +285,17 @@ namespace CatCooks.Food
             float target = onFire ? fire : _ambientC;
             float mass = 1f + total / _portionsPerMass;
             float k = (target > _t ? _heatSpeed * _heatBoost : _coolSpeed) / mass;
+            bool flat = IsPan;
+            if (flat)                                                             // v40: сковорода греется плавно (металл), не рывком
+                k = (target > _t ? _panHeatSpeed : _coolSpeed * 0.7f) / (1f + total / (_portionsPerMass * 2f));
             float wasT = _t;
             _t = Mathf.Lerp(_t, target, 1f - Mathf.Exp(-k * dt));
             if (liquid > 0 && _t > boilAt) _t = boilAt;     // вода выше кипения не греется (под крышкой — выше)
+            if (liquid == 0 && _fatN > 0 && _t > _fatSmokeC)                      // v40: масло дымит, выше не идёт
+            {
+                _t = _fatSmokeC;
+                if (_log && Time.time >= _smokeLogAt) { _smokeLogAt = Time.time + 6f; Debug.Log($"[Нагрев] «{name}»: масло {_t:0} °C — ДЫМИТ, огонь слишком сильный", this); }
+            }
 
             byte b = (byte)Mathf.Clamp(Mathf.RoundToInt(_t), 0, 255);
             if (b != _tempNet.Value) _tempNet.Value = b;
@@ -367,6 +398,14 @@ namespace CatCooks.Food
                 if (v.Count > 0 && IsLiquid(v.Product, v.State, db)) n += v.Count;
             }
             return n;
+        }
+
+        /// <summary>v38: жир (подсолнечное, сливочное масло) — не вода: на сковороде греется выше 100 °C.</summary>
+        public static bool IsFat(ProductDef d)
+        {
+            if (d == null || string.IsNullOrEmpty(d.Title)) return false;
+            string t = d.Title.ToLowerInvariant();
+            return t.Contains("масло") && !t.Contains("эфирн");
         }
 
         private bool IsLiquid(ushort product, FoodState state, FoodDatabase db)

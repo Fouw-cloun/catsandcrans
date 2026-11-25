@@ -552,7 +552,7 @@ namespace CatCooks.Food.Tools
         private void OnGUI()
         {
             // F4 прячет и аналитик, и эту панель — одна кнопка на весь отладочный экран кухни
-            if (!_hud || !CookwareAnalyzerHud.Visible) return;
+            if (!_hud || !CookwareAnalyzerHud.Visible || !CookwareAnalyzerHud.TestPanel) return;   // v33: Shift+F4
             if (_style == null)
                 _style = new GUIStyle(GUI.skin.box) { alignment = TextAnchor.UpperLeft, fontSize = 13, wordWrap = true };
 

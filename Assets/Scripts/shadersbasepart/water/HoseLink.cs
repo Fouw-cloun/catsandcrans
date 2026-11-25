@@ -26,6 +26,8 @@ public class HoseLink : NetworkBehaviour
     [Header("Длина и подтягивание")]
     [Tooltip("Длина шланга, м. Дальше свободный конец подтягивается.")]
     [SerializeField] private float _hoseLength = 6f;
+    [Tooltip("v49: кольцо на гидранте — шланг бесконечный: брошенный брандспойт не тянет назад к гидранту")]
+    [SerializeField] private bool _unlimitedWhenConnected = true;
     [Tooltip("Запас, прежде чем начать тянуть")]
     [SerializeField] private float _threshold = 0.3f;
     [Tooltip("Сила подтягивания на метр перетяга")]
@@ -52,6 +54,7 @@ public class HoseLink : NetworkBehaviour
         if (!base.IsServerInitialized) return;
         if (_ring == null || _nozzle == null) return;
 
+        if (_unlimitedWhenConnected && _ring.IsAttached) return;           // v49: подключён — длина без ограничения
         bool ringFixed = _ring.IsAttached || IsHeld(_ring);
         bool nozzleFixed = IsHeld(_nozzle);
 

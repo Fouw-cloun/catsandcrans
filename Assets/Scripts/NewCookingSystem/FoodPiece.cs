@@ -192,6 +192,7 @@ namespace CatCooks.Food
             _cook.OnChange += OnScaleSync;
             _formScore.OnChange += OnScaleSync;
             _progress.OnChange += OnScaleSync;
+            _stacked.OnChange += (a, b, srv) => SetPhysicsHeld(b);              // v33d: в стопке в руках — без физики у всех
         }
 
         public override void OnStopNetwork()
@@ -252,6 +253,7 @@ namespace CatCooks.Food
         {
             base.ServerOnDrop(hand, tossDirection, force);
             _held = false;
+            ServerReleaseStack(tossDirection, force);                         // v33d: стопка высыпается вместе
         }
 
         public override void ServerPrimaryUse(UseContext ctx)
@@ -474,6 +476,203 @@ namespace CatCooks.Food
         {
             byte v = (byte)p;
             return v >= 20 && v <= 25;
+        }
+
+        // ───────────────────────── v33d: СТОПКА В РУКАХ ─────────────────────────
+        // Держишь луковицу — F по такой же луковице: она ложится сверху горкой (и соседние такие же рядом — тоже).
+        // Бросил / положил — высыпаются все. Буханки, луковицы, картошка… — один продукт в одном состоянии.
+
+        public const int StackMax = 24;
+        private readonly SyncList<NetworkObject> _stack = new SyncList<NetworkObject>();
+        private readonly SyncVar<bool> _stacked = new SyncVar<bool>(false);
+        private FoodPiece _stackOwner;
+        private float _stackSize = -1f;
+
+        /// <summary>Сколько ещё лежит сверху в руках.</summary>
+        public int StackCount => _stack.Count;
+        public bool IsStacked => _stacked.Value;
+
+        /// <summary>Годится в стопку: целый некрупный продукт (не туша, не фарш, не жидкость).</summary>
+        public bool Stackable
+        {
+            get
+            {
+                if (Def == null || GetComponent<FoodCarcass>() != null) return false;
+                FoodState st = State;
+                if (st == FoodState.Minced || st == FoodState.Puree || st == FoodState.Grated || st == FoodState.PileSwollen) return false;
+                if (FoodHeapLook.IsLiquid(Def, st)) return false;
+                return StackSize() <= 2.2f;
+            }
+        }
+
+        private float StackSize()
+        {
+            if (_stackSize >= 0f) return _stackSize;
+            Bounds b = new Bounds(transform.position, Vector3.zero); bool any = false;
+            foreach (Renderer r in GetComponentsInChildren<Renderer>())
+            {
+                if (r is ParticleSystemRenderer) continue;
+                if (!any) { b = r.bounds; any = true; } else b.Encapsulate(r.bounds);
+            }
+            _stackSize = any ? Mathf.Max(b.size.x, Mathf.Max(b.size.y, b.size.z)) : 0.4f;
+            return _stackSize;
+        }
+
+        public bool CanStackWith(FoodPiece other) =>
+            other != null && other != this && !other.IsConsumed && !other.IsHeld && !other._stacked.Value &&
+            other.ProductId == ProductId && other.State == State && Stackable && _stack.Count < StackMax;
+
+        /// <summary>F с продуктом в руке: если такой же — в стопку.</summary>
+        public override bool AllowInteractWhileHeld => Stackable;
+
+        public override void ServerInteract(PlayerInteractor interactor)
+        {
+            if (_stacked.Value) return;                                              // лежит в чужой стопке
+            if (interactor != null && interactor.Hand != null && interactor.Hand.HeldItem is FoodPiece held && held != this)
+            {
+                if (held.CanStackWith(this)) { held.ServerStack(this, interactor); return; }
+                return;                                                              // другое в руках — не хватаем
+            }
+            base.ServerInteract(interactor);
+        }
+
+        [Server]
+        private void ServerStack(FoodPiece first, PlayerInteractor who)
+        {
+            int added = 0;
+            if (TakeIntoStack(first, who)) added++;
+            // соседние такие же (из того же ящика) — тоже, пока влезает
+            Collider[] near = Physics.OverlapSphere(first.transform.position, Mathf.Max(0.6f, StackSize() * 1.6f), ~0, QueryTriggerInteraction.Ignore);
+            foreach (Collider c in near)
+            {
+                if (_stack.Count >= StackMax) break;
+                FoodPiece p = c.GetComponentInParent<FoodPiece>();
+                if (p != null && CanStackWith(p) && !_stack.Contains(p.NetworkObject) && TakeIntoStack(p, who)) added++;
+            }
+            if (added > 0) Debug.Log($"[Стопка] «{Def?.Title}»: в руках {_stack.Count + 1} шт.", this);
+        }
+
+        private bool TakeIntoStack(FoodPiece p, PlayerInteractor who)
+        {
+            if (!CanStackWith(p) || p.NetworkObject == null) return false;
+            p.ServerStopWork();
+            p._held = true;
+            p._stackOwner = this;
+            p._stacked.Value = true;
+            p.SetPhysicsHeld(true);
+            if (Owner != null && Owner.IsValid) p.NetworkObject.GiveOwnership(Owner);
+            _stack.Add(p.NetworkObject);
+            return true;
+        }
+
+        /// <summary>Высыпать стопку (бросил / положил главный).</summary>
+        [Server]
+        private void ServerReleaseStack(Vector3 toss, float force)
+        {
+            if (_stack.Count == 0) return;
+            int i = 0;
+            foreach (NetworkObject nob in _stack)
+            {
+                if (nob == null) continue;
+                FoodPiece p = nob.GetComponent<FoodPiece>();
+                if (p == null) continue;
+                p._held = false; p._stackOwner = null;
+                p._stacked.Value = false;
+                p.SetPhysicsHeld(false);
+                nob.RemoveOwnership();
+                Rigidbody rb = p.GetComponent<Rigidbody>();
+                if (rb != null && !rb.isKinematic)
+                {
+                    Vector3 v = force > 0f ? toss.normalized * force * 0.9f : Vector3.zero;
+                    rb.linearVelocity = v + UnityEngine.Random.insideUnitSphere * 0.6f;
+                }
+                i++;
+            }
+            _stack.Clear();
+        }
+
+        /// <summary>Стопка над главным: слоями по 4 (2×2), горкой.</summary>
+        private void PoseStack()
+        {
+            if (_stack.Count == 0) return;
+            float s = StackSize() * 0.85f;
+            for (int i = 0; i < _stack.Count; i++)
+            {
+                NetworkObject nob = _stack[i];
+                if (nob == null) continue;
+                int layer = 1 + i / 4, k = i % 4;
+                float spread = Mathf.Max(0f, 0.55f - layer * 0.12f) * s;
+                Vector3 off = new Vector3((k & 1) == 0 ? -spread : spread, layer * s * 0.72f, (k & 2) == 0 ? -spread : spread);
+                nob.transform.SetPositionAndRotation(transform.TransformPoint(Vector3.Scale(off, InvScale())), transform.rotation * Quaternion.Euler(0f, k * 37f, 0f));
+            }
+        }
+
+        private Vector3 InvScale()
+        {
+            Vector3 l = transform.lossyScale;
+            return new Vector3(l.x != 0f ? 1f / l.x : 1f, l.y != 0f ? 1f / l.y : 1f, l.z != 0f ? 1f / l.z : 1f);
+        }
+
+        // ───────────────────────── v30: МЯСО — НАД ГОЛОВОЙ ─────────────────────────
+
+        [Header("v30: Носить над головой")]
+        [Tooltip("Куски мяса (и туша) в руках — над головой, как туша: не закрывают обзор. Выкл — как обычный предмет")]
+        [SerializeField] private bool _carryOverhead = true;
+        /// <summary>v50: носить над головой любой продукт куском (не только мясо).</summary>
+        public static bool CarryAllOverhead = true;
+        private int _overheadKnown = -1;               // -1 не знаем, 0 нет, 1 да
+        private ProductDef _overheadFor;
+        private float _overheadH = -1f;
+
+        /// <summary>Мясо куском (не фарш, не порции): свинина, говядина, телятина, туша, кусок туши.</summary>
+        private bool IsOverheadMeat()
+        {
+            if (!_carryOverhead) return false;
+            // v50: ВСЕ продукты куском — над головой (не лезут в экран); кроме комка котлеты, который лепят в лапах
+            if (CarryAllOverhead)
+            {
+                CutletPatty cp = GetComponent<CutletPatty>();
+                return cp == null || cp.Shaped;
+            }
+            if (_overheadKnown >= 0 && _overheadFor == Def) return _overheadKnown == 1;
+            _overheadFor = Def;
+            bool meat = GetComponent<FoodCarcass>() != null || GetComponentInChildren<MeatPartTag>(true) != null;
+            if (!meat && Def != null && !string.IsNullOrEmpty(Def.Title))
+            {
+                string t = Def.Title.ToLowerInvariant();
+                bool kind = t.Contains("свин") || t.Contains("говяж") || t.Contains("говяд") || t.Contains("телят") || t.Contains("телячь")
+                         || t.Contains("баран") || t.Contains("мяс") || t.Contains("сало") || t.Contains("рёбр") || t.Contains("ребр") || t.Contains("окорок");
+                meat = kind && !t.Contains("фарш") && !t.Contains("котлет") && !t.Contains("бульон");
+            }
+            _overheadKnown = meat ? 1 : 0;
+            return meat;
+        }
+
+        /// <summary>Над головой — не упирается и не рисуется поверх мира (иначе блокер стащит кусок обратно в кадр).</summary>
+        public override bool UseHeldBlocking => !(IsOverheadMeat() && State != FoodState.Minced);
+
+        public override void UpdateHeldPose(Transform handAnchor)
+        {
+            Camera cam = Camera.main;
+            if (cam == null || !IsOverheadMeat() || State == FoodState.Minced) { base.UpdateHeldPose(handAnchor); PoseStack(); return; }
+            if (_overheadH < 0f)
+            {
+                // высота куска в его осях (поворот не влияет)
+                Bounds b = new Bounds(Vector3.zero, Vector3.zero); bool any = false;
+                foreach (Renderer r in GetComponentsInChildren<Renderer>())
+                {
+                    if (r is ParticleSystemRenderer) continue;
+                    if (!any) { b = r.bounds; any = true; } else b.Encapsulate(r.bounds);
+                }
+                _overheadH = any ? Mathf.Clamp(b.size.magnitude, 0.2f, 3f) : 0.4f;
+            }
+            Vector3 fwd = Vector3.ProjectOnPlane(cam.transform.forward, Vector3.up);
+            if (fwd.sqrMagnitude < 1e-4f) fwd = transform.forward;
+            fwd.Normalize();
+            // над головой, чуть впереди: смотришь прямо — кусок над кадром; поднял взгляд — видно, что несёшь
+            Vector3 pos = cam.transform.position + Vector3.up * (0.25f + _overheadH * 0.45f) + fwd * (0.2f + _overheadH * 0.15f);
+            transform.SetPositionAndRotation(pos, Quaternion.LookRotation(fwd, Vector3.up));
+            PoseStack();
         }
 
         public override string ToString()

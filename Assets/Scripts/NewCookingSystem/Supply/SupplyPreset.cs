@@ -220,9 +220,15 @@ namespace CatCooks.Food.Supply
                 int n = Mathf.CeilToInt(need / (float)per);
                 Vector3 s = piece != null ? piece.Size : SupplyDelivery.MeasurePrefab(pp.gameObject);
                 bool pal = Pal(piece, s);
-                for (int i = 0; i < n; i++) items.Add(new SupplyItem { Prefab = pp, Product = p, Size = s, Category = pl.Category, Pallet = pal, Stock = -1 });
+                // v31: туша только на котлеты — едет частью (кусков ровно под фарш), а не целым бычком
+                bool trim = pp.GetComponent<FoodCarcass>() != null && pl.Dishes.Count > 0 && pl.Dishes.TrueForAll(d => d != null && d.ToLowerInvariant().Contains("котлет"));
+                for (int i = 0; i < n; i++)
+                {
+                    int tp = trim ? Mathf.Min(per, need - per * i) : 0;
+                    items.Add(new SupplyItem { Prefab = pp, Product = p, Size = s, Category = pl.Category, Pallet = pal, Stock = -1, TrimPortions = tp > 0 && tp < per ? tp : 0 });
+                }
                 pl.Items = n; pl.Pallet = pal;
-                pl.Via = per > 1 ? $"{pp.name} ×{n} (по {per} порц.)" : $"{pp.name} ×{n}";
+                pl.Via = per > 1 ? $"{pp.name} ×{n} (по {per} порц.{(trim ? ", частью — под фарш" : "")})" : $"{pp.name} ×{n}";
                 return;
             }
 

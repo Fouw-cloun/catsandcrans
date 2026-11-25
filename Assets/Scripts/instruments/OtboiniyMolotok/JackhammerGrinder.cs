@@ -45,6 +45,17 @@ public class JackhammerGrinder : NetworkBehaviour
     [Tooltip("Бурление поверхности при работе, 0..1")]
     [Range(0f, 1f)][SerializeField] private float _agitation = 0.9f;
 
+    [Header("v84: водить отбойником (моторика)")]
+    [Tooltip("Вкл — толчёт, только пока ВОДИШЬ носиком по таре (кругами — быстрее). Держишь на месте — долбит вхолостую. Выкл — по времени")]
+    [SerializeField] private bool _motor = true;
+    [Tooltip("Скорость движения носика, долей радиуса тары в секунду, — полная скорость")]
+    [SerializeField] private float _moveFull = 1.4f;
+    [Tooltip("Поворот направления, градусов в секунду, — полный бонус «кругами»")]
+    [SerializeField] private float _turnFull = 220f;
+    [Range(0.1f, 1f)][SerializeField] private float _straightShare = 0.5f;
+    [Range(1f, 2.5f)][SerializeField] private float _maxMotor = 1.6f;
+    [SerializeField] private bool _motorHud = true;
+
     [Header("Вид")]
     [Tooltip("Брызг в секунду")]
     [SerializeField] private float _splashPerSecond = 14f;
@@ -62,6 +73,8 @@ public class JackhammerGrinder : NetworkBehaviour
     private Cookware _ownerCw;
     private string _status = "—";
     private readonly RaycastHit[] _hits = new RaycastHit[16];
+    private readonly CatCooks.Food.ToolStirMeter _meter = new CatCooks.Food.ToolStirMeter();
+    private float _power;
 
     private Transform Tip
     {
@@ -92,22 +105,29 @@ public class JackhammerGrinder : NetworkBehaviour
 
     private void OwnerTick(float dt)
     {
-        if (_jack == null || !_jack.IsRunning) { _acc = 0f; _ownerCw = null; _status = "зажми ЛКМ"; return; }
+        if (_jack == null || !_jack.IsRunning) { _acc = 0f; _ownerCw = null; _status = "зажми ЛКМ"; _meter.Reset(); _power = 0f; return; }
 
         Cookware cw = FindByTip();
         string how = "носик в таре";
         if (cw == null && _aimToo) { cw = FindByAim(); how = "прицел на тару"; }
         _ownerCw = cw;
-        if (cw == null) { _acc = 0f; _status = "поднеси носик к таре (или наведись на неё)"; return; }
+        if (cw == null) { _acc = 0f; _status = "поднеси носик к таре (или наведись на неё)"; _meter.Reset(); _power = 0f; return; }
 
         int raw = CatCooks.Food.FoodRoastable.UnroastedPercentIn(cw);
         _status = CatCooks.Food.FoodRoastable.AnyRoastedIn(cw) ? $"толчёт какао-зёрна в «{Title(cw)}» ({how})"
                 : raw >= 0 ? $"гроздь обжарена на {raw}% — дожарь (горелкой или ковш ≥120 °C), потом толки"
                 : cw.IsEmpty ? $"«{Title(cw)}» пустая" : $"долбит «{Title(cw)}» ({how})";
-        _acc += dt * _speed;
+        float k = 1f;
+        if (_motor)
+        {
+            _meter.MoveFull = _moveFull; _meter.TurnFull = _turnFull; _meter.StraightShare = _straightShare; _meter.Max = _maxMotor;
+            k = _power = _meter.Tick(Tip.position, cw, dt);
+            if (k < 0.02f) _status = $"води носиком по «{Title(cw)}» — на месте не толчёт";
+        }
+        _acc += dt * _speed * k;
         if (Time.time < _nextSend) return;
         _nextSend = Time.time + 0.1f;
-        CmdGrind(cw.NetworkObject, Mathf.Min(_acc, 0.3f));
+        if (_acc > 0.0005f) CmdGrind(cw.NetworkObject, Mathf.Min(_acc, 0.5f));
         _acc = 0f;
     }
 
@@ -175,7 +195,7 @@ public class JackhammerGrinder : NetworkBehaviour
         float size = SizeOf(cw);
         float maxD = _aimRange + size * 2f + 3f;
         if ((cw.MouthPoint - transform.position).sqrMagnitude > maxD * maxD) return;
-        seconds = Mathf.Clamp(seconds, 0f, 0.3f);
+        seconds = Mathf.Clamp(seconds, 0f, 0.5f);                       // v84: ×1.6 кругами за 0.1 с — до 0.16, запас
         if (seconds <= 0f) return;
 
         if (_target.Value != nob) _target.Value = nob;
@@ -188,6 +208,16 @@ public class JackhammerGrinder : NetworkBehaviour
             if (_log && Time.time >= _logAt) { _logAt = Time.time + 2f; Debug.Log($"[Отбойник-тара] «{Title(cw)}»: толчём обжаренные какао-зёрна в порошок", cw); }
             return;
         }
+        // v55: клюква горстями — давим ягоды в «Клюкву давленую» (горсти сплющиваются, брызги)
+        if (CatCooks.Food.MorsCrush.ServerCrushIn(cw, seconds, Tip.position))
+        {
+            cw.ServerAgitate(_agitation);
+            if (_log && Time.time >= _logAt) { _logAt = Time.time + 2f; Debug.Log($"[Отбойник-тара] «{Title(cw)}»: давим клюкву", cw); }
+            return;
+        }
+        // v50: варёная картошка штуками — сначала размять в пюре (иначе «пусто — толочь нечего»)
+        int mashed = cw.ServerMashLooseBoiled();
+        if (mashed > 0 && _log) Debug.Log($"[Отбойник-тара] «{Title(cw)}»: размял варёную картошку — {mashed} порц. пюре", cw);
         if (cw.IsEmpty)
         {
             int raw = CatCooks.Food.FoodRoastable.UnroastedPercentIn(cw);
@@ -254,6 +284,8 @@ public class JackhammerGrinder : NetworkBehaviour
 
     private void OnGUI()
     {
+        if (_motor && _motorHud && base.IsOwner && _ownerCw != null && _jack != null && _jack.IsRunning)
+            CatCooks.Food.ToolStirMeter.DrawHud(_power, _maxMotor, "Толчёшь");
         if (!_debugHud || !base.IsOwner) return;
         var st = new GUIStyle(GUI.skin.box) { fontSize = 14, alignment = TextAnchor.MiddleLeft };
         st.normal.textColor = _ownerCw != null ? Color.green : Color.gray;

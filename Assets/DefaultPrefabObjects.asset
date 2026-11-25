@@ -13,6 +13,7 @@ MonoBehaviour:
   m_Name: DefaultPrefabObjects
   m_EditorClassIdentifier: FishNet.Runtime::FishNet.Managing.Object.DefaultPrefabObjects
   _prefabs:
+  - {fileID: 5239132879776037854, guid: 50fce5490ac1f0b41b7a156cc165076c, type: 3}
   - {fileID: 3064973368930490121, guid: 75bb82031fc17e24f8dcd6a0af1e34e2, type: 3}
   - {fileID: 3398499822276393542, guid: 3f3434b4d6d5d4e42bdd8d6144d077a4, type: 3}
   - {fileID: 6134937707450298731, guid: 3cdd8eff123f30f48b285648cf65060a, type: 3}
@@ -29,7 +30,6 @@ MonoBehaviour:
   - {fileID: 3419369178165884133, guid: 7d6925c2f0668c943b3fb17f335effcb, type: 3}
   - {fileID: 6802438348858193569, guid: b786243f2d1a5dd4880de83dc28f03ed, type: 3}
   - {fileID: 5331875949112308786, guid: 7111bc96dd1a3874184e2f4eca470c9e, type: 3}
-  - {fileID: 2843043940787007527, guid: 0bf0c6ef6a2a4124da9edc5d0fea3d3d, type: 3}
   - {fileID: 2758619480748654207, guid: 907d815caaa7b0e4cb4f7a949fd861a0, type: 3}
   - {fileID: 8949633098845094603, guid: 7ff1cf28647e3e14fa171054e7d77b00, type: 3}
   - {fileID: 7233864875338848188, guid: a70b2a80c4dd3a0438bd5fa674a90c3f, type: 3}
@@ -46,7 +46,7 @@ MonoBehaviour:
   - {fileID: 946576509981360942, guid: e6b7d1633135cb540aa399026cf37ca2, type: 3}
   - {fileID: 988891709763347554, guid: 457315ffef9819947bee852baea9be4a, type: 3}
   - {fileID: 5320272531267014875, guid: 8d00837509fe66045881d11a4fbd6ec9, type: 3}
-  - {fileID: 3175018364801170044, guid: 0870c2e663c2d2f49ab1cff7af8d8054, type: 3}
+  - {fileID: 559686004939076708, guid: 0870c2e663c2d2f49ab1cff7af8d8054, type: 3}
   - {fileID: 2834957124620684255, guid: e15eaa424a87a1d4f856ffa68a936313, type: 3}
   - {fileID: 8028737831915369935, guid: 77d7edb33480f0a41aac8c7f9d9114c0, type: 3}
   - {fileID: 6535284550727433307, guid: d7591096e0f06fd4b9351ca8c4269c8e, type: 3}
@@ -84,7 +84,6 @@ MonoBehaviour:
   - {fileID: 6368853920005693518, guid: 7bc70229789756646a49010678ff0aed, type: 3}
   - {fileID: 8821279206893518319, guid: 8b34c7489657bc8429530aca085fc015, type: 3}
   - {fileID: 4859306908813336752, guid: 64eea58ca67e79e488f47aa0c3d13aea, type: 3}
-  - {fileID: 5239132879776037854, guid: 50fce5490ac1f0b41b7a156cc165076c, type: 3}
   - {fileID: 1613013362532605492, guid: cfe95faad15766244be6c24a03196da7, type: 3}
   - {fileID: 3856201352805144528, guid: 57095752891a0c84c9731091bf0deba7, type: 3}
   - {fileID: 4391293112969524623, guid: 58595e1cfc887744aaf36667be36d06d, type: 3}
@@ -107,9 +106,11 @@ MonoBehaviour:
   - {fileID: 201277550, guid: 5b712878ecece354ba4ffb026c0a221c, type: 3}
   - {fileID: 4668775402146047969, guid: b83fe8d7d254df847a49324d59a3db1c, type: 3}
   - {fileID: 5042368680013637226, guid: 57fa50d32695aee4498dc39f55cd1fdb, type: 3}
+  - {fileID: 8839579137794387443, guid: fed21f6262ad7bd4fbf0daecf810b115, type: 3}
   - {fileID: 3739763274319782135, guid: 85793d2b16af18d42a07226358e7b7d5, type: 3}
   - {fileID: 2835351036471546936, guid: 24db6a7e33ce9c74bbbdc1546bc07933, type: 3}
   - {fileID: 9049581633111503849, guid: 6f9ad151d2926244ba840b18bea28629, type: 3}
+  - {fileID: 797441505864246155, guid: 5780be87dd2d9934284a94222c8589c0, type: 3}
   - {fileID: 5481795473781300041, guid: e1dae37212f76844691bc2327c0e046d, type: 3}
   - {fileID: 4934306981133201758, guid: dd204bf04d0b7444b8480b36f8a9a3b8, type: 3}
   - {fileID: 5917084651921521097, guid: 84b95463b0f019a45b0a9286639d6acb, type: 3}
@@ -174,6 +175,7 @@ MonoBehaviour:
   - {fileID: 47578483372762426, guid: 91bd744b43969c445b7389f01c43ee2b, type: 3}
   - {fileID: 230726233090034375, guid: 390b9cd38fc6b7e478948664a689ad01, type: 3}
   - {fileID: 1919937523065131681, guid: ae46dc53d1f13a14f9ed9682789e30ba, type: 3}
+  - {fileID: 2843043940787007527, guid: 0bf0c6ef6a2a4124da9edc5d0fea3d3d, type: 3}
   - {fileID: 4038985420732360515, guid: 4058bded3c3676e44a45ab92d4bf1ff6, type: 3}
   - {fileID: 8192566354860284824, guid: 6331b3542e64a564c81bc39cedf70c8d, type: 3}
   - {fileID: 4512293259955182956, guid: f32d4c19de900e64cb73cedcb8ba6f70, type: 3}

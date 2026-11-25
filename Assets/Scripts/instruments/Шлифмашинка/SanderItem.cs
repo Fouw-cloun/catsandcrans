@@ -345,8 +345,7 @@ public class SanderItem : InteractableItem, ISpinningTool, IWashable
     {
         Vector3 pos = handAnchor.position + handAnchor.rotation * _holdPositionOffset;
         Quaternion rot = handAnchor.rotation * Quaternion.Euler(_holdEulerOffset);
-        // Вытянутая рука: при работе машинка тянется к продукту под прицелом.
-        if (_aim != null) pos += _aim.LeanOffset;
+        // v33b: машинка остаётся в руке — работает по лучу прицела, никуда не тянется (тянулась и улетала к луку в таре)
         // Вибрация в руке: на оборотах руку потряхивает, забитую — сильнее.
         if (_spinScale > 0.01f)
             pos += Random.insideUnitSphere * (_bodyShake * _spinScale * (1f + Clog01 * 2f));
