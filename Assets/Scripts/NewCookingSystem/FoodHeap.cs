@@ -263,8 +263,60 @@ namespace CatCooks.Food
 
         private float _settledAt;
 
+        private float _supportAt, _restT;
+
+        /// <summary>
+        /// v86 (сервер): ЛЕЖАЩАЯ кучка проверяет, есть ли под ней опора (тару унесли, доску убрали, тачка уехала) —
+        /// нет — снова падает. ЛЕТЯЩАЯ, которая уже лежит без движения (скатилась на склоне, упёрлась в стену и сползла),
+        /// — ложится, а не висит телом до исчезновения через Max Flight Time.
+        /// </summary>
+        private void ServerStability()
+        {
+            if (Time.time < _supportAt) return;
+            _supportAt = Time.time + 0.4f;
+            if (_settled.Value)
+            {
+                if (!HasSupport(transform.position + Vector3.up * 0.12f, 0.35f))
+                {
+                    _settled.Value = false;
+                    ApplyBody(false);
+                    _spawnTime = Time.time;
+                    if (_rb != null) { _rb.linearVelocity = Vector3.zero; _rb.WakeUp(); }
+                    if (_log) Debug.Log("[Кучка] опору убрали — падает", this);
+                }
+                return;
+            }
+            if (_rb == null || _rb.isKinematic) return;
+            if (_rb.position.y < -500f) { Vanish(); return; }
+            if (_rb.linearVelocity.sqrMagnitude < 0.05f && Time.time - _spawnTime > 0.4f)
+            {
+                _restT += 0.4f;
+                if (_restT >= 0.8f && Physics.Raycast(_rb.position + Vector3.up * 0.05f, Vector3.down, out RaycastHit h, _flightRadius + 0.4f, ~0, QueryTriggerInteraction.Ignore)
+                    && !h.collider.transform.IsChildOf(transform))
+                {
+                    _restT = 0f;
+                    Cookware cw = h.collider.GetComponentInParent<Cookware>();
+                    if (cw != null) { PourInto(cw); if (_gone) return; }
+                    Settle(h.point);
+                }
+            }
+            else _restT = 0f;
+        }
+
+        private bool HasSupport(Vector3 from, float dist)
+        {
+            RaycastHit[] hits = Physics.RaycastAll(from, Vector3.down, dist, ~0, QueryTriggerInteraction.Ignore);
+            foreach (RaycastHit h in hits)
+            {
+                if (h.collider == null || h.collider.transform.IsChildOf(transform)) continue;
+                return true;
+            }
+            return false;
+        }
+
         private void Update()
         {
+            if (base.IsServerInitialized && !_gone) ServerStability();
             if (base.IsServerInitialized && !_gone && _settled.Value && _floorLifetime > 0f
                 && Time.time - _settledAt > _floorLifetime)
             {
@@ -393,6 +445,8 @@ namespace CatCooks.Food
                     _rb.isKinematic = true;
                 }
                 else if (base.IsServerInitialized) _rb.isKinematic = false;
+                // v86: у клиента кучку двигает только сеть — своя физика спорила с ней (дрожь, «висит», проваливается)
+                if (!base.IsServerInitialized && base.IsClientInitialized) { _rb.isKinematic = true; _rb.interpolation = RigidbodyInterpolation.None; }
             }
             FitCollider();
         }

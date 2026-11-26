@@ -210,6 +210,36 @@ public class PlayerHand : NetworkBehaviour
     private InteractableItem _scoopFor;
     private Transform _scoopPoint;
 
+    // ───────── v86: прицел для броска (сервер) ─────────
+
+    public Vector3 ServerAimOrigin { get; private set; }
+    public Vector3 ServerAimDir { get; private set; }
+    private float _aimAt = -10f;
+    /// <summary>Прицел пришёл только что (этим же действием) — бросок летит в точку под прицелом.</summary>
+    public bool ServerAimFresh => Time.time - _aimAt < 0.25f && ServerAimDir.sqrMagnitude > 0.5f;
+
+    /// <summary>Сервер: откуда и куда смотрит игрок в момент действия (ЛКМ/G). Слишком далеко от тела — не верим.</summary>
+    public void ServerSetAim(Vector3 origin, Vector3 dir)
+    {
+        if ((origin - transform.position).sqrMagnitude > 9f) origin = PhysicsStability.EyeOf(this);
+        ServerAimOrigin = origin;
+        ServerAimDir = dir.sqrMagnitude > 1e-4f ? dir.normalized : transform.forward;
+        _aimAt = Time.time;
+    }
+
+    /// <summary>v86: игрок ушёл из игры с предметом в руке — предмет отпускается, а не висит в воздухе.</summary>
+    public override void OnStopServer()
+    {
+        base.OnStopServer();
+        if (_heldItem.Value != null)
+        {
+            InteractableItem item = HeldItem;
+            _heldItem.Value = null;
+            _cachedFor = null; _cachedItem = null;
+            if (item != null) item.ServerReleaseOrphan();
+        }
+    }
+
     // ───────── СЕРВЕРНЫЕ МЕТОДЫ ─────────
 
     /// <summary>Попытаться взять предмет. Возвращает true при успехе.</summary>

@@ -1847,7 +1847,7 @@ namespace CatCooks.Food
                     t.Go.transform.position = transform.position + transform.rotation * (local * S);
                 }
                 t.Go.transform.localScale = Vector3.one * sc;
-                bool show = sc > 0.03f && (_surfaceOk || Butter + _liquid + _layer + _thick + _ice == 0);
+                bool show = !PotatoCover && sc > 0.03f && (_surfaceOk || Butter + _liquid + _layer + _thick + _ice == 0);
                 if (t.Go.activeSelf != show) t.Go.SetActive(show);
             }
         }
@@ -2666,7 +2666,7 @@ namespace CatCooks.Food
             Vector3 ls = transform.lossyScale;
             Vector3 inv = new Vector3(S / Mathf.Max(1e-5f, ls.x), S / Mathf.Max(1e-5f, ls.y), S / Mathf.Max(1e-5f, ls.z));
             float reach = _surfaceOk ? _tEdgeMin : RadiusAtRim;
-            bool show = _surfaceOk && Stiff < 0.5f;
+            bool show = !PotatoCover && _surfaceOk && Stiff < 0.5f;
             for (int i = 0; i < _bits.Count; i++)
             {
                 Lump l = _bits[i];
@@ -2938,6 +2938,10 @@ namespace CatCooks.Food
 
         // ───────────────────────── КАДР ─────────────────────────
 
+        // v88: единая картофельная поверхность уже рисует масло, сливки и соль.
+        // Уровень жидкости продолжает вычисляться для наклона, перелива и инструментов.
+        internal bool PotatoCover { get; set; }
+
         private void LateUpdate()
         {
             float dt = Mathf.Clamp(Time.deltaTime, 1e-4f, 0.05f);
@@ -3028,8 +3032,8 @@ namespace CatCooks.Food
                     _animeSurfMat = want;
                     _animeSurf = want != null && want.shader != null && want.shader.name == FoodSubstance.AnimeShader;
                 }
-                _mr.enabled = _surfaceOk;
-                if (_surfaceOk && SurfaceDue()) BuildSurface(ag, dt);
+                _mr.enabled = _surfaceOk && !PotatoCover;
+                if (_surfaceOk && !PotatoCover && SurfaceDue()) BuildSurface(ag, dt);
                 UpdateToppings(dt);
                 UpdateYolks(dt);
                 UpdateFoamField();                                              // v23.22
@@ -4183,8 +4187,8 @@ namespace CatCooks.Food
             {
                 Lump l = _lumps[i];
                 if (l.T == null) continue;
-                l.T.gameObject.SetActive(_surfaceOk);
-                if (!_surfaceOk) continue;
+                l.T.gameObject.SetActive(_surfaceOk && !PotatoCover);
+                if (!_surfaceOk || PotatoCover) continue;
                 float age = t - l.Born;
                 float rise = Mathf.Clamp01(age / Mathf.Max(0.1f, _riseTime));
                 float e = 1f - (1f - rise) * (1f - rise);

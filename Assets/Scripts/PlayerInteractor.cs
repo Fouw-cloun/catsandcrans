@@ -152,8 +152,7 @@ public class PlayerInteractor : NetworkBehaviour
         if (_hand.HasItem && !_hand.HeldItem.AllowInteractWhileHeld) return;
 
         Transform origin = AimOrigin;
-        if (!Physics.Raycast(origin.position, origin.forward, out RaycastHit hit,
-                             _reach, _interactMask))
+        if (!AimHit(origin.position, origin.forward, _reach, _interactMask, out RaycastHit hit))
         {
             if (_debugRaycast) Debug.Log("[F] Луч никуда не попал");
             return;
@@ -195,6 +194,53 @@ public class PlayerInteractor : NetworkBehaviour
             CmdInteract(target.NetworkObject, target is NetworkVehicle nv ? nv.SeatIndexOnObject : -1);
             return;
         }
+    }
+
+    // ───────── v94: ЛУЧ «ЧТО ПОД ПРИЦЕЛОМ» — один на F и на прицел-лапку ─────────
+
+    private static readonly RaycastHit[] _aimHits = new RaycastHit[32];
+
+    /// <summary>
+    /// v94. Куда смотрит игрок — для F и для прицела (CatPawCrosshair), чтобы подсвечивалось ровно то, что возьмётся.
+    /// Баг был: F бил лучом С ТРИГГЕРАМИ и попадал в невидимую «полость» кастрюли (триггер приёма продуктов) —
+    /// брал/дёргал кастрюлю, а картошку внутри достать было нельзя (прицел при этом подсвечивал картошку: он триггеры не видел).
+    /// Теперь: 1) твёрдые коллайдеры, триггеры мимо; 2) первым попалась тара (край, стенка, дно), а за ней в пределах 0.8 м
+    /// лежит продукт — берём продукт; 3) в таре промахнулся мимо мелкого куска — луч «потолще» (8 см) находит его.
+    /// Ничего твёрдого — как раньше, с триггерами (вдруг у чего-то есть только триггер).
+    /// </summary>
+    public static bool AimHit(Vector3 origin, Vector3 dir, float reach, LayerMask mask, out RaycastHit hit)
+    {
+        int n = Physics.RaycastNonAlloc(origin, dir, _aimHits, reach, mask, QueryTriggerInteraction.Ignore);
+        if (n == 0) return Physics.Raycast(origin, dir, out hit, reach, mask);
+        int first = 0;
+        for (int i = 1; i < n; i++) if (_aimHits[i].distance < _aimHits[first].distance) first = i;
+        hit = _aimHits[first];
+        CatCooks.Food.Cookware cw = hit.collider.GetComponentInParent<CatCooks.Food.Cookware>();
+        if (cw == null || hit.collider.GetComponentInParent<CatCooks.Food.FoodPiece>() != null) return true;
+
+        // первой попалась тара — ищем продукт за её краем / в ней
+        float limit = hit.distance + 0.8f, best = float.MaxValue;
+        RaycastHit pick = default;
+        for (int i = 0; i < n; i++)
+        {
+            if (_aimHits[i].distance > limit || _aimHits[i].distance >= best) continue;
+            CatCooks.Food.FoodPiece fp = _aimHits[i].collider.GetComponentInParent<CatCooks.Food.FoodPiece>();
+            if (fp == null || fp.IsHeld) continue;
+            best = _aimHits[i].distance; pick = _aimHits[i];
+        }
+        if (best == float.MaxValue)
+        {
+            int m = Physics.SphereCastNonAlloc(origin, 0.08f, dir, _aimHits, Mathf.Min(reach, limit), mask, QueryTriggerInteraction.Ignore);
+            for (int i = 0; i < m; i++)
+            {
+                if (_aimHits[i].distance <= 0f) continue;                 // уже внутри сферы у глаз
+                CatCooks.Food.FoodPiece fp = _aimHits[i].collider.GetComponentInParent<CatCooks.Food.FoodPiece>();
+                if (fp == null || fp.IsHeld || _aimHits[i].distance >= best) continue;
+                best = _aimHits[i].distance; pick = _aimHits[i];
+            }
+        }
+        if (best < float.MaxValue) hit = pick;
+        return true;
     }
 
     /// <summary>Среди всех кабин объекта ищет ту, чей SeatCollider = задетый
@@ -294,12 +340,13 @@ public class PlayerInteractor : NetworkBehaviour
     private void TryDrop()
     {
         if (!_hand.HasItem) return;
-        CmdDrop(AimOrigin.forward);
+        CmdDrop(AimOrigin.position, AimOrigin.forward);
     }
 
     [ServerRpc]
-    private void CmdDrop(Vector3 tossDirection)
+    private void CmdDrop(Vector3 origin, Vector3 tossDirection)
     {
+        _hand.ServerSetAim(origin, tossDirection);                       // v86: отпустить — с учётом, откуда смотрит
         _hand.ServerDrop(tossDirection);
     }
 
@@ -367,6 +414,7 @@ public class PlayerInteractor : NetworkBehaviour
         InteractableItem item = _hand.HeldItem;
         if (item == null) return;
 
+        _hand.ServerSetAim(origin, direction);                           // v86: бросок — в точку под прицелом
         UseContext ctx = new UseContext(base.Owner, origin, direction, charge, _hand);
         if (primary) item.ServerPrimaryUse(ctx);
         else item.ServerSecondaryUse(ctx);

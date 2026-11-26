@@ -671,6 +671,7 @@ namespace CatCooks.Food.SupplyEditor
             else if (AssetDatabase.LoadAssetAtPath<GameObject>(CatCooksCranberrySetup.PrefabPath) == null)
                 log.AppendLine("  ⚠ у клюквы нет префаба — запусти «Доставка → 5»");
             string sugar = "Сахар", milk = "Молоко";
+            EnsureCreamCan(log);                                  // v89: сливки едут бидоном (раньше — вёдрами по 20, их не замечали)
             string crumbs = DS.Find("Панировочные сухари") != null ? "Панировочные сухари" : "Панировочные";
             // v24.9: ПОЛУФАБРИКАТЫ НЕ ВОЗИМ — сливки, сливочное масло и хлеб делаются на кухне из сырья.
             // Пересчёт по рецептам полуфабрикатов (CatCooksSubRecipes / тесто дрожжевое):
@@ -727,7 +728,12 @@ namespace CatCooks.Food.SupplyEditor
                 new PL(sugar, 20f / Res, SupplyUnit.Portions, "морс: полмастерка на порцию (12 порц. — 3 мастерка)"));
             foreach (SupplyPreset pr in new[] { hot, dessert, drink }) if (pr != null) pr.ReservePercent = 15;
             if (dessert != null) dessert.ReservePercent = 10;                    // v81: Аляска посчитана партиями — запас 10 % на разбитые яйца и скорлупу
+            // v89: БАГ — запас ставился ПОСЛЕ сохранения пресета и не записывался (в ассете оставалось 10 %, а строки пюре поделены на 1.15):
+            //   на 12 порций приезжало 23 картофелины и 46 порц. сливок вместо 24 / 48. Теперь пресеты помечаются и пересохраняются.
+            foreach (SupplyPreset pr in new[] { hot, dessert, drink }) if (pr != null) EditorUtility.SetDirty(pr);
             AssetDatabase.SaveAssets();
+            if (hot != null) log.AppendLine($"  пюре на 12 порций: картофель {PotatoPer40 * 12f / 40f:0} шт., сливки {creamPuree * 12f / 40f:0} порц. (бидонов по 40 — {Mathf.CeilToInt(creamPuree * 12f / 40f / 40f)}), " +
+                                            $"масло {butterPuree * 12f / 40f:0} порц., соль {saltPuree * 12f / 40f:0}");
             SupplyDelivery sd = Object.FindFirstObjectByType<SupplyDelivery>(FindObjectsInactive.Include);
             if (sd != null)
             {
@@ -744,6 +750,52 @@ namespace CatCooks.Food.SupplyEditor
             log.AppendLine("  Вода для морса — из гидранта, в поставку не входит.");
             Selection.activeObject = hot;
             Done(log);
+        }
+
+        /// <summary>
+        /// v89: БИДОН СЛИВОК. У «Сливок» не было своего предмета в каталоге — доставка везла их вёдрами по 20 порций (на палете, их легко не заметить),
+        /// а пюре на 12 порций просит 48 порций сливок. Делаем копию бидона молока с продуктом «Сливки» (40 порц.) и пишем её в каталог источником.
+        /// После: Fish-Networking → Refresh Default Prefabs.
+        /// </summary>
+        public static void EnsureCreamCan(StringBuilder log)
+        {
+            ProductDef cream = DS.Find("Сливки");
+            if (cream == null) { log.AppendLine("  ⚠ нет продукта «Сливки» — бидон сливок не сделан"); return; }
+            SupplyCatalog cat = Catalog(log);
+            if (cat == null) return;
+            foreach (SupplyCatalog.Entry e in cat.Entries)
+                if (e != null && e.Product == cream && e.Source && e.Prefab != null) { log.AppendLine($"  ✔ сливки едут бидоном «{e.Prefab.name}» ({SupplyPlanner.CapacityOf(e.Prefab)} порц.)"); return; }
+            ProductDef milk = DS.Find("Молоко");
+            SupplyCatalog.Entry milkCan = null;
+            foreach (SupplyCatalog.Entry e in cat.Entries)
+                if (e != null && e.Product == milk && e.Source && e.Prefab != null && e.Prefab.GetComponent("MilkCanItem") != null) { milkCan = e; break; }
+            if (milkCan == null) { log.AppendLine("  ⚠ в каталоге нет бидона молока — не из чего сделать бидон сливок (сливки приедут вёдрами)"); return; }
+            string src = AssetDatabase.GetAssetPath(milkCan.Prefab.gameObject);
+            string dst = Path.GetDirectoryName(src).Replace('\\', '/') + "/Slivki_MilkCanItem.prefab";
+            if (AssetDatabase.LoadAssetAtPath<GameObject>(dst) == null && !AssetDatabase.CopyAsset(src, dst)) { log.AppendLine($"  ✖ не скопировался {src} → {dst}"); return; }
+            GameObject root = PrefabUtility.LoadPrefabContents(dst);
+            try
+            {
+                Component can = root.GetComponent("MilkCanItem");
+                if (can == null) { log.AppendLine($"  ✖ {dst}: нет MilkCanItem"); return; }
+                var so = new SerializedObject(can);
+                SerializedProperty p = so.FindProperty("_milk");
+                if (p != null) p.objectReferenceValue = cream;
+                SerializedProperty fromProduct = so.FindProperty("_colorFromProduct");
+                if (fromProduct != null) fromProduct.boolValue = true;
+                SerializedProperty col = so.FindProperty("_milkColor");
+                if (col != null) col.colorValue = new Color(1f, 0.97f, 0.86f);          // сливки — чуть желтее молока
+                so.ApplyModifiedPropertiesWithoutUndo();
+                PrefabUtility.SaveAsPrefabAsset(root, dst);
+            }
+            finally { PrefabUtility.UnloadPrefabContents(root); }
+            GameObject pf = AssetDatabase.LoadAssetAtPath<GameObject>(dst);
+            if (pf == null) return;
+            SupplyCatalog.Entry ce = MakeEntry(pf, cream, "MilkCanItem");
+            cat.Entries.Add(ce);
+            EditorUtility.SetDirty(cat);
+            AssetDatabase.SaveAssets();
+            log.AppendLine($"  ＋ бидон сливок {dst} ({SupplyPlanner.CapacityOf(ce.Prefab)} порц.) — в каталоге источником. Fish-Networking → Refresh Default Prefabs!");
         }
 
         /// <summary>v81: сколько кубиков даёт опалубка — по пласту опалубки в сцене (иначе по умолчанию).</summary>

@@ -104,6 +104,8 @@ namespace CatCooks.Food
             float dt = Time.fixedDeltaTime;
             _tmp.Clear();
             foreach (FoodPiece q in _cw.Loose) _tmp.Add(q);
+            // v89: тесно (много кусков) — тихое кружение слабее: толпа картошек, толкающих друг друга по кругу, и давала дрожь
+            if (boil <= 0.05f && _tmp.Count > 6) swirl *= 6f / _tmp.Count;
             foreach (FoodPiece p in _tmp)
             {
                 if (p == null || p.IsHeld || p.IsConsumed) continue;
@@ -126,11 +128,17 @@ namespace CatCooks.Food
                     Vector3 tangent = Vector3.Cross(Vector3.up, flat.normalized);
                     rb.AddForce(tangent * m * swirl * sub);
                 }
-                else rb.AddForce(Random.insideUnitSphere.normalized * m * 0.3f);
-                if (boil > 0.05f && Random.value < dt * 3f)
-                    rb.AddForce(Vector3.up * m * _boilKick * boil * Random.Range(0.5f, 1.5f) * sub / Mathf.Max(0.02f, dt) * 0.05f, ForceMode.Force);
-                rb.AddTorque(Random.insideUnitSphere * m * (0.15f + boil * 0.5f) * sub);
-                rb.WakeUp();
+                // v89: в спокойной воде не толкаем и не будим каждый кадр (тесная кастрюля дрожала без конца) — только при кипении
+                if (boil > 0.05f)
+                {
+                    if (Random.value < dt * 3f)
+                        rb.AddForce(Vector3.up * m * _boilKick * boil * Random.Range(0.5f, 1.5f) * sub / Mathf.Max(0.02f, dt) * 0.05f, ForceMode.Force);
+                    rb.AddTorque(Random.insideUnitSphere * m * boil * 0.5f * sub);
+                    rb.WakeUp();
+                }
+                // v89: в жидкости кусок не разгоняется больше 1.5 м/с (толчок соседа / выталкивание не превращаются в «взрыв»)
+                Vector3 lv = rb.linearVelocity;
+                if (lv.sqrMagnitude > 2.25f && sub > 0.3f) rb.linearVelocity = lv.normalized * 1.5f;
             }
         }
 

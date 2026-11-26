@@ -70,6 +70,38 @@ public abstract class InteractableItem : NetworkBehaviour
         _col = GetComponent<Collider>();
 
         ApplyAntiSlideMaterial();
+        // v86: сторож тела (клиент — кинематика, сервер — сквозь стены/под мир/застрял). Техника и тачки — свои правила.
+        if (_rb != null && WantsBodyGuard) ItemBodyGuard.Attach(gameObject);
+    }
+
+    /// <summary>v86: нужен ли сторож тела. Техника, тачки — нет (их физику ведёт водитель).</summary>
+    protected virtual bool WantsBodyGuard => !(this is NetworkVehicle) && !(this is VehicleItem) && !(this is PushCart) && !(this is FoodCart);
+
+    // ───────── v86: кто держит (сервер) и «в руке» (у всех) ─────────
+
+    /// <summary>Сервер: рука, которая держит предмет (null — лежит).</summary>
+    public PlayerHand ServerHolder { get; private set; }
+
+    /// <summary>У всех: предмет сейчас в чьей-то руке. База — по владельцу (владение даётся только на время «в руке»).</summary>
+    public virtual bool IsHeldNet => NetworkObject != null && NetworkObject.Owner != null && NetworkObject.Owner.IsValid;
+
+    /// <summary>Сервер: держатель вышел / рука его уже не держит, а предмет всё ещё «в руке».</summary>
+    public bool ServerHolderLost
+    {
+        get
+        {
+            if (ServerHolder == null) return false;
+            if (!ServerHolder) return true;                                   // уничтожен (вышел из игры)
+            return ServerHolder.HeldItem != this;
+        }
+    }
+
+    /// <summary>Сервер: отпустить предмет без руки (держатель пропал) — физика, коллайдеры, владение.</summary>
+    public virtual void ServerReleaseOrphan()
+    {
+        ServerHolder = null;
+        SetPhysicsHeld(false);
+        if (NetworkObject != null && NetworkObject.Owner.IsValid) NetworkObject.RemoveOwnership();
     }
 
     /// <summary>
@@ -117,10 +149,15 @@ public abstract class InteractableItem : NetworkBehaviour
         // разошлёт позицию остальным.
         NetworkObject.GiveOwnership(hand.Owner);
         SetPhysicsHeld(true);
+        ServerHolder = hand;
+        PhysicsStability.WakeAround(this);                                   // v86: что лежало на нём — падает, а не висит
     }
 
     public virtual void ServerOnDrop(PlayerHand hand, Vector3 tossDirection, float force = 0f)
     {
+        ServerHolder = null;
+        // v86: отпустил у стены/стола/пола — предмет ставится перед преградой, а не внутрь (не застревает, не выстреливает)
+        if (hand != null) PhysicsStability.ServerPlaceSafely(this, hand);
         SetPhysicsHeld(false);
         NetworkObject.RemoveOwnership(); // вернуть серверу
 
@@ -128,7 +165,14 @@ public abstract class InteractableItem : NetworkBehaviour
         // ингредиентов). Обычный G по умолчанию force=0 — предмет просто падает
         // под гравитацией, без полёта вверх/вперёд.
         if (force > 0f && _rb != null && !_rb.isKinematic)
-            _rb.AddForce(tossDirection * force, ForceMode.VelocityChange);
+        {
+            // v86: бросок (ЛКМ с зарядом) — летит в точку под прицелом по баллистике; прочие выбросы — как задано
+            Vector3 v = ChargedPrimaryUse ? PhysicsStability.ThrowVelocity(this, hand, tossDirection, force) : tossDirection * force;
+            _rb.linearVelocity = v;
+            _rb.angularVelocity = Random.insideUnitSphere * 2f;
+            ItemBodyGuard g = GetComponent<ItemBodyGuard>();
+            if (g != null) g.ServerFastNow();
+        }
 
         // Не даём предмету застрять/вытолкнуться из игрока, который его бросил:
         // на короткое время игнорируем столкновение именно с этим игроком.

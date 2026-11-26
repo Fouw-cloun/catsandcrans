@@ -149,7 +149,7 @@ Rigidbody:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 2288944537483253722}
   serializedVersion: 5
-  m_Mass: 1
+  m_Mass: 0.5
   m_LinearDamping: 0
   m_AngularDamping: 0.05
   m_CenterOfMass: {x: 0, y: 0, z: 0}
@@ -235,6 +235,15 @@ MonoBehaviour:
   _grainsPerSecond: 90
   _puffScale: 0.6
   _landPuffEvery: 0.22
+  _manualShake: 1
+  _tiltSensitivity: 6
+  _flowFromDeg: 80
+  _flowFullDeg: 135
+  _trickle: 0.6
+  _shakeFlow: 7
+  _dumpFlow: 10
+  _clumpChance: 0.7
+  _clumpMax: 12
   _log: 1
 --- !u!1 &7240733333351746989
 GameObject:

@@ -107,6 +107,9 @@ namespace CatCooks.Food
             if (r == null) return;
             // Текстуры кучек нарисованы под картошку — оставляем их ТОЛЬКО картошке.
             // Морковь, лук и прочее — те же формы (режимы измельчителя), но без картофельного узора, своим цветом.
+            // v88: для порции на лопате и на полу достаточно продукта и его состояния.
+            PotatoSurface potato = PotatoSurface.Single(p, s);
+            if (r.UsePotato(potato)) return;
             r.SetLook(Resolve(p, s), IsPotato(p));
             r.SetSubstance(FoodSubstance.Of(p, s));                          // v18: масло, порошок — своим видом
             r.SetSpoiled(FoodStateInfo.IsSpoiled(s));                        // v19: испорченная масса — видно

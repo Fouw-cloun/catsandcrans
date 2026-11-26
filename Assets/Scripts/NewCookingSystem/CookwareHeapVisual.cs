@@ -45,6 +45,9 @@ namespace CatCooks.Food
         private void OnDisable()
         {
             if (_cookware != null) _cookware.ContentsChanged -= Refresh;
+            if (_liquid != null) _liquid.PotatoCover = false;
+            _viewHash = int.MinValue;
+            _phaseSeen = -1;
         }
 
         private void Start() => Refresh();
@@ -72,15 +75,38 @@ namespace CatCooks.Food
 
         private int _viewHash = int.MinValue;
 
+        // v88: состав постоянен внутри шага, меняется только синхронизированный прогресс.
+        private int _phaseSeen = -1;
+        private void Update()
+        {
+            if (_cookware != null && _phaseSeen != _cookware.PotatoVisualPhase) Refresh();
+        }
+
         private void Refresh()
         {
             if (_cookware == null) return;
             // v23.1 (FPS): пересобираем горку только если поменялся состав (а не таймер готовки)
             int h = CookwareLiquidVisual.ViewHash(_cookware);
-            if (h == _viewHash) return;
+            int phase = _cookware.PotatoVisualPhase;
+            if (h == _viewHash && phase == _phaseSeen) return;
+            _phaseSeen = phase;
             _viewHash = h;
             FoodDatabase db = FoodDatabase.Instance;
 
+            if (db == null) { _phaseSeen = -1; return; }
+            bool covered = PotatoSurface.FromContents(_cookware, db, _ignore, out PotatoSurface potato, out float portions);
+            if (covered) covered = _heap.UsePotato(potato);
+            if (_liquid != null) _liquid.PotatoCover = covered;
+            if (covered)
+            {
+                _heap.SetFillCapacity(_cookware.Capacity);
+                _heap.FollowParentRotation(true);
+                int seed = _cookware.NetworkObject != null && _cookware.IsSpawned
+                    ? _cookware.NetworkObject.ObjectId * 7919 + 13 : 12345;
+                _heap.Show(portions, Color.white, seed);
+                return;
+            }
+            _heap.UsePotato(default);
             int total = 0, most = 0, liquid = 0;
             ushort mainProduct = 0;
             FoodState mainState = FoodState.None;

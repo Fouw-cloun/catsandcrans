@@ -66,6 +66,18 @@ namespace CatCooks.Food
             if (_poll > 0f) return;
             _poll = 0.1f;
             Sync();
+            if (_cw != null && _cw.IsServerInitialized)
+            {
+                // v88: синхронизируем только 16 делений на этап. Пауза сохраняет текущую форму.
+                byte phase = 0;
+                if (Recipe != null && Recipe.Title == CookRecipeBook.Puree.Title && StepIndex >= 0 &&
+                    StepIndex < 2 && StepIndex < Recipe.Steps.Count && !ChangedSinceStep)
+                {
+                    float length = Mathf.Max(0.01f, Recipe.Steps[StepIndex].Seconds);
+                    phase = (byte)(1 + StepIndex * 17 + Mathf.RoundToInt(16 * Mathf.Clamp01(StepProgress / length)));
+                }
+                _cw.PublishPotatoVisualPhase(phase);
+            }
         }
 
         public int CountOf(ushort product) => _counts.TryGetValue(product, out int n) ? n : 0;

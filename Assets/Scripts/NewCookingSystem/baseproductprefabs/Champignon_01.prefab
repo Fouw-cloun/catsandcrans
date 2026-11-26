@@ -230,7 +230,7 @@ Rigidbody:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 3627384595261101693}
   serializedVersion: 5
-  m_Mass: 20
+  m_Mass: 0.15
   m_LinearDamping: 0
   m_AngularDamping: 0.05
   m_CenterOfMass: {x: 0, y: 0, z: 0}
@@ -279,6 +279,7 @@ MonoBehaviour:
   _dirtyPerHit: 0.35
   _spawnGrace: 1.5
   _log: 1
+  _carryOverhead: 1
 --- !u!114 &7573964766249965331
 MonoBehaviour:
   m_ObjectHideFlags: 0

@@ -19,6 +19,9 @@ namespace CatCooks.Food
     public sealed class RecipeHintHud : MonoBehaviour
     {
         public static bool Enabled = true;
+        /// <summary>v87: игроку подсказывает облачко (RecipeBubbles); текстовая строка — отладка, видна, пока зажат левый Alt.</summary>
+        public static bool OnlyWithAlt = true;
+        private static bool Shown => Enabled && (!OnlyWithAlt || Input.GetKey(KeyCode.LeftAlt));
         public static float Range = 4.5f;
 
         private static RecipeHintHud _inst;
@@ -39,7 +42,8 @@ namespace CatCooks.Food
 
         private void Update()
         {
-            if (!Enabled || Time.time < _next) return;
+            if (!Shown) { _cw = null; return; }
+            if (Time.time < _next) return;
             _next = Time.time + 0.25f;
             _cw = Aimed();
             _text = _cw != null ? Build(_cw) : null;
@@ -129,7 +133,7 @@ namespace CatCooks.Food
 
         private void OnGUI()
         {
-            if (!Enabled || _cw == null || string.IsNullOrEmpty(_text) || Event.current.type != EventType.Repaint) return;
+            if (!Shown || _cw == null || string.IsNullOrEmpty(_text) || Event.current.type != EventType.Repaint) return;
             Camera cam = Camera.main;
             if (cam == null) return;
             Vector3 sp = cam.WorldToScreenPoint(_cw.MouthPoint + Vector3.up * 0.55f);

@@ -211,7 +211,7 @@ Rigidbody:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 705896197039467933}
   serializedVersion: 5
-  m_Mass: 1
+  m_Mass: 0.6
   m_LinearDamping: 0
   m_AngularDamping: 0.05
   m_CenterOfMass: {x: 0, y: 0, z: 0}
@@ -296,6 +296,7 @@ MonoBehaviour:
   _dirtyPerHit: 0.35
   _spawnGrace: 1.5
   _log: 1
+  _carryOverhead: 1
 --- !u!114 &8332025060915563151
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -314,6 +315,9 @@ MonoBehaviour:
   _spoiledTint: 0.75
   _progressGlow: 0.25
   _glowCurve: 2
+  _heatTint: 1
+  _heatTintStrength: 1
+  _dirtyTint: 0
 --- !u!114 &967499811488127699
 MonoBehaviour:
   m_ObjectHideFlags: 0

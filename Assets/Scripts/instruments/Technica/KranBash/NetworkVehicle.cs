@@ -346,7 +346,7 @@ public abstract class NetworkVehicle : InteractableItem
             _driver.Value.transform.SetPositionAndRotation(_seatPoint.position, _seatPoint.rotation);
 
         if (UsesFloorExit && !_exitReleased && !Input.GetKey(KeyCode.F)) _exitReleased=true;
-        if (Input.GetKeyDown(KeyCode.F) && (!UsesFloorExit || _exitReleased)) { CmdExit(); return; }
+        if (Input.GetKeyDown(ExitKey) && (!UsesFloorExit || _exitReleased)) { CmdExit(); return; }
 
         DriverUpdate();
     }
@@ -357,6 +357,9 @@ public abstract class NetworkVehicle : InteractableItem
         if (_body == null || _body.isKinematic || !HasMoveAuthority) return;
         VehicleFixedUpdate();
     }
+
+    /// <summary>v96g: кнопка выхода из техники (по умолчанию F). Башенный кран — та же, что для посадки.</summary>
+    protected virtual KeyCode ExitKey => KeyCode.F;
 
     /// <summary>Каждый кадр у водителя: переключение режима, дискретный ввод.</summary>
     protected virtual void DriverUpdate() { }

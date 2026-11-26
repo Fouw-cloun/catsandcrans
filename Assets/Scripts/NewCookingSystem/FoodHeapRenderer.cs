@@ -23,7 +23,7 @@ namespace CatCooks.Food
     /// Точка объекта = центр ОСНОВАНИЯ кучки (дно тары, пол).
     /// </summary>
     [ExecuteAlways]
-    public sealed class FoodHeapRenderer : MonoBehaviour
+    public sealed partial class FoodHeapRenderer : MonoBehaviour
     {
         public enum Shape : byte { Mound = 0, Fill = 1 }
 
@@ -778,6 +778,12 @@ namespace CatCooks.Food
             _shownColor = color;
             _shownSeed = seed;
 
+            if (_potato.Stage != PotatoStage.None && Application.isPlaying)
+            {
+                _growScale = Vector3.one;
+                Build(portions, color, seed);
+                return;
+            }
             if (_sub != null && Application.isPlaying)
             {
                 ShowSubstance(before, portions, color, seed);     // v18: вещество рисует само (масло, порошок)
@@ -1671,6 +1677,13 @@ namespace CatCooks.Food
 
             Radius = Mathf.Max(rx, rz);
             Height = h;
+
+            // v88: используем габариты, форму дна и вместимость конкретного HeapAnchor.
+            if (_potato.Stage != PotatoStage.None)
+            {
+                BuildPotato(rx, rz, h, seed);
+                return;
+            }
 
             System.Random rnd = new System.Random(seed);
 

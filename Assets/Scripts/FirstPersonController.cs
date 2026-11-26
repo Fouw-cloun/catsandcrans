@@ -60,8 +60,60 @@ using UnityEngine;
 public class FirstPersonController : NetworkBehaviour
 {
     [Header("Движение")]
-    [SerializeField] private float _moveSpeed = 5f;
+    [Tooltip("Старая скорость (до v92). Не используется — см. Walk Speed / Sprint Speed")]
+    [HideInInspector][SerializeField] private float _moveSpeed = 5f;
     [SerializeField] private float _gravity = -20f;
+
+    [Header("v92: Живое движение")]
+    [Tooltip("Обычный шаг, м/с")]
+    [SerializeField] private float _walkSpeed = 6.5f;
+    [Tooltip("Спринт (Shift, вперёд), м/с")]
+    [SerializeField] private float _sprintSpeed = 10.5f;
+    [SerializeField] private KeyCode _sprintKey = KeyCode.LeftShift;
+    [Tooltip("Разгон на земле, м/с² (больше — резче, меньше — инертнее)")]
+    [SerializeField] private float _groundAccel = 40f;
+    [Tooltip("Разгон до спринта (сверх шага), м/с² — спринт набирается чуть дольше, чувствуется вес")]
+    [SerializeField] private float _sprintAccel = 18f;
+    [Tooltip("Торможение на земле без ввода, м/с²")]
+    [SerializeField] private float _groundDecel = 32f;
+    [Tooltip("Разворот на земле (ввод против движения), м/с²")]
+    [SerializeField] private float _turnAccel = 60f;
+    [Tooltip("Управление в воздухе, м/с²")]
+    [SerializeField] private float _airAccel = 12f;
+    [Tooltip("Торможение в воздухе без ввода, м/с² (инерция прыжка сохраняется)")]
+    [SerializeField] private float _airDecel = 2f;
+
+    [Header("v92: Прыжок")]
+    [Tooltip("Можно прыгнуть ещё столько секунд после схода с края")]
+    [SerializeField] private float _coyoteTime = 0.12f;
+    [Tooltip("Нажал прыжок чуть раньше приземления — прыжок сработает при касании, с")]
+    [SerializeField] private float _jumpBuffer = 0.15f;
+    [Tooltip("Отпустил пробел на подъёме — гравитация ×это (короткий прыжок)")]
+    [SerializeField] private float _lowJumpGravity = 2.2f;
+    [Tooltip("Падение — гравитация ×это (прыжок упругий, не «лунный»)")]
+    [SerializeField] private float _fallGravity = 1.6f;
+    [Tooltip("У вершины прыжка (держишь пробел) — гравитация ×это (лёгкое зависание)")]
+    [SerializeField] private float _apexGravity = 0.65f;
+    [Tooltip("Прыжок со спринта чуть выше, ×")]
+    [SerializeField] private float _sprintJumpBoost = 1.12f;
+    [Tooltip("Жёсткое приземление (быстрее этого, м/с) — короткая потеря скорости")]
+    [SerializeField] private float _hardLandSpeed = 11f;
+
+    [Header("v92: Камера")]
+    [Tooltip("Покачивание головы при ходьбе, м")]
+    [SerializeField] private float _bobAmount = 0.03f;
+    [Tooltip("Частота шагов, шагов на метр")]
+    [SerializeField] private float _bobPerMeter = 0.32f;
+    [Tooltip("Камера приседает при приземлении (на 10 м/с падения), м")]
+    [SerializeField] private float _landDip = 0.09f;
+    [Tooltip("Крен камеры при стрейфе, градусы")]
+    [SerializeField] private float _strafeRoll = 1.4f;
+    [Tooltip("Шире обзор на спринте, градусы")]
+    [SerializeField] private float _sprintFovKick = 7f;
+
+    [Header("v92: Толкание предметов")]
+    [Tooltip("Сила толчка предметов телом (0 — не толкать)")]
+    [SerializeField] private float _pushStrength = 0.35f;
 
     [Header("Мышь")]
     [Tooltip("Пустой объект на высоте головы, к нему прикреплена камера")]
@@ -109,6 +161,19 @@ public class FirstPersonController : NetworkBehaviour
     private float _pitch;
     private float _verticalVelocity;
     private bool _craneSuspended;
+
+    // v92: живое движение
+    private Vector3 _planar;                    // горизонтальная скорость (с инерцией)
+    private float _lastGroundedAt = -10f, _jumpPressedAt = -10f;
+    private bool _ownJump, _wasGrounded, _sprinting;
+    private float _fallPeak;                    // самая большая скорость падения в этом полёте
+    private Vector3 _camBase; private bool _camBaseSet;
+    private float _bobPhase, _bobWeight, _dip, _dipVel, _roll, _fovBase = -1f, _fov;
+
+    /// <summary>v92: бежит ли (Shift) — для анимаций, звука, усталости.</summary>
+    public bool IsSprinting => _sprinting;
+    /// <summary>v92: горизонтальная скорость игрока, м/с.</summary>
+    public Vector3 PlanarVelocity => _planar;
     public bool CraneSuspended => _craneSuspended;
 
     // Пока серверный подвес двигает тело, оставляем только обзор мышью.
@@ -118,6 +183,7 @@ public class FirstPersonController : NetworkBehaviour
         if (suspended) { _climbing = false; _climbCarry = Vector3.zero; }
         _verticalVelocity = suspended ? 0f : releaseVelocity.y;
         _externalVelocity = suspended ? Vector3.zero : new Vector3(releaseVelocity.x, 0f, releaseVelocity.z);
+        _planar = Vector3.zero;
     }
 
 
@@ -241,7 +307,7 @@ public class FirstPersonController : NetworkBehaviour
         // с тачкой: смотреть под ноги или по сторонам, толкая её, можно.
         _pitch = Mathf.Clamp(_pitch - mouseY, _minPitch, _maxPitch);
         if (_cameraRoot != null)
-            _cameraRoot.localRotation = Quaternion.Euler(_pitch, 0f, 0f);
+            _cameraRoot.localRotation = Quaternion.Euler(_pitch, 0f, _roll);   // v92: + лёгкий крен при стрейфе
     }
 
     private void Move()
@@ -264,40 +330,167 @@ public class FirstPersonController : NetworkBehaviour
         // Висим на лестнице — там своя физика, без гравитации.
         if (_climbing) { ClimbInternal(h, v); return; }
 
-        Vector3 move = transform.right * h + transform.forward * v;
-        if (move.sqrMagnitude > 1f) move.Normalize();
+        float dt = Time.deltaTime;
+        bool grounded = _controller.isGrounded;
+        bool input = !UiModal.AnyOpen;
 
-        // ПРИЖИМ К ЗЕМЛЕ. -1 вместо 0: с нулём CharacterController на первом же
-        // кадре после шага "теряет" опору на неровностях и начинает мигать
-        // isGrounded, а вместе с ним мигает и возможность прыгнуть.
-        if (_controller.isGrounded && _verticalVelocity < 0f)
-            _verticalVelocity = -1f;
+        Vector3 wish = transform.right * h + transform.forward * v;
+        if (wish.sqrMagnitude > 1f) wish.Normalize();
 
-        // ПРЫЖОК. Читаем только когда реально можем прыгнуть — и обязательно
-        // ДО прибавки гравитации: если прибавить сначала, то на кадре отрыва
-        // гравитация успеет откусить от импульса, и высота прыжка будет
-        // плавать в зависимости от FPS.
-        //
-        // Формула v = sqrt(2 * g * h) даёт ровно ту скорость, при которой
-        // игрок поднимется на _jumpHeight метров. Задавать скорость напрямую
-        // неудобно: подкрутил гравитацию — и высота прыжка уехала, а так она
-        // остаётся тем, что написано в поле.
-        if (_jumpEnabled && _controller.isGrounded && !UiModal.AnyOpen
-            && Input.GetKeyDown(_jumpKey))
+        // ── СПРИНТ: Shift + вперёд, на земле (в воздухе сохраняется набранный) ──
+        bool wantSprint = input && Input.GetKey(_sprintKey) && v > 0.1f && SpeedMultiplier > 0.01f && !CartSteering;
+        if (grounded || !wantSprint) _sprinting = wantSprint;
+        float top = (_sprinting ? _sprintSpeed : _walkSpeed) * SpeedMultiplier;
+        Vector3 target = wish * top;
+
+        // ── ИНЕРЦИЯ: скорость не появляется мгновенно, а набирается и гаснет ──
+        float accel;
+        if (grounded)
         {
-            _verticalVelocity = Mathf.Sqrt(2f * Mathf.Abs(_gravity) * _jumpHeight);
+            if (wish.sqrMagnitude < 0.01f) accel = _groundDecel;
+            else if (Vector3.Dot(_planar, target) < 0f) accel = _turnAccel;                 // разворот — резко
+            else if (target.magnitude > _walkSpeed * SpeedMultiplier + 0.1f && _planar.magnitude >= _walkSpeed * SpeedMultiplier - 0.2f)
+                accel = _sprintAccel;                                                         // разгон до спринта — с весом
+            else accel = _groundAccel;
+        }
+        else accel = wish.sqrMagnitude < 0.01f ? _airDecel : _airAccel;
+        if (!grounded && wish.sqrMagnitude > 0.01f && _planar.magnitude > top)
+            target = target.normalized * _planar.magnitude;                                  // в воздухе не теряем разгон спринта
+        _planar = Vector3.MoveTowards(_planar, target, accel * dt);
+
+        // ── ЗЕМЛЯ: прижим, «время койота», приземление ──
+        if (grounded)
+        {
+            _lastGroundedAt = Time.time;
+            if (!_wasGrounded) OnLand(_fallPeak);
+            _fallPeak = 0f;
+            _ownJump = false;
+            if (_verticalVelocity < 0f) _verticalVelocity = -1f;   // -1, а не 0: иначе isGrounded мигает на неровностях
+        }
+        _wasGrounded = grounded;
+
+        // ── ПРЫЖОК: буфер нажатия + койот; со спринта чуть выше ──
+        if (input && Input.GetKeyDown(_jumpKey)) _jumpPressedAt = Time.time;
+        if (_jumpEnabled && input && Time.time - _jumpPressedAt <= _jumpBuffer && Time.time - _lastGroundedAt <= _coyoteTime && !_ownJump)
+        {
+            float hgt = _jumpHeight * (_sprinting ? _sprintJumpBoost : 1f);
+            _verticalVelocity = Mathf.Sqrt(2f * Mathf.Abs(_gravity) * hgt);
+            _jumpPressedAt = -10f; _lastGroundedAt = -10f;
+            _ownJump = true;
+            _dipVel -= 0.6f;                                        // камера чуть проседает на толчке
         }
 
-        _verticalVelocity += _gravity * Time.deltaTime;
+        // ── ГРАВИТАЦИЯ: упругая дуга (быстрее падаем, короткий прыжок, если отпустил, лёгкое зависание у вершины) ──
+        float g = _gravity;
+        if (!grounded)
+        {
+            bool hold = input && Input.GetKey(_jumpKey);
+            if (_verticalVelocity < 0f) g *= _fallGravity;
+            else if (_ownJump && !hold) g *= _lowJumpGravity;
+            else if (_ownJump && hold && _verticalVelocity < 1.5f) g *= _apexGravity;
+        }
+        _verticalVelocity += g * dt;
+        if (_verticalVelocity < 0f) _fallPeak = Mathf.Max(_fallPeak, -_verticalVelocity);
 
-        Vector3 velocity = move * (_moveSpeed * SpeedMultiplier);
+        Vector3 velocity = _planar;
         velocity.y = _verticalVelocity;
         velocity += _externalVelocity;          // толчок от струи (вышибание)
-        _controller.Move(velocity * Time.deltaTime);
+        CollisionFlags flags = _controller.Move(velocity * dt);
+
+        // упёрся головой — не «прилипаем» к потолку
+        if ((flags & CollisionFlags.Above) != 0 && _verticalVelocity > 0f) _verticalVelocity = 0f;
+        // упёрся в стену — не копим скорость в стену (иначе после неё рывок)
+        if ((flags & CollisionFlags.Sides) != 0)
+        {
+            Vector3 real = _controller.velocity; real.y = 0f;
+            if (real.sqrMagnitude < _planar.sqrMagnitude) _planar = Vector3.MoveTowards(_planar, real, 30f * dt);
+        }
 
         // Затухание толчка.
         _externalVelocity = Vector3.MoveTowards(_externalVelocity, Vector3.zero,
-                                                _knockbackDrag * Time.deltaTime);
+                                                _knockbackDrag * dt);
+
+        CameraFeel(h, grounded, dt);
+    }
+
+    /// <summary>v92: приземление — камера приседает, жёсткое падение на миг гасит скорость.</summary>
+    private void OnLand(float fall)
+    {
+        if (fall < 2f) return;
+        _dipVel -= Mathf.Clamp(fall / 10f, 0f, 2f) * _landDip * 18f;
+        if (fall > _hardLandSpeed) _planar *= 0.55f;
+    }
+
+    /// <summary>v92: покачивание головы, присед после прыжка, крен при стрейфе, шире обзор на спринте.</summary>
+    private void CameraFeel(float h, bool grounded, float dt)
+    {
+        if (_cameraRoot == null || dt <= 0f) return;
+        if (!_camBaseSet) { _camBase = _cameraRoot.localPosition; _camBaseSet = true; }
+
+        float sp = _planar.magnitude;
+        float wantBob = grounded && sp > 0.5f ? Mathf.Clamp01(sp / Mathf.Max(0.1f, _walkSpeed)) : 0f;
+        _bobWeight = Mathf.MoveTowards(_bobWeight, wantBob, dt * 4f);
+        _bobPhase += sp * _bobPerMeter * Mathf.PI * dt;
+        float amp = _bobAmount * _bobWeight * (_sprinting ? 1.35f : 1f);
+        Vector3 bob = new Vector3(Mathf.Cos(_bobPhase) * amp * 0.5f, Mathf.Abs(Mathf.Sin(_bobPhase)) * amp - amp * 0.5f, 0f);
+
+        // присед: пружина возвращает камеру на место
+        _dipVel += (-_dip * 120f - _dipVel * 14f) * dt;
+        _dip += _dipVel * dt;
+        _dip = Mathf.Clamp(_dip, -0.25f, 0.08f);
+
+        _cameraRoot.localPosition = _camBase + bob + Vector3.up * _dip;
+        _roll = Mathf.Lerp(_roll, -h * _strafeRoll, 1f - Mathf.Exp(-dt * 8f));
+
+        if (_camera != null)
+        {
+            if (_fovBase < 0f) { _fovBase = _camera.fieldOfView; _fov = _fovBase; }
+            float want = _fovBase + (_sprinting && sp > _walkSpeed + 0.5f ? _sprintFovKick : 0f);
+            _fov = Mathf.Lerp(_fov, want, 1f - Mathf.Exp(-dt * 6f));
+            _camera.fieldOfView = _fov;
+        }
+    }
+
+    // ───────── v92: ЛЁГКАЯ ФИЗИКА — толкаем предметы телом ─────────
+
+    private readonly System.Collections.Generic.Dictionary<Collider, float> _pushAt = new System.Collections.Generic.Dictionary<Collider, float>();
+
+    private void OnControllerColliderHit(ControllerColliderHit hit)
+    {
+        if (!base.IsOwner || _pushStrength <= 0f || hit.collider == null) return;
+        if (hit.moveDirection.y < -0.4f) return;                                     // стоим сверху — не пинаем
+        Rigidbody rb = hit.collider.attachedRigidbody;
+        if (rb == null) return;
+        InteractableItem item = rb.GetComponentInParent<InteractableItem>();
+        if (item == null || item is NetworkVehicle || item is VehicleItem || item.IsHeldNet) return;
+        if (rb.GetComponentInParent<FirstPersonController>() != null) return;
+        if (_pushAt.TryGetValue(hit.collider, out float t) && Time.time - t < 0.15f) return;
+        _pushAt[hit.collider] = Time.time;
+        if (_pushAt.Count > 64) _pushAt.Clear();
+
+        Vector3 dir = new Vector3(hit.moveDirection.x, 0f, hit.moveDirection.z);
+        float speed = _planar.magnitude;
+        if (dir.sqrMagnitude < 1e-4f || speed < 1f) return;
+        Vector3 dv = dir.normalized * Mathf.Min(speed, 11f) * _pushStrength + Vector3.up * 0.4f;
+        NetworkObject nob = item.NetworkObject;
+        if (base.IsServerInitialized) ServerPush(rb, hit.point, dv);
+        else if (nob != null) CmdPush(nob, hit.point, dv);
+    }
+
+    [ServerRpc]
+    private void CmdPush(NetworkObject nob, Vector3 point, Vector3 dv)
+    {
+        if (nob == null || (nob.transform.position - transform.position).sqrMagnitude > 16f) return;   // не дальше 4 м от игрока
+        Rigidbody rb = nob.GetComponentInChildren<Rigidbody>();
+        if (rb != null) ServerPush(rb, point, Vector3.ClampMagnitude(dv, 5f));
+    }
+
+    private static void ServerPush(Rigidbody rb, Vector3 point, Vector3 dv)
+    {
+        if (rb == null || rb.isKinematic) return;
+        // тяжёлое почти не сдвинуть, лёгкое отлетает
+        Vector3 k = dv / (1f + rb.mass * 0.15f);
+        rb.AddForceAtPosition(k * rb.mass, point, ForceMode.Impulse);
     }
 
     private void LockCursor(bool locked)
@@ -325,6 +518,7 @@ public class FirstPersonController : NetworkBehaviour
             _cameraRoot.localRotation = Quaternion.identity;
 
         _verticalVelocity = 0f;
+        _planar = Vector3.zero;                   // v92: из техники выходим без старой инерции
     }
 
     // ───────── ЛАЗАНИЕ ПО ЛЕСТНИЦЕ ─────────
@@ -344,6 +538,7 @@ public class FirstPersonController : NetworkBehaviour
 
         _climbing = true;
         _verticalVelocity = 0f;
+        _planar = Vector3.zero;                   // v92: на лестнице разгон не копится
 
         UpdateClimb(basePoint, axis, length);
     }
@@ -414,6 +609,7 @@ public class FirstPersonController : NetworkBehaviour
     {
         if (_climbing) EndClimb();
         _verticalVelocity = Mathf.Max(speed, _verticalVelocity);
+        _ownJump = false;                         // v92: подброс батутом не обрезается отпусканием пробела
     }
 
     /// <summary>

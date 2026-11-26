@@ -151,7 +151,7 @@ Rigidbody:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 6267233235317110806}
   serializedVersion: 5
-  m_Mass: 1
+  m_Mass: 0.8
   m_LinearDamping: 0
   m_AngularDamping: 0.05
   m_CenterOfMass: {x: 0, y: 0, z: 0}
@@ -221,6 +221,7 @@ MonoBehaviour:
   _dirtyPerHit: 0.35
   _spawnGrace: 1.5
   _log: 1
+  _carryOverhead: 1
 --- !u!114 &3419222653155135960
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -240,6 +241,8 @@ MonoBehaviour:
   _proofedMaterial: {fileID: 2100000, guid: 95d6a32148cd6ac4296f8f61beebcf6f, type: 2}
   _refRadius: 0.16
   _refPortions: 48
+  _sizeScale: 4.5
+  _pieceScale: 1
   _fitCollider: 1
   _sag: 0.2
   _spreadSeconds: 6
@@ -254,4 +257,14 @@ MonoBehaviour:
   _maxTempC: 60
   _bubbles: 22
   _parts: 4
+  _bakedProduct: {fileID: 0}
+  _crustMaterial: {fileID: 0}
+  _crustColor: {r: 0.86, g: 0.55, b: 0.24, a: 1}
+  _bakeFromC: 140
+  _bakeSeconds: 40
+  _bakeRise: 0.18
+  _placeOnGrill: 1
+  _placeRange: 4
+  _placeGap: 1.03
   _log: 1
+  _bakeHud: 1

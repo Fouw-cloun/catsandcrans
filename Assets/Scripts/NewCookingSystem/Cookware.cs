@@ -618,6 +618,15 @@ namespace CatCooks.Food
         }
 
         /// <summary>Прогресс рецепта 0..1 (видят все).</summary>
+        // v88: шаг отбойника из CookRecipeBook; этот байт читает только визуал.
+        private readonly SyncVar<byte> _potatoVisualPhase = new SyncVar<byte>(0);
+        internal byte PotatoVisualPhase => _potatoVisualPhase.Value;
+
+        internal void PublishPotatoVisualPhase(byte phase)
+        {
+            if (IsServerInitialized && _potatoVisualPhase.Value != phase) _potatoVisualPhase.Value = phase;
+        }
+
         public float RecipeProgress01 => _recipeProgressNet.Value / 255f;
 
         /// <summary>Рецепт завершён. Сервер. Аргументы: рецепт, средняя прожарка

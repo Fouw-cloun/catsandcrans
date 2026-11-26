@@ -93,6 +93,15 @@ public class PickupItem : InteractableItem
         _holder.Value = null;
     }
 
+    /// <summary>v86: в руке — по SyncVar держателя (видят все).</summary>
+    public override bool IsHeldNet => _holder.Value != null;
+
+    public override void ServerReleaseOrphan()
+    {
+        base.ServerReleaseOrphan();
+        _holder.Value = null;
+    }
+
     public override void UpdateHeldPose(Transform handAnchor)
     {
         Vector3 pos = handAnchor.position + handAnchor.rotation * _holdPositionOffset;

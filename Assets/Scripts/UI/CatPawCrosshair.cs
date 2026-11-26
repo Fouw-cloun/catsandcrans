@@ -368,8 +368,8 @@ public class CatPawCrosshair : NetworkBehaviour
         _targetPickable = false;
 
         Transform origin = _aimOrigin != null ? _aimOrigin : transform;
-        bool hit = Physics.Raycast(origin.position, origin.forward,
-            out RaycastHit info, _reach, _interactMask, QueryTriggerInteraction.Ignore);
+        // v94: тот же луч, что у F (продукт в кастрюле важнее самой кастрюли)
+        bool hit = PlayerInteractor.AimHit(origin.position, origin.forward, _reach, _interactMask, out RaycastHit info);
 
         if (!hit)
         {

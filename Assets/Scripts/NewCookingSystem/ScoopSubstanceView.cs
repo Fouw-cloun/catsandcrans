@@ -242,9 +242,11 @@ namespace CatCooks.Food
             FoodDatabase db = FoodDatabase.Instance;
             ProductDef def = db != null && prod > 0 ? db.Get((ushort)prod) : null;
             FoodSubstance sub = def != null ? FoodSubstance.Of(def, (FoodState)st) : null;
-            if (sub != null && !sub.OwnLook) sub = null;
+            // v88: собственная картофельная поверхность на полотне уже содержит весь рельеф.
+            bool potato = _oldHeap != null && _oldHeap.HasPotatoSurface;
+            if (potato || (sub != null && !sub.OwnLook)) sub = null;
             // v18.9: на полотне что-то есть, а профиля нет — сказать, что именно (по разу на продукт)
-            if (cnt > 0 && def != null && sub == null && _noProfileLogged != prod)
+            if (!potato && cnt > 0 && def != null && sub == null && _noProfileLogged != prod)
             {
                 _noProfileLogged = prod;
                 GameObject piece;

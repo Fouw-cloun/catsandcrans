@@ -13,6 +13,18 @@ public sealed class CCMobileHookGuide : NetworkBehaviour
     public CraneState outriggers;
     public CraneHook hook;
     public Transform grip;
+    [Tooltip("v96: башенный кран (или другой кран с ICCHookRig). Пусто — автокран: Winch / Seat / Outriggers")]
+    public MonoBehaviour rigSource;
+
+    // v96: один крюк — два вида кранов. Автокран — через лебёдку и опоры, башенный — через ICCHookRig.
+    private ICCHookRig Rig => rigSource as ICCHookRig;
+    private Vector3 TopPos => Rig != null ? Rig.RopeTop.position : winch.upperBlock.position;
+    private float RopeLen => Rig != null ? Rig.RopeLength : winch.Length;
+    private Vector3 BoomFwd => Rig != null ? Rig.BoomForward : winch.tower.forward;
+    private bool Ready => Rig != null ? Rig.HookReady : outriggers && outriggers.IsDeployed;
+    private bool OperatorHere => Rig != null ? Rig.LocalOperator : seat && seat.LocalDriver;
+    private bool IsOperator(NetworkObject who) => Rig != null ? Rig.IsOperator(who) : seat && seat.IsDriver(who);
+    private Transform CraneRoot => Rig != null ? Rig.RigRoot : winch.transform;
 
     private static readonly HashSet<CCMobileHookGuide> guides = new();
     private readonly SyncVar<NetworkObject> holder = new();
@@ -40,11 +52,11 @@ public sealed class CCMobileHookGuide : NetworkBehaviour
         // Scene hooks are independent network roots. A crane moved in the editor
         // must start with its hook at the boom, before the first solver step.
         var body = hook.Body;
-        body.position = winch.upperBlock.position + Vector3.down * winch.Length;
-        Vector3 forward = Vector3.ProjectOnPlane(winch.tower.forward, Vector3.up);
+        body.position = TopPos + Vector3.down * RopeLen;
+        Vector3 forward = Vector3.ProjectOnPlane(BoomFwd, Vector3.up);
         if (forward.sqrMagnitude > .0001f) body.rotation = Quaternion.LookRotation(forward);
         if (!body.isKinematic) { body.linearVelocity = Vector3.zero; body.angularVelocity = Vector3.zero; }
-        craneColliders = winch.GetComponentsInChildren<Collider>(true);
+        craneColliders = CraneRoot.GetComponentsInChildren<Collider>(true);
         foreach (var c in craneColliders)
             if (c && c.enabled && !c.isTrigger) Physics.IgnoreCollision(hookCollider, c, true);
     }
@@ -127,7 +139,7 @@ public sealed class CCMobileHookGuide : NetworkBehaviour
             return;
         }
         if (UiModal.AnyOpen) return;
-        if (seat && seat.LocalDriver)
+        if (OperatorHere)
         {
             if (Input.GetMouseButtonDown(0)) CmdCab(local.NetworkObject);
             return;
@@ -244,14 +256,14 @@ public sealed class CCMobileHookGuide : NetworkBehaviour
         else if (holder.Value == local.NetworkObject) hint = canClipHere
             ? "Туша в зоне крюка    ПКМ — закрепить стропы    V — отпустить"
             : "Подведи крюк к туше и наведи прицел    V — отпустить";
-        else if (seat && seat.LocalDriver) hint = "R / G — лебёдка    ЛКМ — зацепить или отцепить тушу";
+        else if (OperatorHere) hint = "R / G — лебёдка    ЛКМ — зацепить или отцепить тушу";
         if (hint != null) GUI.Box(new Rect(Screen.width * .5f - 235f, Screen.height - 79f, 470f, 26f), hint);
     }
 
     [ServerRpc(RequireOwnership = false)]
     private void CmdGrip(NetworkObject who, NetworkConnection sender = null)
     {
-        if (!From(who, sender) || !outriggers || !outriggers.IsDeployed || holder.Value ||
+        if (!From(who, sender) || !Ready || holder.Value ||
             !who.TryGetComponent<PlayerInteractor>(out var player) || !OnFoot(player) ||
             !CanReach(player, grip.position, transform, false) || Time.unscaledTime < nextAction) return;
         if (hook.Occupied)
@@ -296,15 +308,15 @@ public sealed class CCMobileHookGuide : NetworkBehaviour
     {
         if (!IsServerInitialized || (!serverHand && ignoredPlayer == null)) return;
         if (!OnFoot(serverHand) || !holder.Value || holder.Value.Owner == null || !holder.Value.Owner.IsActive ||
-            !outriggers.IsDeployed || hook.Occupied) { ReleaseHand(); return; }
+            !Ready || hook.Occupied) { ReleaseHand(); return; }
 
         Vector3 hand = serverHand.transform.position + handOffset;
         Vector3 wantedEye = hand + (hook.RopeAnchorWorld - grip.position);
-        Vector3 fromTop = wantedEye - winch.upperBlock.position;
+        Vector3 fromTop = wantedEye - TopPos;
         // When the operator raises the hook beyond the player's grasp, release it.
-        if (Mathf.Abs(fromTop.y) > winch.Length + .35f ||
+        if (Mathf.Abs(fromTop.y) > RopeLen + .35f ||
             (hand - grip.position).sqrMagnitude > 12.25f) { ReleaseHand(); return; }
-        Vector3 cappedEye = winch.upperBlock.position + Vector3.ClampMagnitude(fromTop, winch.Length);
+        Vector3 cappedEye = TopPos + Vector3.ClampMagnitude(fromTop, RopeLen);
         Vector3 error = cappedEye - hook.RopeAnchorWorld;
         var body = hook.Body;
         body.AddForce(Vector3.ClampMagnitude(75f * error - 15f * body.linearVelocity - Physics.gravity, 65f),
@@ -324,11 +336,12 @@ public sealed class CCMobileHookGuide : NetworkBehaviour
 
     private Vector3 WalkCorrection(Vector3 wantedEye)
     {
-        Vector3 delta = wantedEye - winch.upperBlock.position;
+        Vector3 delta = wantedEye - TopPos;
         // If the hook is being reeled out of reach, the server releases the
         // hand instead of teleporting the player underneath the boom.
-        if (Mathf.Abs(delta.y) > winch.Length + .35f) return Vector3.zero;
-        float horizontalLimit = Mathf.Sqrt(Mathf.Max(0f, winch.Length * winch.Length - delta.y * delta.y));
+        float len = RopeLen;
+        if (Mathf.Abs(delta.y) > len + .35f) return Vector3.zero;
+        float horizontalLimit = Mathf.Sqrt(Mathf.Max(0f, len * len - delta.y * delta.y));
         delta.y = 0f;
         return Vector3.ClampMagnitude(delta, horizontalLimit) - delta;
     }
@@ -349,7 +362,7 @@ public sealed class CCMobileHookGuide : NetworkBehaviour
         NetworkConnection sender = null)
     {
         if (!From(who, sender) || holder.Value != who || !OnFoot(serverHand) || !target ||
-            !target.IsSpawned || target.gameObject.scene != gameObject.scene || !outriggers.IsDeployed ||
+            !target.IsSpawned || target.gameObject.scene != gameObject.scene || !Ready ||
             !target.TryGetComponent<CCCarcassSling>(out var sling) || !sling.point ||
             !CraneMath.Finite(localContact)) return;
 
@@ -383,7 +396,7 @@ public sealed class CCMobileHookGuide : NetworkBehaviour
     [ServerRpc(RequireOwnership = false)]
     private void CmdCab(NetworkObject who, NetworkConnection sender = null)
     {
-        if (!From(who, sender) || !seat.IsDriver(who) || !outriggers.IsDeployed || holder.Value ||
+        if (!From(who, sender) || !IsOperator(who) || !Ready || holder.Value ||
             Time.unscaledTime < nextAction) return;
         nextAction = Time.unscaledTime + .25f;
         if (hook.Occupied)

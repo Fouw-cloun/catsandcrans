@@ -958,6 +958,8 @@ namespace CatCooks.Food
             public int Pending;
             /// <summary>v85: деталь с чертежа — подсказка над тарой её не показывает, рецепт без неё идёт.</summary>
             public bool Hidden;
+            /// <summary>v87: продукт строки (для облачка-подсказки — какую картинку показать).</summary>
+            public ProductDef Product;
         }
 
         /// <summary>Разбор одного рецепта для тары.</summary>
@@ -972,6 +974,8 @@ namespace CatCooks.Food
             public float Score;
             public readonly List<TipRow> Rows = new List<TipRow>();
             public readonly List<string> Extras = new List<string>();
+            /// <summary>v87: лишние продукты (для облачка).</summary>
+            public readonly List<ProductDef> ExtraProducts = new List<ProductDef>();
             public readonly List<string> Allowed = new List<string>();
         }
 
@@ -1055,7 +1059,7 @@ namespace CatCooks.Food
             v.Batches = batches; v.Running = running;
             var todo = new List<string>();
 
-            var bRow = new TipRow { Title = r.Base.Title + (r.BaseAlt != null ? " + " + r.BaseAlt.Title.ToLowerInvariant() : ""), Have = baseHave, Need = baseNeed, Pending = basePending, Status = 3 };
+            var bRow = new TipRow { Title = r.Base.Title + (r.BaseAlt != null ? " + " + r.BaseAlt.Title.ToLowerInvariant() : ""), Have = baseHave, Need = baseNeed, Pending = basePending, Status = 3, Product = r.Base };
             bRow.HaveText = FoodUnits.Describe(baseHave, r.BaseUnit);
             bRow.NeedText = FoodUnits.Describe(baseNeed, r.BaseUnit);
             bRow.RangeText = r.BaseFillsContainer ? "полная тара" : $"от {FoodUnits.Describe(baseNeed, r.BaseUnit)} — от неё всё остальное";
@@ -1093,6 +1097,7 @@ namespace CatCooks.Food
                     Title = ing.Product.Title + (ing.State != FoodState.None ? " (" + FoodStateInfo.NameOf(ing.State) + ")" : "") + (ing.Alt != null ? " / " + ing.Alt.Title : ""),
                     Have = have, Need = need, Min = Mathf.Max(0, need - slack), Max = need + slack, Reduces = ing.Reduces,
                     Pending = Pending(cw, ing.Product.Id, ing.State),
+                    Product = ing.Product,
                 };
                 row.HaveText = ing.Describe(have);
                 row.NeedText = ing.Describe(need);
@@ -1133,6 +1138,7 @@ namespace CatCooks.Food
                         v.Extras.Add($"{t}: многовато — можно до {FoodUnits.Describe(lim, FoodUnits.NaturalUnit(d, bv.State))}");
                     }
                     else v.Extras.Add($"{t} — не из рецепта");
+                    if (d != null) v.ExtraProducts.Add(d);
                     ok = false;
                 }
                 if (v.Extras.Count > 0) todo.Add("убрать лишнее (наклони тару / вычерпай)");

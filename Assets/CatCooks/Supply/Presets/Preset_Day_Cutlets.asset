@@ -19,7 +19,7 @@ MonoBehaviour:
   InMenu: 1
   Portions: 40
   BaseServings: 40
-  ReservePercent: 10
+  ReservePercent: 15
   LimitedStock: 1
   Lines:
   - Product: {fileID: 11400000, guid: 4019d943db29734459bbdc1dcec0c9a1, type: 2}

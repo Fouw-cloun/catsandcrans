@@ -210,7 +210,7 @@ Rigidbody:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 3040883965289998095}
   serializedVersion: 5
-  m_Mass: 1
+  m_Mass: 0.5
   m_LinearDamping: 0
   m_AngularDamping: 0.05
   m_CenterOfMass: {x: 0, y: 0, z: 0}
@@ -259,6 +259,7 @@ MonoBehaviour:
   _dirtyPerHit: 0.35
   _spawnGrace: 1.5
   _log: 1
+  _carryOverhead: 1
 --- !u!114 &7550774597721976161
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -278,25 +279,24 @@ MonoBehaviour:
     Material: {fileID: 2100000, guid: dbed4b5d8b91eb440bde73cb34d09cc1, type: 2}
     Slot: -1
     Mesh: {fileID: -7981464529973442506, guid: 25d888efe44f54e46aeb6b5e196e6ec4, type: 3}
-    MeshScale: 0
   - State: 3
     Material: {fileID: 2100000, guid: 31321ba15b8f8eb4c954353edc038b1d, type: 2}
     Slot: 0
     Mesh: {fileID: 0}
-    MeshScale: 0
   - State: 2
     Material: {fileID: 2100000, guid: b2667b133af1804478d9c4272cc35d1e, type: 2}
     Slot: 0
     Mesh: {fileID: 0}
-    MeshScale: 0
   - State: 200
     Material: {fileID: 2100000, guid: 4e0c344b4f022fe44a343635d9208455, type: 2}
     Slot: 0
     Mesh: {fileID: 0}
-    MeshScale: 0
   _spoiledTint: 0.75
   _progressGlow: 0.25
   _glowCurve: 2
+  _heatTint: 1
+  _heatTintStrength: 1
+  _dirtyTint: 0
 --- !u!114 &5854023951613128985
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -352,10 +352,13 @@ MonoBehaviour:
   _networkObjectCache: {fileID: 0}
   _slicePrefabs:
   - {fileID: 6860530552593132740, guid: 5b34f90ef9b4b514eab5fee9915f3f27, type: 3}
+  _sliceProduct: {fileID: 0}
   _sliceCount: 6
+  _scaleLikeOnion: 0
   _model: {fileID: 8718891837527614205}
   _axis: {x: 0, y: 0, z: 0}
   _process: 20
+  _onlyPeeled: 1
   _secondsPerSlice: 0.5
   _sliceImpulse: 0.8
   _log: 1
