@@ -6,6 +6,7 @@ Shader "CatCooks/Food/Potato Surface"
         _NextTex ("Следующая стадия", 2D) = "white" {}
         _Dish ("Габариты и добавки", Vector) = (1,1,0,0)
         _Work ("След ложки", Range(0,1)) = 0
+        _Finished ("Готовое пюре", Range(0,1)) = 0
         _Moist ("Влажность", Range(0,1)) = 0.4
         _Blend ("Разминание", Range(0,1)) = 0
     }
@@ -32,7 +33,7 @@ Shader "CatCooks/Food/Potato Surface"
                 float4 _Pats[4];
                 float4 _Melt, _Dish, _Stir;
                 float _Work;
-                half _Moist;
+                half _Moist, _Finished;
                 half _Blend;
             CBUFFER_END
             struct Attributes { float4 pos:POSITION; float3 normal:NORMAL; float2 uv:TEXCOORD0; half4 tint:COLOR; };
@@ -194,6 +195,19 @@ Shader "CatCooks/Food/Potato Surface"
                 half glint=smoothstep(.943h,.964h,spec)*wet*shadow*saturate(nl*4);
                 half3 col=paint*tone*lamp*lerp(.87h,1.0h,i.tint.a);
                 col=lerp(col,FoodTint(half3(1.0,.966,.795))*lamp,glint*.56h);
+                if (_Finished > 0.5h && !cube)
+                {
+                    // Broad illustrated planes keep their creamy colour inside the dark trough.
+                    half shape = saturate(dot(n,normalize(half3(-.42,.80,.34)))*.68h+.26h);
+                    half3 shade = FoodTint(half3(.83,.58,.30));
+                    half3 mid = FoodTint(half3(1,.825,.49));
+                    half3 sun = FoodTint(half3(1,.947,.76));
+                    half3 custard = lerp(shade,mid,smoothstep(.10,.38,shape));
+                    custard = lerp(custard,sun,smoothstep(.64,.84,shape));
+                    custard *= lerp(.86h,1.03h,saturate(dot(paint,half3(.32,.59,.09))));
+                    col = lerp(col,custard,.82h);
+                    col = lerp(col,FoodTint(half3(1,.985,.86)),glint*.43h);
+                }
                 return half4(MixFog(col,i.fog),1);
             }
             ENDHLSL

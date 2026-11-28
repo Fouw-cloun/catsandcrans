@@ -1064,6 +1064,7 @@ namespace CatCooks.Food
         /// <summary>Снять масштаб и наклон родителя с меша кучки.</summary>
         private void ApplyFrame(Vector3 punch)
         {
+            if (ApplyBarrelFrame()) return;
             Transform t = _mf.transform;
             if (_worldUpright)
             {
@@ -1990,8 +1991,8 @@ namespace CatCooks.Food
             {
                 float curl = _shape == Shape.Fill && !tool ? _sub.Curl * 0.5f : _sub.Curl;
                 float depth = _sub.SmearDepth * (_shape == Shape.Fill && !tool ? _sub.CookwareRelief : 1f);
-                if (tool) FoodSubstanceMesh.ButterSmear(_mesh, d, curl, col, seed);
-                else FoodSubstanceMesh.Butter(_mesh, d, curl, _sub.Smears, depth, col, seed);
+                if (tool) FoodSubstanceMesh.ButterSmear(_mesh, d, curl, col, seed, _sub.IsDairyButter);
+                else FoodSubstanceMesh.Butter(_mesh, d, curl, _sub.Smears, depth, col, seed, _sub.IsDairyButter);
             }
             FoodSubstanceMesh.SpoilK = 0f;
             Material m = _sub.GetMaterial();
@@ -2187,7 +2188,8 @@ namespace CatCooks.Food
         private void GlueToBlade()
         {
             if (!_bladeAxisSet) PickBladeAxis();
-            _mf.transform.localRotation = Quaternion.FromToRotation(Vector3.up, _bladeAxis);
+            if (HasPotatoSurface) AlignPotatoServing(_mf.transform, _bladeAxis);
+            else _mf.transform.localRotation = Quaternion.FromToRotation(Vector3.up, _bladeAxis);
         }
 
         private void KickSub(float s)

@@ -18,6 +18,37 @@ namespace CatCooks.Food
         private float _rx, _rz, _h, _short, _work, _rough, _knots, _edge, _displayWork, _animateUntil;
         private bool _rect, _settlePending, _sourceChecked;
         private Cookware _stirSource;
+        private BarrelTroughInterior _potatoBarrel;
+        private bool _barrelChecked, _bladePortion, _barrelFrameApplied;
+
+        private float PotatoRadius2(float u, float v) => _bladePortion ? u*u + v*v : RectR2(u,v);
+
+        internal void AlignPotatoServing(Transform meshFrame, Vector3 axis)
+        {
+            meshFrame.localRotation = Quaternion.FromToRotation(Vector3.up, axis);
+            meshFrame.localScale = Vector3.one;
+            // Imported tools can scale blade thickness and length very differently.
+            Vector3 scale = meshFrame.lossyScale;
+            meshFrame.localScale = new Vector3(Safe(scale.x), Safe(scale.y), Safe(scale.z));
+        }
+
+        private bool ApplyBarrelFrame()
+        {
+            Transform surface = _mf.transform;
+            if (_potatoBarrel == null || _potato.Stage == PotatoStage.None)
+            {
+                if (_barrelFrameApplied) surface.localPosition = Vector3.zero;
+                _barrelFrameApplied = false;
+                return false;
+            }
+            surface.SetPositionAndRotation(_potatoBarrel.Bottom, _potatoBarrel.Rotation);
+            surface.localScale = Vector3.one;
+            Vector3 scale = surface.lossyScale;
+            surface.localScale = new Vector3(Safe(scale.x), Safe(scale.y), Safe(scale.z));
+            _barrelFrameApplied = true;
+            return true;
+        }
+
         private float _stirTime, _stirStrength;
         private static Mesh _butterCube;
         private static readonly int PatArray = Shader.PropertyToID("_Pats");
@@ -158,7 +189,7 @@ namespace CatCooks.Food
 
         private Vector3 TopPoint(float u, float v, out Color tint)
         {
-            float radial = Mathf.Sqrt(Mathf.Max(0f, RectR2(u,v)));
+            float radial = Mathf.Sqrt(Mathf.Max(0f, PotatoRadius2(u,v)));
             float inside = Mathf.Clamp01(1f-radial*radial);
             float x = u*_rx/_short, z = v*_rz/_short;
             Flakes(x,z,out float chip,out float face);
@@ -168,12 +199,25 @@ namespace CatCooks.Food
             float low = Mathf.Sin(4.2f*x+1.6f*z)*Mathf.Cos(z*5.3f-x) + 0.47f*Mathf.Cos(z*8+x*4.8f);
             float knob = Mathf.SmoothStep(0f,1f,Mathf.Clamp01((low-0.12f)*1.05f));
             float profile = _edge+(1f-_edge)*Mathf.Pow(inside,0.86f)*(1f+0.10f*u-0.06f*v);
+            if (_bladePortion)
+            {
+                // The back of the portion carries the curled lip left by the scoop.
+                float lip = v - (0.22f + 0.40f*u*u - 0.26f*u);
+                float ridge = Mathf.Exp(-lip*lip*24f);
+                profile = Mathf.Pow(inside, 0.65f)*(0.79f + 0.22f*v + 0.29f*ridge);
+            }
             float relief = Mathf.Min(_short*0.28f,_h*0.69f);
             float detail = _rough*(chip*0.75f+low*0.26f) +
                 (1f-_rough)*(_knots*knob*1.08f+(fold-0.36f)*(0.86f-0.35f*_knots));
             float y = Mathf.Max(0.002f*_h,_h*profile+relief*Mathf.Sqrt(inside)*detail);
             float flare = _shape == Shape.Fill ? Mathf.Lerp(1f,_flareTop,Mathf.Clamp01(y/Mathf.Max(0.001f,_maxHeight))) : 1f;
             tint = new Color(0f, Mathf.Lerp(1f,face,_rough), 0f, 0.80f+0.20f*inside);
+            if (_potatoBarrel != null)
+            {
+                y = Mathf.Min(y, _potatoBarrel.Depth);
+                return new Vector3(u*_rx, y, v*_potatoBarrel.WidthAt(y));
+            }
+            if (_bladePortion) return new Vector3(u*_rx*(0.94f+0.09f*v),y,v*_rz);
             return new Vector3(u*_rx*flare,y,v*_rz*flare);
         }
 
@@ -183,9 +227,33 @@ namespace CatCooks.Food
             _mr.enabled = true;
             _strandField?.Clear();
             if (_wormMr != null) _wormMr.enabled = false;
+            _bladePortion = OnTool && (_shape == Shape.Fill || GetComponentInParent<CatCooks.Food.Tools.ScoopItem>() != null);
+            if (!_barrelChecked)
+            {
+                _barrelChecked = true;
+                if (_shape == Shape.Fill && !OnTool)
+                    _potatoBarrel = BarrelTroughInterior.Find(GetComponentInParent<Cookware>());
+            }
+            if (_bladePortion)
+            {
+                float size = Mathf.Lerp(0.60f, 0.95f, 1f - Mathf.Exp(-0.42f*_shownPortions));
+                rx = Mathf.Max(0.003f,_footprint.x*size*0.87f);
+                rz = Mathf.Max(0.003f,_footprint.y*size);
+                h = Mathf.Min(Mathf.Min(rx,rz)*0.80f, Mathf.Max(0.012f,_maxHeight));
+            }
+            else if (_potatoBarrel != null)
+            {
+                int capacity = Mathf.Max(1, _fillCapacity > 0 ? _fillCapacity : GetComponentInParent<Cookware>().Capacity);
+                h = _potatoBarrel.Level(_shownPortions/capacity);
+                rx = _potatoBarrel.HalfLength;
+                rz = _potatoBarrel.WidthAt(h);
+                ApplyBarrelFrame();
+            }
             _rx = rx; _rz = rz; _h = h; _short = Mathf.Max(0.0001f,Mathf.Min(rx,rz));
-            _rect = _shape == Shape.Fill && _fillRect;
+            _rect = !_bladePortion && _shape == Shape.Fill && _fillRect;
             _edge = _shape == Shape.Fill ? Mathf.Clamp(_fillBase,0.04f,0.94f) : 0.024f;
+            if (_potatoBarrel != null) _edge = 0.91f;
+            if (_bladePortion) _edge = 0.025f;
             _potatoSeed = seed;
             _work = Mathf.SmoothStep(0f,1f,_potato.Work);
             _rough = _potato.Stage == PotatoStage.Crushed ? 1f : _potato.Stage == PotatoStage.Mixing ? 1f-_work : 0f;
@@ -200,7 +268,7 @@ namespace CatCooks.Food
                 {
                     float a = 2f*i/nx-1f, b = 2f*j/nz-1f;
                     float sq = Mathf.Max(Mathf.Abs(a),Mathf.Abs(b));
-                    float k = sq > 0f ? sq / Mathf.Sqrt(Mathf.Max(0.000001f,RectR2(a,b))) : 1f;
+                    float k = sq > 0f ? sq / Mathf.Sqrt(Mathf.Max(0.000001f,PotatoRadius2(a,b))) : 1f;
                     float angle = Mathf.Atan2(b,a);
                     float rim = _rect ? 0.976f : 0.95f+0.022f*Mathf.Cos(angle*3f)+0.015f*Mathf.Sin(angle*5f);
                     float u = a*k*rim, v = b*k*rim;
@@ -224,7 +292,10 @@ namespace CatCooks.Food
             for (int i=0;i<boundary;i++)
             {
                 int a=Lip(i), b=Lip((i+1)%boundary);
-                Vector3 foot=_v[a]; foot.y=0;
+                Vector3 foot=_v[a];
+                if (_potatoBarrel != null)
+                    foot.z *= _potatoBarrel.WidthAt(0f) / _potatoBarrel.WidthAt(foot.y);
+                foot.y=0;
                 _v.Add(foot); _c.Add(new Color(0,1,0,0.68f)); _potatoUV.Add(_potatoUV[a]);
                 int lo=topCount+i, next=topCount+(i+1)%boundary;
                 Triangle(a,b,lo); Triangle(b,next,lo);
@@ -245,6 +316,7 @@ namespace CatCooks.Food
             }
             _potatoProps.SetVectorArray(PatArray,_pats);
             _potatoProps.SetVector("_Dish",new Vector4(rx/_short,rz/_short,_potato.Cream,_potato.Salt));
+            _potatoProps.SetFloat("_Finished",_potato.Stage == PotatoStage.Smooth || _potato.Stage == PotatoStage.Lumpy ? 1f : 0f);
             _potatoProps.SetFloat("_Blend",_work);
             _potatoProps.SetFloat("_Moist",_potato.Stage==PotatoStage.Smooth ? 0.75f : 0.12f+0.42f*(1f-_rough));
             UpdateMelt(false);

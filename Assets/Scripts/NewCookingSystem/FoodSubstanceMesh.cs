@@ -377,8 +377,13 @@ namespace CatCooks.Food
         /// по верху — три бороздки от ножа с выдавленным валиком (на валике — полоска глянца),
         /// сверху лежит стружка-завиток. Аппетитно и сразу читается как масло.
         /// </summary>
-        public static void Butter(Mesh m, Dims d, float curl, int smears, float smearDepth, Color col, int seed)
+        public static void Butter(Mesh m, Dims d, float curl, int smears, float smearDepth, Color col, int seed, bool sliced = false)
         {
+            if (sliced)
+            {
+                ButterPat(m, d, Mathf.Max(0.42f, curl), col, seed, 1.12f, true);
+                return;
+            }
             ButterCubes(m, d, col, seed, true);                                         // v23.12: мягкие кубики горкой
         }
 
@@ -561,8 +566,13 @@ namespace CatCooks.Food
             Finish(m);
         }
 
-        public static void ButterSmear(Mesh m, Dims d, float curl, Color col, int seed)
+        public static void ButterSmear(Mesh m, Dims d, float curl, Color col, int seed, bool sliced = false)
         {
+            if (sliced)
+            {
+                ButterPat(m, d, Mathf.Max(0.62f, curl), col, seed, 0.88f, true);
+                return;
+            }
             ButterCubes(m, d, col, seed, false);
         }
 
@@ -822,7 +832,8 @@ namespace CatCooks.Food
             // кристаллики
             float cs = Mathf.Max(0.002f, crystalSize * R);
             float area = Mathf.PI * d.Rx * d.Rz;
-            int n = Mathf.Clamp(Mathf.RoundToInt(area / (cs * cs) * 0.35f * density), salt ? 80 : 40, salt ? 1100 : 700);
+            if (salt) cs = Mathf.Max(cs, Mathf.Min(d.Rx, d.Rz) * 0.049f);
+            int n = Mathf.Clamp(Mathf.RoundToInt(area / (cs * cs) * 0.35f * density), salt ? 32 : 40, salt ? 132 : 700);
             for (int i = 0; i < n; i++)
             {
                 float rr = Mathf.Sqrt((float)rnd.NextDouble()) * 0.97f, a = (float)rnd.NextDouble() * 6.28f;

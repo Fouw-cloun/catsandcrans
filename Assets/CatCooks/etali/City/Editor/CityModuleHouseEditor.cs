@@ -60,6 +60,7 @@ namespace CatCooks.Level
             DrawFloorBar(h);
             DrawPalette(h);
             DrawMap(h);
+            CityHouseGenerator.DrawGUI(h);
 
             EditorGUILayout.Space();
             Color old = GUI.backgroundColor;
@@ -247,6 +248,7 @@ namespace CatCooks.Level
                 }
                 if (rotate) DrawFittingAngles(h);
             }
+            DrawGhostPanel(h);
             using (new EditorGUILayout.HorizontalScope())
             {
                 GUILayout.Label("Полоски на карте:", EditorStyles.miniBoldLabel, GUILayout.Width(110));
@@ -267,6 +269,237 @@ namespace CatCooks.Level
                     CityModuleHouse.WallKind wk = (CityModuleHouse.WallKind)w;
                     if (ColorButton(CityModuleHouse.WallName(wk), WallColor(wk), h.WallBrush == wk)) { Undo.RecordObject(h, "Стена"); h.WallBrush = wk; }
                 }
+            }
+        }
+
+        // ══════════════ ПРИЗРАЧНЫЙ РЕЖИМ (v98): чертёж стройки котами ══════════════
+        private static readonly Color GhostCol = new Color(0.3f, 0.6f, 1f);
+        private static readonly string[] GhostShort = { "К", "Б", "П", "Пл", "С", "Т" };
+        private static GUIStyle s_ghostLabel, s_ghostMini;
+
+        private void DrawGhostPanel(CityModuleHouse h)
+        {
+            int all = 0, here = 0;
+            foreach (CityModuleHouse.Cell c in h.Cells) if (c != null && c.IsGhost) { all++; if (c.Y == h.ActiveFloor) here++; }
+            EditorGUILayout.Space(2);
+            Color ob = GUI.backgroundColor;
+            GUI.backgroundColor = h.GhostBrush ? GhostCol : ob;
+            if (GUILayout.Button(h.GhostBrush ? "◇ ПРИЗРАЧНЫЙ РЕЖИМ ВКЛ — ставлю чертёж для котов (нажми, чтобы выйти)" : "◇ Призрачный режим — чертёж: что достроят коты", GUILayout.Height(24)))
+            {
+                Undo.RecordObject(h, "Призрачный режим");
+                h.GhostBrush = !h.GhostBrush;
+                if (h.GhostMask == 0) h.GhostMask = CityModuleHouse.GhostAll;
+            }
+            GUI.backgroundColor = ob;
+            GUILayout.Label("Призраков: " + all + " клеток (на этаже " + h.ActiveFloor + ": " + here + ")", EditorStyles.miniLabel);
+            if (!h.GhostBrush) return;
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                GUILayout.Label("Строят коты:", EditorStyles.miniBoldLabel, GUILayout.Width(80));
+                for (int i = 0; i < 6; i++)
+                {
+                    bool on = (h.GhostMask & (1 << i)) != 0;
+                    if (ColorButton(CityModuleHouse.GhostPartNames[i], GhostCol, on))
+                    {
+                        Undo.RecordObject(h, "Части призрака");
+                        h.GhostMask ^= 1 << i;
+                        if (h.GhostMask == 0) h.GhostMask = 1 << i;
+                    }
+                }
+            }
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                GUILayout.Label("Ставлю:", EditorStyles.miniBoldLabel, GUILayout.Width(80));
+                string[] tools = { "Модули целиком", "Достроить недостающее", "Отдельные элементы" };
+                for (int i = 0; i < 3; i++)
+                    if (ColorButton(tools[i], GhostCol, h.GhostTool == i)) { Undo.RecordObject(h, "Призрак: что ставлю"); h.GhostTool = i; }
+            }
+            string help;
+            if (h.GhostTool == 0)
+                help = "МОДУЛИ ЦЕЛИКОМ: выбери модуль → ЛКМ по клетке (пустой или готовой) — модуль станет призраком. Призраком будут ровно те части, что выбраны в «Строят коты» " +
+                       "(все — строят с нуля; только «Стены» — коробка готова, коты кладут стены). ПКМ — снять призрак, модуль остаётся готовым.";
+            else if (h.GhostTool == 1)
+                help = "ДОСТРОИТЬ: выбери модуль ПОЛНЕЕ, чем стоит, → ЛКМ по готовой клетке. Призраком станет только то, чего в ней не было (и что выбрано в «Строят коты»). " +
+                       "Каркас → «Каркас+плита» = призрачная плита; Колонны → Комната = балки, пол, плита, стены. ПКМ — снять призрак.";
+            else
+                help = "ОТДЕЛЬНЫЕ ЭЛЕМЕНТЫ: по клеткам не ставится. «Полоски на карте: Балки и колонны» — ЛКМ по полоске = балка, по квадратику на перекрёстке = колонна, " +
+                       "по центру клетки = средняя балка. «Полоски: Стены» — ЛКМ по полоске = стена. ПКМ — снять. Синее на карте = призрак.";
+            EditorGUILayout.HelpBox(help + "\nКисть «Плита» всегда только достраивает: призрачная плита на каркас (в эту клетку или на каркас этажом ниже). " +
+                                    "Обычная правка стен и балок по полоскам — в режимах «Модули»/«Достроить» или с выключенным призрачным режимом.", MessageType.None);
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                if (GUILayout.Button("Этаж → призрак")) SetGhost(h, h.ActiveFloor, h.ActiveFloor, h.GhostMask);
+                if (GUILayout.Button("Этаж и выше → призрак")) SetGhost(h, h.ActiveFloor, int.MaxValue, h.GhostMask);
+                if (GUILayout.Button("Этаж → готов")) SetGhost(h, h.ActiveFloor, h.ActiveFloor, 0);
+                if (GUILayout.Button("Всё → готово")) SetGhost(h, int.MinValue, int.MaxValue, 0);
+            }
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                if (GUILayout.Button(new GUIContent("Этаж: каркас уже стоит", "У призраков этого этажа колонны и балки — готовые (видны в игре), коты достраивают пол, плиту, стены, трубы")))
+                    KeepFrame(h, h.ActiveFloor, h.ActiveFloor);
+                if (GUILayout.Button(new GUIContent("Весь дом: каркас уже стоит", "То же для всех этажей")))
+                    KeepFrame(h, int.MinValue, int.MaxValue);
+            }
+        }
+
+        /// <summary>Каркас у призраков — готовый: снять призрак с колонн и балок (стадии и отдельные элементы).</summary>
+        private static void KeepFrame(CityModuleHouse h, int y0, int y1)
+        {
+            Undo.IncrementCurrentGroup();
+            int g = Undo.GetCurrentGroup();
+            Undo.RecordObject(h, "Каркас стоит");
+            int x0 = int.MaxValue, x1 = int.MinValue, z0 = int.MaxValue, z1 = int.MinValue, ya = int.MaxValue, yb = int.MinValue;
+            foreach (CityModuleHouse.Cell c in h.Cells)
+            {
+                if (c == null || c.Locked || c.Y < y0 || c.Y > y1 || !c.IsGhost) continue;
+                int parts = c.GhostParts & ~3, bits = c.GhostBits & ~0x1FF;
+                if (parts == c.GhostParts && bits == c.GhostBits) continue;
+                c.GhostParts = parts; c.GhostBits = bits;
+                x0 = Mathf.Min(x0, c.X); x1 = Mathf.Max(x1, c.X); z0 = Mathf.Min(z0, c.Z); z1 = Mathf.Max(z1, c.Z);
+                ya = Mathf.Min(ya, c.Y); yb = Mathf.Max(yb, c.Y);
+            }
+            if (x0 > x1) { Notice("Каркас и так готовый."); return; }
+            EditorUtility.SetDirty(h);
+            RebuildRegion(h, x0, x1, ya, yb, z0, z1);
+            Undo.CollapseUndoOperations(g);
+        }
+
+        private static void SetGhost(CityModuleHouse h, int y0, int y1, int mask)
+        {
+            Undo.IncrementCurrentGroup();
+            int g = Undo.GetCurrentGroup();
+            Undo.RecordObject(h, mask != 0 ? "В призраки" : "Из призраков");
+            int x0 = int.MaxValue, x1 = int.MinValue, z0 = int.MaxValue, z1 = int.MinValue, ya = int.MaxValue, yb = int.MinValue;
+            foreach (CityModuleHouse.Cell c in h.Cells)
+            {
+                if (c == null || c.Locked || c.Y < y0 || c.Y > y1 || (c.GhostParts == mask && (mask != 0 || c.GhostBits == 0))) continue;
+                c.GhostParts = mask;
+                if (mask == 0) c.GhostBits = 0;
+                x0 = Mathf.Min(x0, c.X); x1 = Mathf.Max(x1, c.X); z0 = Mathf.Min(z0, c.Z); z1 = Mathf.Max(z1, c.Z);
+                ya = Mathf.Min(ya, c.Y); yb = Mathf.Max(yb, c.Y);
+            }
+            if (x0 > x1) return;
+            EditorUtility.SetDirty(h);
+            RebuildRegion(h, x0, x1, ya, yb, z0, z1);
+            Undo.CollapseUndoOperations(g);
+        }
+
+        /// <summary>
+        /// Поставить модуль кистью (вместо h.Add). v99:
+        ///  • «Плита» на Каркас/Колонны — не заменяет каркас, а достраивает до «Каркас+плита»;
+        ///    «Плита» на пустую клетку прямо над Каркасом/Колоннами — ложится на каркас снизу.
+        ///  • Призрачный режим: новый модуль — призрак (выбранные части); готовый модуль другого типа — призраком только недостающее.
+        /// </summary>
+        private static CityModuleHouse.Cell PaintCell(CityModuleHouse h, int x, int y, int z)
+        {
+            CityModuleHouse.Cell c = h.Find(x, y, z);
+            if (h.GhostBrush && h.GhostTool == 2) return c;                              // «Отдельные элементы» — клетки не трогаем
+            CityModuleHouse.CellKind brush = h.Brush;
+            if (brush == CityModuleHouse.CellKind.Slab)
+            {
+                if (c != null && (c.Kind == CityModuleHouse.CellKind.Frame || c.Kind == CityModuleHouse.CellKind.Columns)) brush = CityModuleHouse.CellKind.Deck;
+                else if (c != null && CityModuleHouse.HasSlab(c.Kind) && CityModuleHouse.HasColumns(c.Kind)) return c;     // плита уже есть
+                else if (c == null)
+                {
+                    CityModuleHouse.Cell b = h.Find(x, y - 1, z);
+                    if (b != null && !b.Locked && (b.Kind == CityModuleHouse.CellKind.Frame || b.Kind == CityModuleHouse.CellKind.Columns))
+                    {
+                        Upgrade(h, b, CityModuleHouse.CellKind.Deck);
+                        Notice("Плита легла на каркас этажом ниже (он стал «Каркас+плита»).");
+                        return b;
+                    }
+                }
+            }
+            bool complete = h.GhostTool == 1 || h.Brush == CityModuleHouse.CellKind.Slab;          // плита — всегда «достроить»
+            if (h.GhostBrush && complete && c != null && c.Kind == brush) { Notice("Достроить: выбери модуль полнее, чем стоит в клетке."); return c; }
+            if (c != null && c.Kind != brush && !CityModuleHouse.Utility(brush) && (!h.GhostBrush || complete)) { Upgrade(h, c, brush); return c; }
+            c = h.Add(x, y, z, brush);
+            if (h.GhostBrush && c != null && !c.Locked) c.GhostParts = GhostMaskOf(h);
+            return c;
+        }
+
+        private static int GhostMaskOf(CityModuleHouse h) => h.GhostMask == 0 ? CityModuleHouse.GhostAll : h.GhostMask;
+
+        /// <summary>Сменить тип готовой клетки; в призрачном режиме — призраком только то, чего не было.</summary>
+        private static void Upgrade(CityModuleHouse h, CityModuleHouse.Cell c, CityModuleHouse.CellKind to)
+        {
+            CityModuleHouse.CellKind from = c.Kind;
+            int oldGhost = c.GhostParts;
+            h.Add(c.X, c.Y, c.Z, to);
+            if (!h.GhostBrush || c.Locked) return;
+            int add = CityModuleHouse.AddedParts(from, to);
+            int m = add & GhostMaskOf(h);
+            c.GhostParts = oldGhost | m;
+            if (m == 0) Notice(add == 0 ? "Достраивать нечего: в новом модуле нет новых частей." : "Новые части не выбраны в «Строят коты» — поставлены готовыми.");
+        }
+
+        /// <summary>Призрак отдельного элемента у двух соседних клеток (балка/стена — общая полоса, у каждой своя сторона).</summary>
+        private static void GhostEdge(CityModuleHouse h, CityModuleHouse.Cell a, int bitA, CityModuleHouse.Cell b, int bitB, bool on)
+        {
+            Undo.RecordObject(h, on ? "Призрак элемента" : "Снять призрак элемента");
+            if (a != null && !a.Locked) a.SetGhostBit(bitA, on);
+            if (b != null && !b.Locked) b.SetGhostBit(bitB, on);
+            EditorUtility.SetDirty(h);
+        }
+
+        /// <summary>Есть ли призрак на полосе между a (сторона sa) и b (сторона sb): балки (mode 1) или стены (mode 0).</summary>
+        private static bool EdgeGhost(CityModuleHouse h, int mode, CityModuleHouse.Cell a, int sa, CityModuleHouse.Cell b, int sb)
+        {
+            if (mode == 1)
+                return (a != null && CityModuleHouse.HasBeams(a.Kind) && (a.GhostBit(sa) || (a.GhostParts & 2) != 0)) ||
+                       (b != null && CityModuleHouse.HasBeams(b.Kind) && (b.GhostBit(sb) || (b.GhostParts & 2) != 0));
+            bool WallG(CityModuleHouse.Cell c, int sd)
+            {
+                if (c == null) return false;
+                CityModuleHouse.WallKind w = h.ResolveWall(c, sd);
+                if (w == CityModuleHouse.WallKind.None || w == CityModuleHouse.WallKind.Auto) return false;
+                return c.GhostBit(CityModuleHouse.GhostWallBit + sd) || (c.GhostParts & 16) != 0;
+            }
+            return WallG(a, sa) || WallG(b, sb);
+        }
+
+        private static bool CornerGhost(CityModuleHouse h, int i, int j, int F)
+        {
+            int[] xs = { i - 1, i, i - 1, i }, zs = { j - 1, j - 1, j, j };
+            int[] sxs = { 1, -1, 1, -1 }, szs = { 1, 1, -1, -1 };
+            for (int k = 0; k < 4; k++)
+            {
+                CityModuleHouse.Cell c = h.Find(xs[k], F, zs[k]);
+                if (c == null || !CityModuleHouse.HasColumns(c.Kind)) continue;
+                if ((c.GhostParts & 1) != 0 || c.GhostBit(CityModuleHouse.Cell.CornerBit(sxs[k], szs[k]))) return true;
+            }
+            return false;
+        }
+
+        private static void DrawGhostCell(Rect r, CityModuleHouse.Cell c, string text, float cs)
+        {
+            if (s_ghostLabel == null)
+            {
+                s_ghostLabel = new GUIStyle(EditorStyles.miniLabel) { alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Bold, clipping = TextClipping.Clip };
+                s_ghostLabel.normal.textColor = new Color(0.75f, 0.92f, 1f);
+                s_ghostMini = new GUIStyle(EditorStyles.miniLabel) { alignment = TextAnchor.LowerCenter, fontSize = 8, clipping = TextClipping.Clip };
+                s_ghostMini.normal.textColor = new Color(0.6f, 0.85f, 1f);
+            }
+            EditorGUI.DrawRect(r, new Color(0.12f, 0.15f, 0.21f));
+            Color kc = CityModuleHouse.KindColor(c.Kind); kc.a = 0.4f;
+            EditorGUI.DrawRect(new Rect(r.x + 2, r.y + 2, r.width - 4, r.height - 4), kc);
+            for (float yy = r.y + 3; yy < r.yMax - 2; yy += 5) EditorGUI.DrawRect(new Rect(r.x + 2, yy, r.width - 4, 1), new Color(0.55f, 0.85f, 1f, 0.35f));
+            for (float xx = r.x; xx < r.xMax; xx += 6)                                     // пунктирная рамка
+            {
+                float w = Mathf.Min(3f, r.xMax - xx);
+                EditorGUI.DrawRect(new Rect(xx, r.y, w, 1.5f), GhostCol); EditorGUI.DrawRect(new Rect(xx, r.yMax - 1.5f, w, 1.5f), GhostCol);
+            }
+            for (float yy = r.y; yy < r.yMax; yy += 6)
+            {
+                float hh = Mathf.Min(3f, r.yMax - yy);
+                EditorGUI.DrawRect(new Rect(r.x, yy, 1.5f, hh), GhostCol); EditorGUI.DrawRect(new Rect(r.xMax - 1.5f, yy, 1.5f, hh), GhostCol);
+            }
+            GUI.Label(new Rect(r.x, r.y - (cs >= 30f ? 5f : 0f), r.width, r.height), "◇" + text, s_ghostLabel);
+            if (cs >= 30f && c.GhostParts != CityModuleHouse.GhostAll)
+            {
+                string parts = "";
+                for (int i = 0; i < 6; i++) if ((c.GhostParts & (1 << i)) != 0) parts += (parts.Length > 0 ? " " : "") + GhostShort[i];
+                GUI.Label(new Rect(r.x, r.y, r.width, r.height - 1), parts, s_ghostMini);
             }
         }
 
@@ -314,6 +547,13 @@ namespace CatCooks.Level
                             continue;
                         }
                         if (c.Locked) EditorGUI.DrawRect(new Rect(r.x - 3, r.y - 3, r.width + 6, r.height + 6), new Color(0.75f, 0.5f, 1f));
+                        if (c.GhostParts != 0)
+                        {
+                            DrawGhostCell(r, c, cs >= 26f ? KindShort[(int)c.Kind] : KindShort[(int)c.Kind].Substring(0, 1), cs);
+                            if (h.EdgeMode == 1 && CityModuleHouse.HasBeams(c.Kind) && !c.BeamRemoved(4))
+                                EditorGUI.DrawRect(new Rect(r.x + 3, r.center.y - 2, r.width - 6, 4), GhostCol);
+                            continue;
+                        }
                         EditorGUI.DrawRect(r, CityModuleHouse.KindColor(c.Kind));
                         if (h.FittingBrush && h.RotateFitting && _orientationCell == new Vector3Int(x,F,z)){
                             EditorGUI.DrawRect(r, Color.cyan);
@@ -321,8 +561,13 @@ namespace CatCooks.Level
                         }
                         if (h.EdgeMode == 1 && CityModuleHouse.HasBeams(c.Kind))
                         {
-                            Color mb = c.BeamRemoved(4) ? new Color(0.2f, 0.2f, 0.2f, 0.5f) : new Color(0.9f, 0.3f, 0.22f);
+                            Color mb = c.BeamRemoved(4) ? new Color(0.2f, 0.2f, 0.2f, 0.5f) : c.GhostBit(4) ? GhostCol : new Color(0.9f, 0.3f, 0.22f);
                             EditorGUI.DrawRect(new Rect(r.x + 3, r.center.y - 2, r.width - 6, 4), mb);   // средняя балка
+                        }
+                        if (c.GhostBits != 0)                                              // есть отдельные призрачные элементы
+                        {
+                            EditorGUI.DrawRect(new Rect(r.xMax - 9, r.y + 1, 8, 8), new Color(0.05f, 0.08f, 0.2f));
+                            EditorGUI.DrawRect(new Rect(r.xMax - 8, r.y + 2, 6, 6), GhostCol);
                         }
                         GUI.Label(r, h.ReservedShaft(x,F,z)?"Шах": c.PipeVerticalOverlay ? "Т↑" : c.PipeOverlay ? "Т+" : cs >= 26f ? KindShort[(int)c.Kind] : KindShort[(int)c.Kind].Substring(0, 1), s_cellLabel);
                     }
@@ -331,14 +576,18 @@ namespace CatCooks.Level
                     for (int i = x0; i <= x1 + 1; i++)
                     {
                         Color col;
-                        if (!EdgeColor(h, h.EdgeMode, h.Find(i - 1, F, z), 0, h.Find(i, F, z), 1, out col)) continue;
+                        CityModuleHouse.Cell ea = h.Find(i - 1, F, z), eb = h.Find(i, F, z);
+                        if (!EdgeColor(h, h.EdgeMode, ea, 0, eb, 1, out col)) continue;
+                        if (EdgeGhost(h, h.EdgeMode, ea, 0, eb, 1)) col = GhostCol;
                         EditorGUI.DrawRect(new Rect(left + (i - x0) * st + 1, top + g + (z1 - z) * st, g - 2, cs), col);
                     }
                 for (int j = z0; j <= z1 + 1; j++)
                     for (int x = x0; x <= x1; x++)
                     {
                         Color col;
-                        if (!EdgeColor(h, h.EdgeMode, h.Find(x, F, j - 1), 2, h.Find(x, F, j), 3, out col)) continue;
+                        CityModuleHouse.Cell ea = h.Find(x, F, j - 1), eb = h.Find(x, F, j);
+                        if (!EdgeColor(h, h.EdgeMode, ea, 2, eb, 3, out col)) continue;
+                        if (EdgeGhost(h, h.EdgeMode, ea, 2, eb, 3)) col = GhostCol;
                         EditorGUI.DrawRect(new Rect(left + g + (x - x0) * st, top + (z1 + 1 - j) * st + 1, cs, g - 2), col);
                     }
                 if (h.EdgeMode == 1)                                                    // колонны — квадратики на перекрёстках
@@ -349,10 +598,10 @@ namespace CatCooks.Level
                             if (st2 == 0) continue;
                             Rect cr = new Rect(left + (i - x0) * st - 2, top + (z1 + 1 - j) * st - 2, g + 4, g + 4);
                             EditorGUI.DrawRect(cr, new Color(0.05f, 0.05f, 0.05f));
-                            EditorGUI.DrawRect(new Rect(cr.x + 1, cr.y + 1, cr.width - 2, cr.height - 2), st2 == 1 ? new Color(1f, 0.55f, 0.2f) : new Color(0.32f, 0.32f, 0.34f));
+                            EditorGUI.DrawRect(new Rect(cr.x + 1, cr.y + 1, cr.width - 2, cr.height - 2), st2 == 2 ? new Color(0.32f, 0.32f, 0.34f) : CornerGhost(h, i, j, F) ? GhostCol : new Color(1f, 0.55f, 0.2f));
                         }
             }
-            GUILayout.Label("квадрат — модуль · полоска — стена (голубая стекло, рыжая кирпич, бордовая глухая) · тусклый квадрат — клетка этажа ниже · фиолетовая рамка — заморожена", EditorStyles.wordWrappedMiniLabel);
+            GUILayout.Label("квадрат — модуль · полоска — стена (голубая стекло, рыжая кирпич, бордовая глухая) · тусклый квадрат — клетка этажа ниже · фиолетовая рамка — заморожена · синий пунктир со штриховкой ◇ — призрак (строят коты; буквы — какие части: К колонны, Б балки, П пол, Пл плита, С стены, Т трубы) · синяя полоска/квадратик/уголок — отдельный призрачный элемент", EditorStyles.wordWrappedMiniLabel);
 
             // мышь
             Event e = Event.current;
@@ -421,6 +670,20 @@ namespace CatCooks.Level
                 if (key == _mapLast) return;
                 _mapLast = key;
                 if (ColumnState(h, i, j, F) == 0) return;
+                if (h.GhostBrush && h.GhostTool == 2)                            // призрачная колонна
+                {
+                    bool on = _mapBtn != 1;
+                    Undo.RecordObject(h, on ? "Призрачная колонна" : "Снять призрак колонны");
+                    int[] gx = { i - 1, i, i - 1, i }, gz = { j - 1, j - 1, j, j }, gsx = { 1, -1, 1, -1 }, gsz = { 1, 1, -1, -1 };
+                    for (int k = 0; k < 4; k++)
+                    {
+                        CityModuleHouse.Cell gc = h.Find(gx[k], F, gz[k]);
+                        if (gc != null && !gc.Locked) gc.SetGhostBit(CityModuleHouse.Cell.CornerBit(gsx[k], gsz[k]), on);
+                    }
+                    EditorUtility.SetDirty(h);
+                    RebuildRegion(h, i - 1, i, F, F, j - 1, j);
+                    return;
+                }
                 bool rem = _mapBtn != 1;
                 Undo.RecordObject(h, rem ? "Убрать колонну" : "Вернуть колонну");
                 SetCorner(h.Find(i - 1, F, j - 1), 1, 1, rem);
@@ -438,7 +701,8 @@ namespace CatCooks.Level
                 key = "v" + i + "_" + z;
                 if (key == _mapLast) return;
                 _mapLast = key;
-                if (h.EdgeMode == 1) SetBeamEdge(h, h.Find(i - 1, F, z), 0, h.Find(i, F, z), 1); else SetEdge(h, h.Find(i - 1, F, z), 0, h.Find(i, F, z), 1);
+                if (h.GhostBrush && h.GhostTool == 2) GhostEdge(h, h.Find(i - 1, F, z), h.EdgeMode == 1 ? 0 : CityModuleHouse.GhostWallBit, h.Find(i, F, z), h.EdgeMode == 1 ? 1 : CityModuleHouse.GhostWallBit + 1, _mapBtn != 1);
+                else if (h.EdgeMode == 1) SetBeamEdge(h, h.Find(i - 1, F, z), 0, h.Find(i, F, z), 1); else SetEdge(h, h.Find(i - 1, F, z), 0, h.Find(i, F, z), 1);
                 RebuildRegion(h, i - 1, i, F, F, z, z);
                 return;
             }
@@ -449,7 +713,8 @@ namespace CatCooks.Level
                 key = "h" + x + "_" + j;
                 if (key == _mapLast) return;
                 _mapLast = key;
-                if (h.EdgeMode == 1) SetBeamEdge(h, h.Find(x, F, j - 1), 2, h.Find(x, F, j), 3); else SetEdge(h, h.Find(x, F, j - 1), 2, h.Find(x, F, j), 3);
+                if (h.GhostBrush && h.GhostTool == 2) GhostEdge(h, h.Find(x, F, j - 1), h.EdgeMode == 1 ? 2 : CityModuleHouse.GhostWallBit + 2, h.Find(x, F, j), h.EdgeMode == 1 ? 3 : CityModuleHouse.GhostWallBit + 3, _mapBtn != 1);
+                else if (h.EdgeMode == 1) SetBeamEdge(h, h.Find(x, F, j - 1), 2, h.Find(x, F, j), 3); else SetEdge(h, h.Find(x, F, j - 1), 2, h.Find(x, F, j), 3);
                 RebuildRegion(h, x, x, F, F, j - 1, j);
                 return;
             }
@@ -470,6 +735,15 @@ namespace CatCooks.Level
             if (h.EdgeMode == 1)
             {
                 if (c == null || !CityModuleHouse.HasBeams(c.Kind)) return;
+                if (h.GhostBrush && h.GhostTool == 2)
+                {
+                    if (c.Locked) return;
+                    Undo.RecordObject(h, "Призрак средней балки");
+                    c.SetGhostBit(4, _mapBtn != 1);
+                    EditorUtility.SetDirty(h);
+                    RebuildRegion(h, cx, cx, F, F, cz, cz);
+                    return;
+                }
                 Undo.RecordObject(h, "Средняя балка");
                 c.SetBeam(4, _mapBtn == 1 ? false : !c.BeamRemoved(4));
                 EditorUtility.SetDirty(h);
@@ -480,7 +754,17 @@ namespace CatCooks.Level
                 PaintFitting(h,c,_mapBtn==1);
                 return;
             }
+            if (h.GhostBrush && _mapBtn == 1 && h.Tool != 1)                      // призрачный режим: ПКМ — снять призрак
+            {
+                if (c == null || !c.IsGhost || c.Locked) return;
+                Undo.RecordObject(h, "Из призраков");
+                c.GhostParts = 0; c.GhostBits = 0;
+                EditorUtility.SetDirty(h);
+                RebuildRegion(h, cx, cx, F, F, cz, cz);
+                return;
+            }
             bool erase = _mapBtn == 1 || h.Tool == 1;
+            if (h.GhostBrush && h.GhostTool == 2 && !erase) { Notice("«Отдельные элементы»: щёлкай по полоскам и перекрёсткам (Полоски на карте)."); return; }
             if (erase)
             {
                 if (c == null) return;
@@ -489,9 +773,10 @@ namespace CatCooks.Level
             }
             else
             {
-                if (!CanPlace(h,cx,F,cz) || (c != null && c.Kind==h.Brush && !c.HasPipes)) return;
+                bool same = c != null && c.Kind==h.Brush && !c.HasPipes;
+                if (!CanPlace(h,cx,F,cz) || (same && (!h.GhostBrush || c.GhostParts == h.GhostMask))) return;
                 Undo.RecordObject(h, "Клетка");
-                h.Add(cx, F, cz, h.Brush);
+                PaintCell(h, cx, F, cz);
             }
             EditorUtility.SetDirty(h);
             RebuildRegion(h, cx, cx, F, F, cz, cz);
@@ -831,8 +1116,15 @@ namespace CatCooks.Level
             switch (h.Tool)
             {
                 case 0:
-                    if (shift) { if (c == null) return; Undo.RecordObject(h, "Стереть клетку"); if(!EraseBrush(h,c))return; }
-                    else { if (!CanPlace(h,x,y,z) || (c != null && c.Kind==h.Brush && !c.HasPipes)) return; Undo.RecordObject(h, "Клетка"); h.Add(x, y, z, h.Brush); }
+                    if (shift && h.GhostBrush) { if (c == null || !c.IsGhost || c.Locked) return; Undo.RecordObject(h, "Из призраков"); c.GhostParts = 0; c.GhostBits = 0; }
+                    else if (shift) { if (c == null) return; Undo.RecordObject(h, "Стереть клетку"); if(!EraseBrush(h,c))return; }
+                    else if (h.GhostBrush && h.GhostTool == 2) return;
+                    else
+                    {
+                        bool same = c != null && c.Kind==h.Brush && !c.HasPipes;
+                        if (!CanPlace(h,x,y,z) || (same && (!h.GhostBrush || c.GhostParts == h.GhostMask))) return;
+                        Undo.RecordObject(h, "Клетка"); PaintCell(h, x, y, z);
+                    }
                     break;
                 case 1:
                     if (c == null) return;
@@ -873,7 +1165,7 @@ namespace CatCooks.Level
                     if(!erase && h.FittingBrush && h.Tool==0){
                         var cell=h.Find(x,y,z);
                         if(cell!=null && cell.HasPipes && !cell.Locked)cell.SetPart(h.BrushLine,h.BrushFitting);
-                    }else if (erase) h.Remove(x, y, z); else h.Add(x, y, z, h.Brush);
+                    }else if (erase) h.Remove(x, y, z); else PaintCell(h, x, y, z);
                 }
             EditorUtility.SetDirty(h);
             RebuildRegion(h, x0, x0 + w - 1, y, y, z0, z0 + d - 1);
@@ -941,8 +1233,9 @@ namespace CatCooks.Level
                     CityModuleHouse.Cell n = f.Copy();
                     n.Y = t;
                     n.Locked = false;
-                    if (mx) { n.X = x0 + x1 - f.X; n.PX = f.NX; n.NX = f.PX; n.BeamOff = SwapBits(SwapBits(SwapBits(n.BeamOff, 0, 1), 5, 6), 7, 8); }
-                    if (mz) { n.Z = z0 + z1 - f.Z; n.PZ = f.NZ; n.NZ = f.PZ; n.BeamOff = SwapBits(SwapBits(SwapBits(n.BeamOff, 2, 3), 5, 7), 6, 8); }
+                    if (h.GhostBrush) n.GhostParts = h.GhostMask;                       // призрачный режим: копия — чертёж
+                    if (mx) { n.X = x0 + x1 - f.X; n.PX = f.NX; n.NX = f.PX; n.BeamOff = SwapBits(SwapBits(SwapBits(n.BeamOff, 0, 1), 5, 6), 7, 8); n.GhostBits = SwapBits(SwapBits(SwapBits(SwapBits(n.GhostBits, 0, 1), 5, 6), 7, 8), 9, 10); }
+                    if (mz) { n.Z = z0 + z1 - f.Z; n.PZ = f.NZ; n.NZ = f.PZ; n.BeamOff = SwapBits(SwapBits(SwapBits(n.BeamOff, 2, 3), 5, 7), 6, 8); n.GhostBits = SwapBits(SwapBits(SwapBits(SwapBits(n.GhostBits, 2, 3), 5, 7), 6, 8), 11, 12); }
                     h.Cells.Add(n);
                 }
                 h.Reindex();
@@ -1068,7 +1361,7 @@ namespace CatCooks.Level
             CityModuleHouse.CellKind k = c.Kind;
 
             if(k==CityModuleHouse.CellKind.PipeBranch || k==CityModuleHouse.CellKind.PipeRise){
-                CatCooks.SiteTools.CCGridUtilityBuilder.Build(h,c,cg.transform);return cg;
+                CatCooks.SiteTools.CCGridUtilityBuilder.Build(h,c,cg.transform);return Ghostify(h, c, cg);
             }
             bool shaft=h.ReservedShaft(c.X,c.Y,c.Z);
             // каркас: колонны / балки / плита сверху
@@ -1116,6 +1409,14 @@ namespace CatCooks.Level
                 if (h.AddColliders) AddBoxes(wg);
             }
             CatCooks.SiteTools.CCGridUtilityBuilder.Build(h,c,cg.transform);
+            return Ghostify(h, c, cg);
+        }
+
+        /// <summary>Клетка-призрак: выбранные части — полупрозрачный чертёж, настоящие материалы — в CCGhostCell.</summary>
+        private static GameObject Ghostify(CityModuleHouse h, CityModuleHouse.Cell c, GameObject cg)
+        {
+            if (c.GhostParts != 0 || c.GhostBits != 0)
+                global::CatCooks.Crews.CCGhostCell.Apply(cg, c.GhostParts, c.GhostBits, h.Pitch * 0.5f, global::CatCooks.Crews.EditorTools.CCGhostEditor.GhostMaterial());
             return cg;
         }
 

@@ -243,7 +243,7 @@ namespace CatCooks.Food
             ProductDef def = db != null && prod > 0 ? db.Get((ushort)prod) : null;
             FoodSubstance sub = def != null ? FoodSubstance.Of(def, (FoodState)st) : null;
             // v88: собственная картофельная поверхность на полотне уже содержит весь рельеф.
-            bool potato = _oldHeap != null && _oldHeap.HasPotatoSurface;
+            bool potato = def != null && PotatoSurface.Single(def, (FoodState)st).Stage != PotatoStage.None;
             if (potato || (sub != null && !sub.OwnLook)) sub = null;
             // v18.9: на полотне что-то есть, а профиля нет — сказать, что именно (по разу на продукт)
             if (!potato && cnt > 0 && def != null && sub == null && _noProfileLogged != prod)
@@ -325,7 +325,7 @@ namespace CatCooks.Food
             }
             else if (_sub.Look == SubstanceLook.IceCream) FoodSubstanceMesh.IceCream(_mesh, _dims, _col, seed);   // v23.35: шарики мороженого
             else if (_sub.Look == SubstanceLook.Meringue) FoodSubstanceMesh.MeringueKiss(_mesh, _dims, _col, seed); // v23.51: безе-розочка
-            else FoodSubstanceMesh.ButterSmear(_mesh, _dims, _sub.Curl, _col, seed);     // v18.7: мазок ножом, а не «кубик»
+            else FoodSubstanceMesh.ButterSmear(_mesh, _dims, _sub.Curl, _col, seed, _sub.IsDairyButter);     // v18.7: мазок ножом, а не «кубик»
             FoodSubstanceMesh.SpoilK = 0f;
             Material m = _sub.GetMaterial();
             if (m != null) _mr.sharedMaterial = m;
@@ -435,7 +435,7 @@ namespace CatCooks.Food
                 _prevPos = pos; _prevVel = vel;
                 if (vel.sqrMagnitude > 900f) acc = Vector3.zero;
                 _acc = Vector3.Lerp(_acc, acc, 1f - Mathf.Exp(-dt * 20f));
-                float jig = _sub.Jiggle;
+                float jig = _sub.IsDairyButter ? Mathf.Clamp(_sub.Jiggle, 0.36f, 0.56f) : _sub.Jiggle;
                 Vector2 target = Vector2.ClampMagnitude(new Vector2(-_acc.x, -_acc.z) * 0.006f * jig, 0.25f);
                 float sqT = Mathf.Clamp(-_acc.y * 0.002f * jig, -0.12f, 0.12f);
                 float k = Mathf.Lerp(320f, 90f, jig), damp = Mathf.Lerp(20f, 6f, jig);
@@ -453,6 +453,11 @@ namespace CatCooks.Food
 
                 // капли/крошки с края, когда дёргаешь (только вид)
                 _dripCd -= dt;
+                if (_sub.Salt && _dripCd <= 0f && vel.sqrMagnitude > 0.025f && _acc.sqrMagnitude > 30f)
+                {
+                    _dripCd = 0.48f;
+                    FoodSubstanceFx.SaltDust(pos + Vector3.up * _dims.H, Mathf.Max(_dims.Rx, _dims.Rz), 0.35f);
+                }
                 if (_sub.EdgeDrips && _dripCd <= 0f && _acc.magnitude > _sub.DripShake)
                 {
                     _dripCd = Random.Range(0.12f, 0.3f);
@@ -507,7 +512,8 @@ namespace CatCooks.Food
             Transform hm = _blade.Find("HeapMesh (auto)");
             if (hm == null || _count <= 0) return;
             if (!_axisSet) PickAxis();
-            hm.localRotation = Quaternion.FromToRotation(Vector3.up, _axis);
+            if (_oldHeap != null && _oldHeap.HasPotatoSurface) _oldHeap.AlignPotatoServing(hm, _axis);
+            else hm.localRotation = Quaternion.FromToRotation(Vector3.up, _axis);
         }
 
         private void SetChildRenderer(string child, bool on)

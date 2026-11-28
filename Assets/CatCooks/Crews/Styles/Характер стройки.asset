@@ -1,0 +1,94 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 95fe1760729cf254b83f5530b1b612f9, type: 3}
+  m_Name: "\u0425\u0430\u0440\u0430\u043A\u0442\u0435\u0440 \u0441\u0442\u0440\u043E\u0439\u043A\u0438"
+  m_EditorClassIdentifier: Assembly-CSharp::CatCooks.Crews.CCBuildStyle
+  BuildOrder: 0
+  Tempo: {x: 0.85, y: 1.2}
+  Rules:
+  - Part: 0
+    Cargo: 1
+    Trips: 1
+    Seconds: {x: 3, y: 5}
+    Crew: 1
+    Moves: 0402
+    HelperMove: 4
+    Spot: 1
+    AltSpot: 1
+    AltChance: 0
+    Lift: {x: 0, y: 0}
+  - Part: 1
+    Cargo: 1
+    Trips: 1
+    Seconds: {x: 3.5, y: 5.5}
+    Crew: 1
+    Moves: 0301
+    HelperMove: 4
+    Spot: 0
+    AltSpot: 1
+    AltChance: 0
+    Lift: {x: 0, y: 1.6}
+  - Part: 2
+    Cargo: 2
+    Trips: 1
+    Seconds: {x: 4, y: 6}
+    Crew: 1
+    Moves: 0501
+    HelperMove: 5
+    Spot: 0
+    AltSpot: 1
+    AltChance: 0
+    Lift: {x: 0, y: 0}
+  - Part: 3
+    Cargo: 2
+    Trips: 1
+    Seconds: {x: 7, y: 9}
+    Crew: 1
+    Moves: 0705
+    HelperMove: 7
+    Spot: 0
+    AltSpot: 3
+    AltChance: 0.4
+    Lift: {x: 0, y: 0}
+  - Part: 4
+    Cargo: 3
+    Trips: 2
+    Seconds: {x: 6, y: 8}
+    Crew: 0
+    Moves: 070109
+    HelperMove: 0
+    Spot: 1
+    AltSpot: 2
+    AltChance: 0.3
+    Lift: {x: 0, y: 0}
+  - Part: 5
+    Cargo: 4
+    Trips: 1
+    Seconds: {x: 5, y: 7}
+    Crew: 1
+    Moves: 0609
+    HelperMove: 4
+    Spot: 1
+    AltSpot: 1
+    AltChance: 0
+    Lift: {x: 0, y: 0}
+  - Part: 6
+    Cargo: 5
+    Trips: 1
+    Seconds: {x: 4, y: 6}
+    Crew: 2
+    Moves: 0802
+    HelperMove: 4
+    Spot: 0
+    AltSpot: 1
+    AltChance: 0
+    Lift: {x: 0, y: 1.2}

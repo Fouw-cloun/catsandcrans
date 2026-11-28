@@ -657,9 +657,34 @@ namespace CatCooks.Food
 
         // ───────────────────────── ЖИЗНЬ ─────────────────────────
 
+        private BarrelTroughInterior _barrel;
+        private bool _freshCream;
+
+        private void FitGeneratedTrough()
+        {
+            if (_cookware == null || transform == _cookware.transform) return;
+            _barrel = BarrelTroughInterior.Find(_cookware);
+            if (_barrel == null) return;
+            transform.SetPositionAndRotation(_barrel.Bottom, _barrel.Rotation);
+            _form = Form.Box;
+            _ignoreParentScale = true;
+            _rimInset = _edgeOverlap = 0f;
+            _maxHeight = _barrel.Depth;
+            _boxTaper = null;
+            _halfSize = new Vector2(_barrel.HalfLength, _barrel.WidthAt(_maxHeight));
+            _boxProfile = new Vector4[65];
+            for (int i = 0; i < _boxProfile.Length; i++)
+            {
+                float height = _maxHeight * i / (_boxProfile.Length - 1);
+                _boxProfile[i] = new Vector4(_barrel.HalfLength, _barrel.WidthAt(height), 0f, 0f);
+            }
+            _geomDirty = true;
+        }
+
         private void Awake()
         {
             if (_cookware == null) _cookware = GetComponentInParent<Cookware>();
+            FitGeneratedTrough();
             _lid = GetComponentInParent<PotLidSocket>();
             _mpb = new MaterialPropertyBlock();
             _lumpMpb = new MaterialPropertyBlock();
@@ -1804,7 +1829,7 @@ namespace CatCooks.Food
                     else if (t.Sub.Look == SubstanceLook.Spread) FoodSubstanceMesh.Spread(t.Mesh, dm, t.Sub.Curl * 0.6f, c, seed);
                     else if (t.Sub.Look == SubstanceLook.IceCream) FoodSubstanceMesh.IceCream(t.Mesh, dm, c, seed);
                     else if (t.Sub.Look == SubstanceLook.Meringue) FoodSubstanceMesh.MeringueKiss(t.Mesh, dm, c, seed);
-                    else FoodSubstanceMesh.ButterSmear(t.Mesh, dm, 0f, c, seed);
+                    else FoodSubstanceMesh.ButterSmear(t.Mesh, dm, 0f, c, seed, t.Sub != null && t.Sub.IsDairyButter);
                     FoodSubstanceMesh.SoftHeapScale = softK;
                     FoodSubstanceMesh.SpoilK = 0f;
                     Material m = t.Sub.GetMaterial();
@@ -2445,6 +2470,7 @@ namespace CatCooks.Food
             if (_cookware == null || _products == null) return;
             _liquid = _layer = _floating = _paste = _thick = _ice = _frozenN = _spoiledN = 0;
             _powderN = 0;
+            _freshCream = false;
             _pasteBest = 0; _baseId = 0;
             _slabN = 0;
             _slabThickN = 0;
@@ -2477,6 +2503,8 @@ namespace CatCooks.Food
                 foreach (Entry e in _products)
                 {
                     if (e.Product == null || e.Product.Id != v.Product) continue;
+                    if (_cookware.ViewCount == 1 && e.Product.Title == "Сливки" && !FoodStateInfo.IsSpoiled(v.State))
+                        _freshCream = true;
                     Color col = e.Color.a > 0.01f ? e.Color : e.Product.BaseColor;
                     Role role = e.Role;
                     if (HeapLike(e.Product, v.State, v.Count)) continue;                 // v23: кучкой поверх (Toppings)
@@ -3026,6 +3054,8 @@ namespace CatCooks.Food
                     Material bm = _slabSub.GetMaterial();
                     if (bm != null) want = bm;
                 }
+                if (_freshCream && SurfaceOverride == null && _frozenN == 0)
+                    want = PotatoIngredientStyle.For(PotatoIngredientStyle.Cream) ?? want;
                 if (_mr.sharedMaterial != want) _mr.sharedMaterial = want;
                 if (want != _animeSurfMat)
                 {
@@ -3658,6 +3688,7 @@ namespace CatCooks.Food
             if (!lip && q.y > H - 0.002f) q.y = H - 0.002f;
             if (lip && q.y > _maxHeight - 0.003f) q.y = _maxHeight - 0.003f;
             if (q.y < 0.0015f) q.y = 0.0015f;
+            if (_barrel != null) q = _barrel.Clip(q);
             _vtx[i] = Vector3.Scale(q, toLocal);
             if (_mixP > 0.001f && _tops.Count > 0 && !(Slab || Powder))
             {

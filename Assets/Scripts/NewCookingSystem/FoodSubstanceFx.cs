@@ -9,11 +9,17 @@ namespace CatCooks.Food
     /// </summary>
     public static class FoodSubstanceFx
     {
+        internal static void SaltDust(Vector3 at, float size, float amount)
+        {
+            CCPowderFx.Puff(at, Vector3.up, new Color(0.95f, 0.95f, 1f), Mathf.Clamp(size, 0.025f, 0.22f), amount);
+        }
+
         /// <summary>Зачерпнули (из кучки или на полотно).</summary>
         public static void Scoop(FoodSubstance s, Vector3 at, Color c, float size)
         {
             if (s == null || !Application.isPlaying) return;
-            if (s.DustOnScoop) CCPowderFx.Puff(at, Vector3.up, c, size, 0.7f * s.DustAmount);
+            if (s.Salt) SaltDust(at, size, 0.7f);
+            else if (s.DustOnScoop) CCPowderFx.Puff(at, Vector3.up, c, size, 0.7f * s.DustAmount);
             s.Play(s.ScoopSounds, at);
         }
 
@@ -21,7 +27,8 @@ namespace CatCooks.Food
         public static void Drop(FoodSubstance s, Vector3 at, Color c, float size)
         {
             if (s == null || !Application.isPlaying) return;
-            if (s.DustOnScoop) CCPowderFx.Puff(at, Vector3.up, c, size, 0.5f * s.DustAmount);
+            if (s.Salt) SaltDust(at, size, 0.5f);
+            else if (s.DustOnScoop) CCPowderFx.Puff(at, Vector3.up, c, size, 0.5f * s.DustAmount);
             s.Play(s.DropSounds, at);
         }
 

@@ -28,6 +28,13 @@ namespace CatCooks.Level
             public bool PipeOverlay, PipeVerticalOverlay;
             public int UtilityLine, UtilityFitting;
             public int ColdPart=-1, HotPart=-1, DrainPart=-1;
+            [Tooltip("Призрак: какие части клетки ещё НЕ построены — их ставят коты-строители (биты: 1 колонны, 2 балки, 4 пол, 8 плита, 16 стены, 32 трубы). 0 — клетка готовая")]
+            public int GhostParts;
+            [Tooltip("Призрак по отдельным элементам: 0–3 балка по стороне (+X −X +Z −Z), 4 средняя балка, 5–8 колонна в углу (как BeamOff), 9–12 стена по стороне")]
+            public int GhostBits;
+            public bool IsGhost => GhostParts != 0 || GhostBits != 0;
+            public bool GhostBit(int bit) => (GhostBits & (1 << bit)) != 0;
+            public void SetGhostBit(int bit, bool on) { if (on) GhostBits |= 1 << bit; else GhostBits &= ~(1 << bit); }
             [HideInInspector] public Vector2 ColdAngles, HotAngles, DrainAngles;
             public Vector2 AnglesAt(int line)
             {
@@ -120,6 +127,26 @@ namespace CatCooks.Level
         [HideInInspector] public WallKind WallBrush = WallKind.Brick;
         [HideInInspector] public bool ShowOtherFloors = true;
         [HideInInspector] public int MapW = 10, MapD = 10;
+        [HideInInspector] public bool GhostBrush;               // призрачный режим кисти: всё, что ставишь, — чертёж для котов
+        [HideInInspector] public int GhostMask = GhostAll;      // какие части ставятся призраком
+        [HideInInspector] public int GhostTool;                 // 0 — модули целиком, 1 — достроить недостающее, 2 — отдельные элементы
+        [HideInInspector] public CityHouseGenSettings Gen = new CityHouseGenSettings();
+        public const int GhostAll = 63;
+        public const int GhostWallBit = 9;          // GhostBits: стена стороны s — бит 9+s
+
+        /// <summary>Какие стадии появятся, если клетку типа from «достроить» до to (биты как у GhostParts).</summary>
+        public static int AddedParts(CellKind from, CellKind to)
+        {
+            int m = 0;
+            if (HasColumns(to) && !HasColumns(from)) m |= 1;
+            if (HasBeams(to) && !HasBeams(from)) m |= 2;
+            if (WantsFloor(to) && !WantsFloor(from)) m |= 4;
+            if (HasSlab(to) && !HasSlab(from)) m |= 8;
+            if (to == CellKind.Room && from != CellKind.Room) m |= 16;
+            if (Utility(to) && to != CellKind.Lift && !Utility(from)) m |= 32;
+            return m;
+        }
+        public static readonly string[] GhostPartNames = { "Колонны", "Балки", "Пол", "Плита", "Стены", "Трубы" };
         [HideInInspector] public int EdgeMode;               // карта: полоски = 0 стены, 1 балки   // размер карты в инспекторе (растёт сам под клетки)
 
         [SerializeField, HideInInspector] private float _autoCell = 4f, _autoHeight = 4f, _autoSlabTop = 4f;

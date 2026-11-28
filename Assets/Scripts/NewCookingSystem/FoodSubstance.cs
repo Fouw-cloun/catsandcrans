@@ -157,8 +157,15 @@ namespace CatCooks.Food
         private static bool _warned;
 
         /// <summary>Материал вещества: свой или созданный по виду.</summary>
+        internal bool IsDairyButter => Look == SubstanceLook.Butter && Title == "Сливочное масло";
+
         public Material GetMaterial()
         {
+            if (AnimeHeaps && (IsDairyButter || (Look == SubstanceLook.Crystals && Salt)))
+            {
+                Material illustrated = PotatoIngredientStyle.For(IsDairyButter ? PotatoIngredientStyle.Butter : PotatoIngredientStyle.Salt);
+                if (illustrated != null) return illustrated;
+            }
             if (AnimeHeaps && Look == SubstanceLook.Crystals && Salt)
             {
                 Material sm = SaltMaterial();                                       // v23.64: соль — холодная, матовее сахара

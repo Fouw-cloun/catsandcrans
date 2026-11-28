@@ -203,7 +203,8 @@ namespace CatCooks.Food.Tools
             int seed = base.IsSpawned ? base.ObjectId * 31 + 5 : 3;
             // Кусок (кубик бисквита) лежит на полотне кубиком, а не кучкой
             GameObject piecePrefab = null;
-            bool asPiece = _loadCount.Value > 0 && SpongePiece.TryGetPrefab(_loadProduct.Value, out piecePrefab);
+            bool potatoServing = PotatoSurface.Single(d, (FoodState)_loadState.Value).Stage != PotatoStage.None;
+            bool asPiece = _loadCount.Value > 0 && !potatoServing && SpongePiece.TryGetPrefab(_loadProduct.Value, out piecePrefab);
             ShowBladePiece(asPiece ? piecePrefab : null);
             if (asPiece) { _bladeHeap.Show(0, c, seed); return; }
             if (_loadCount.Value > 0) FoodHeapLook.Apply(_bladeHeap, d, (FoodState)_loadState.Value);
