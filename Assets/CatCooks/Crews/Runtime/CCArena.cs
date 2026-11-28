@@ -95,7 +95,13 @@ namespace CatCooks.Crews
         public static Vector3 CatSpot(Vector3 center, int i, int n)
         {
             float a = (n > 0 ? i / (float)n : 0f) * Mathf.PI * 2f;
-            return SnapDown(center + new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a)) * 1.6f);
+            // v132: не проваливаться в дыру в крыше (клетка без плиты) — только на высоте точки сбора
+            foreach (float r in new[] { 1.6f, 1.0f, 0.5f })
+            {
+                Vector3 p = SnapDown(center + new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a)) * r);
+                if (p.y > center.y - 0.5f && p.y < center.y + 0.8f) return p;
+            }
+            return center;
         }
 
         /// <summary>Поставить группу складов в точку и разложить штабели в ряд.</summary>

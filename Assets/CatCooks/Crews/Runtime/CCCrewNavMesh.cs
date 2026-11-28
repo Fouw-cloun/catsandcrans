@@ -18,12 +18,15 @@ namespace CatCooks.Crews
         public LayerMask Layers = ~0;
         [Tooltip("Обновить не чаще, с")]
         [Min(0.2f)] public float UpdateDelay = 1f;
+        [Tooltip("v113b: ещё и просто раз в столько секунд (в фоне) — подхватит то, что появилось в игре: площадку доставки продуктов, " +
+                 "передвинутые предметы. 0 — только когда коты что-то построили")]
+        [Min(0f)] public float RefreshEvery = 15f;
         public bool Log = true;
 
         private NavMeshData _data;
         private NavMeshDataInstance _instance;
         private AsyncOperation _op;
-        private float _dirtyAt = -1f;
+        private float _dirtyAt = -1f, _nextRefresh;
         private bool _built;
 
         private static bool Server => InstanceFinder.IsServerStarted;
@@ -35,7 +38,8 @@ namespace CatCooks.Crews
                 if (_built) Clear();
                 return;
             }
-            if (!_built) { Build(false); Subscribe(true); return; }
+            if (!_built) { Build(false); Subscribe(true); _nextRefresh = Time.time + Mathf.Min(6f, RefreshEvery > 0f ? RefreshEvery : 6f); return; }
+            if (RefreshEvery > 0f && Time.time >= _nextRefresh && _dirtyAt < 0f) { _nextRefresh = Time.time + RefreshEvery; _dirtyAt = Time.time; }
             if (_dirtyAt >= 0f && Time.time >= _dirtyAt && (_op == null || _op.isDone)) { _dirtyAt = -1f; Build(true); }
         }
 
@@ -70,10 +74,23 @@ namespace CatCooks.Crews
                 NetworkVehicle veh = c.GetComponentInParent<NetworkVehicle>();
                 if (veh != null && veh.GetComponent<Rigidbody>() != null) { sources.RemoveAt(i); continue; }
                 Rigidbody rb = c.GetComponentInParent<Rigidbody>();
-                if (rb != null && !rb.isKinematic) sources.RemoveAt(i);
+                if (rb != null && !rb.isKinematic) { sources.RemoveAt(i); continue; }
+                // v115: меш коллайдера без Read/Write (башня крана, лестницы модели) — в сборке не прочитается и сыпет ошибки.
+                // Кран котам не нужен — убрать; остальное — коробкой по границам коллайдера
+                NavMeshBuildSource src = sources[i];
+                if (src.shape == NavMeshBuildSourceShape.Mesh && src.sourceObject is Mesh m && !m.isReadable)
+                {
+                    if (c.GetComponentInParent<CCWorkCrane>() != null || !(c is Collider col)) { sources.RemoveAt(i); continue; }
+                    Bounds bb = col.bounds;
+                    src.shape = NavMeshBuildSourceShape.Box;
+                    src.sourceObject = null;
+                    src.transform = Matrix4x4.TRS(bb.center, Quaternion.identity, Vector3.one);
+                    src.size = bb.size;
+                    sources[i] = src;
+                }
             }
             NavMeshBuildSettings settings = NavMesh.GetSettingsByID(0);
-            settings.agentRadius = 0.3f; settings.agentHeight = 1.0f; settings.agentClimb = 0.4f; settings.agentSlope = 40f;
+            settings.agentRadius = 0.25f; settings.agentHeight = 1.0f; settings.agentClimb = 0.6f; settings.agentSlope = 45f;   // v129: бортики плит/пола и щели не режут крышу на островки
             var local = new Bounds(Vector3.zero, Size);
             if (_data == null)
             {
@@ -84,7 +101,7 @@ namespace CatCooks.Crews
             if (async) _op = NavMeshBuilder.UpdateNavMeshDataAsync(_data, settings, sources, local);
             else NavMeshBuilder.UpdateNavMeshData(_data, settings, sources, local);
             _built = true;
-            if (Log) Debug.Log($"[Бригады] навмеш {(async ? "обновляется" : "построен")}: источников {sources.Count}", this);
+            if (Log && !async) Debug.Log($"[Бригады] навмеш построен: источников {sources.Count}", this);
         }
 
         private void Clear()

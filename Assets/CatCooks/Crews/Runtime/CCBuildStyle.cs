@@ -70,6 +70,19 @@ namespace CatCooks.Crews
 
         private void Reset() { Rules = Defaults(); }
 
+        /// <summary>v110: правила по умолчанию с новыми инструментами (кувалда, дрель, гвоздепистолет). ⋮ у ассета → «Сбросить правила (v112)».</summary>
+        [ContextMenu("Сбросить правила (v112)")]
+        public void ResetRules()
+        {
+#if UNITY_EDITOR
+            UnityEditor.Undo.RecordObject(this, "Сбросить правила");
+#endif
+            Rules = Defaults();
+#if UNITY_EDITOR
+            UnityEditor.EditorUtility.SetDirty(this);
+#endif
+        }
+
         public static List<CCPartRule> Defaults()
         {
             var l = new List<CCPartRule>();
@@ -82,18 +95,18 @@ namespace CatCooks.Crews
             switch (k)
             {
                 case CCPartKind.Columns:
-                    return new CCPartRule { Part = k, Cargo = CCCargo.Steel, Seconds = new Vector2(3f, 5f), Crew = CCCrewSize.Pair,
-                        Moves = new[] { CCWorkMove.HoldUp, CCWorkMove.Weld }, HelperMove = CCWorkMove.HoldUp, Spot = CCWorkSpot.AtPart };
+                    return new CCPartRule { Part = k, Cargo = CCCargo.Steel, Seconds = new Vector2(6f, 8f), Crew = CCCrewSize.Pair,
+                        Moves = new[] { CCWorkMove.Sledge, CCWorkMove.Weld, CCWorkMove.Grind }, HelperMove = CCWorkMove.HoldUp, Spot = CCWorkSpot.AtPart };
                 case CCPartKind.Beams:
-                    return new CCPartRule { Part = k, Cargo = CCCargo.Steel, Seconds = new Vector2(3.5f, 5.5f), Crew = CCCrewSize.Pair,
-                        Moves = new[] { CCWorkMove.Bolt, CCWorkMove.Hammer }, HelperMove = CCWorkMove.HoldUp, Spot = CCWorkSpot.Inside,
+                    return new CCPartRule { Part = k, Cargo = CCCargo.Steel, Seconds = new Vector2(6f, 8f), Crew = CCCrewSize.Pair,
+                        Moves = new[] { CCWorkMove.Drill, CCWorkMove.Bolt, CCWorkMove.Weld }, HelperMove = CCWorkMove.Bolt, Spot = CCWorkSpot.Inside,
                         Lift = new Vector2(0f, 1.6f) };
                 case CCPartKind.Floor:
-                    return new CCPartRule { Part = k, Cargo = CCCargo.Slab, Seconds = new Vector2(4f, 6f), Crew = CCCrewSize.Pair,
-                        Moves = new[] { CCWorkMove.Kneel, CCWorkMove.Hammer }, HelperMove = CCWorkMove.Kneel, Spot = CCWorkSpot.Inside };
+                    return new CCPartRule { Part = k, Cargo = CCCargo.Slab, Seconds = new Vector2(5f, 7f), Crew = CCCrewSize.Pair,
+                        Moves = new[] { CCWorkMove.Kneel, CCWorkMove.NailGun }, HelperMove = CCWorkMove.Kneel, Spot = CCWorkSpot.Inside };
                 case CCPartKind.Slab:
                     return new CCPartRule { Part = k, Cargo = CCCargo.Slab, Seconds = new Vector2(7f, 9f), Crew = CCCrewSize.Pair,
-                        Moves = new[] { CCWorkMove.Mortar, CCWorkMove.Kneel }, HelperMove = CCWorkMove.Mortar, Spot = CCWorkSpot.Inside,
+                        Moves = new[] { CCWorkMove.Weld, CCWorkMove.Mortar }, HelperMove = CCWorkMove.Mortar, Spot = CCWorkSpot.Inside,
                         AltSpot = CCWorkSpot.OnTop, AltChance = 0.4f };
                 case CCPartKind.WallBrick:
                     return new CCPartRule { Part = k, Cargo = CCCargo.Brick, Trips = 2, Seconds = new Vector2(6f, 8f), Crew = CCCrewSize.Solo,
@@ -101,7 +114,7 @@ namespace CatCooks.Crews
                         AltSpot = CCWorkSpot.Outside, AltChance = 0.3f };
                 case CCPartKind.WallGlass:
                     return new CCPartRule { Part = k, Cargo = CCCargo.Glass, Seconds = new Vector2(5f, 7f), Crew = CCCrewSize.Pair,
-                        Moves = new[] { CCWorkMove.Glaze, CCWorkMove.Measure }, HelperMove = CCWorkMove.HoldUp, Spot = CCWorkSpot.AtPart };
+                        Moves = new[] { CCWorkMove.Glaze, CCWorkMove.Drill, CCWorkMove.Measure }, HelperMove = CCWorkMove.HoldUp, Spot = CCWorkSpot.AtPart };
                 default:
                     return new CCPartRule { Part = CCPartKind.Services, Cargo = CCCargo.Pipes, Seconds = new Vector2(4f, 6f), Crew = CCCrewSize.Random,
                         Moves = new[] { CCWorkMove.Wrench, CCWorkMove.Weld }, HelperMove = CCWorkMove.HoldUp, Spot = CCWorkSpot.Inside,

@@ -41,6 +41,9 @@ namespace CatCooks.Crews
         [Header("Арена: склады, бытовка, коты")]
         [Tooltip("При каждом запуске ставить склады, бытовку и котов на крышу-арену (этаж ищется по дому — дом подрос, всё переедет выше)")]
         public bool AutoArena = true;
+        [Tooltip("v116: у деталей модулей без коллайдера (колонны, балки, плиты, пол, стены) — добавить коробку по мешу, " +
+                 "чтобы игроки и коты в них упирались. Недостроенные — без коллайдера, пока их не поставят")]
+        public bool AutoColliders = true;
         public Transform SiteStocks;
         public Transform DeliveryStocks;
         [Tooltip("Прораб с бытовкой (точка отдыха — его дочерний объект)")]
@@ -189,6 +192,7 @@ namespace CatCooks.Crews
                 {
                     if (p.Renderers.Count == 0) continue;
                     p.Part = PartFor(p);
+                    if (AutoColliders) AddBoxes(cg, p);                           // v116: физичные детали
                     Bounds b = p.Renderers[0].bounds;
                     foreach (Renderer r in p.Renderers) b.Encapsulate(r.bounds);
                     p.Bounds = b;
@@ -212,6 +216,7 @@ namespace CatCooks.Crews
                 p.Built = true; _built++;                                     // SetBuilt ниже посчитает как снятую
                 SetBuilt(p, false, false);                                     // пока сервер не сказал — чертёж
             }
+            if (AutoColliders) HouseBoxes(root);                              // v116: и у готовых клеток дома
             if (_pieces.Count == 0)
                 Debug.LogWarning($"[Стройка] в доме «{House.name}» нет призраков: включи «Призрачный режим» в карте дома и отметь, что строят коты", this);
         }
@@ -441,6 +446,8 @@ namespace CatCooks.Crews
                     for (int dz = -1; dz <= 1; dz++)
                         if ((dx != 0 || dz != 0) && _byCell.TryGetValue(new Vector3Int(p.Cell.x + dx, p.Cell.y, p.Cell.z + dz), out List<Piece> nb))
                             foreach (Piece q in nb) if (q.Stage == CCPieceStage.Columns && !q.Built) return false;
+            if (p.Stage == CCPieceStage.Beams && p.Elem == 4)                     // v113: средняя — после боковых (по ним ходят и на них она ложится)
+                foreach (Piece q in _byCell[p.Cell]) if (q.Stage == CCPieceStage.Beams && q.Elem >= 0 && q.Elem <= 3 && !q.Built) return false;
             var below = new Vector3Int(p.Cell.x, p.Cell.y - 1, p.Cell.z);
             if (_byCell.TryGetValue(below, out List<Piece> under))
                 foreach (Piece q in under) if (q.Stage <= CCPieceStage.Slab && !q.Built) return false;
@@ -496,6 +503,122 @@ namespace CatCooks.Crews
         public Vector3 CellFloor(Vector3Int c) => House.transform.TransformPoint(House.LocalPos(c.x, c.y, c.z));
 
         public bool IsPlanned(Vector3Int c) => _planned.Contains(c);
+
+        // ───────── v116: коллайдеры деталей ─────────
+
+        /// <summary>Коробка по мешу рендера (локальные границы меша — читаются и без Read/Write).</summary>
+        private BoxCollider Box(Renderer r)
+        {
+            // объёмная коробка во всю клетку (общий меш каркаса) закрыла бы клетку целиком — такую не ставим
+            Bounds wb = r.bounds;
+            float P = House != null ? House.Pitch * Mathf.Abs(House.transform.lossyScale.x) : 4f;
+            if (wb.size.x > P * 0.6f && wb.size.z > P * 0.6f && wb.size.y > 0.6f) return null;
+            MeshFilter mf = r.GetComponent<MeshFilter>();
+            Bounds lb;
+            if (mf != null && mf.sharedMesh != null) lb = mf.sharedMesh.bounds;
+            else if (r is SkinnedMeshRenderer sk && sk.sharedMesh != null) lb = sk.sharedMesh.bounds;
+            else return null;
+            if (lb.size.sqrMagnitude < 1e-6f) return null;
+            BoxCollider bc = r.gameObject.AddComponent<BoxCollider>();
+            bc.center = lb.center;
+            bc.size = new Vector3(Mathf.Max(lb.size.x, 0.02f), Mathf.Max(lb.size.y, 0.02f), Mathf.Max(lb.size.z, 0.02f));
+            return bc;
+        }
+
+        /// <summary>Есть ли у рендера свой коллайдер или общий на родителе внутри клетки.</summary>
+        private static bool HasCollider(Renderer r, Transform cell)
+        {
+            for (Transform t = r.transform; t != null && t != cell.parent; t = t.parent)
+                if (t.GetComponent<Collider>() != null) return true;
+            return false;
+        }
+
+        /// <summary>Детали по чертежу: коробки для частей без коллайдера — в список детали (включатся, когда её поставят).</summary>
+        private void AddBoxes(Transform cell, Piece p)
+        {
+            // стены с проёмами (кирпич: двери, окна) коробкой закрыли бы проход — только стекло; трубы — нет
+            // v126: только каркас (колонны, балки) и стекло. Пол и плиты НЕ трогаем: коробка по мешу плиты/пола (бортики, выступы)
+            // поднимала «пол» навмеша и резала крышу на островки — коты не могли никуда дойти
+            if (!(p.Stage == CCPieceStage.Columns || p.Stage == CCPieceStage.Beams || (p.Stage == CCPieceStage.Walls && p.Part == CCPartKind.WallGlass))) return;
+            foreach (Renderer r in p.Renderers)
+            {
+                if (r == null || HasCollider(r, cell)) continue;
+                BoxCollider bc = Box(r);
+                if (bc == null) continue;
+                p.Colliders.Add(bc); p.ColliderOn.Add(true);
+            }
+        }
+
+        /// <summary>Готовые части дома (и уже стоящие части клеток чертежа): каркас, пол, плиты, стены без коллайдеров — коробки.</summary>
+        private void HouseBoxes(Transform root)
+        {
+            float half = House.Pitch * 0.5f;
+            int n = 0;
+            var mine = new HashSet<Renderer>();                                   // детали чертежа — свои коробки уже есть (AddBoxes)
+            foreach (Piece p in _pieces) foreach (Renderer r in p.Renderers) if (r != null) mine.Add(r);
+            foreach (Transform cg in root)
+            {
+                if (!TryCell(cg.name, out Vector3Int c)) continue;
+                foreach (Renderer r in cg.GetComponentsInChildren<Renderer>(true))
+                {
+                    if (mine.Contains(r)) continue;
+                    if (!CCBuildParts.Classify(cg, r.transform, r, half, out CCPieceStage st, out _, out _)) continue;
+                    if ((st != CCPieceStage.Columns && st != CCPieceStage.Beams) || HasCollider(r, cg)) continue;   // v126: только каркас
+                    if (Box(r) != null) n++;
+                }
+            }
+            if (n > 0 && LogBuild) Debug.Log($"[Стройка] «{name}»: коробки-коллайдеры у готовых деталей дома: {n}", this);
+        }
+
+        // ───────── v113: геометрия клеток для монтажников ─────────
+
+        private static readonly List<Piece> s_none = new List<Piece>();
+        public IReadOnlyList<Piece> CellPieces(Vector3Int c) => _byCell.TryGetValue(c, out List<Piece> l) ? l : s_none;
+
+        /// <summary>Полшага клетки в мире, м.</summary>
+        public float HalfPitch => House != null ? House.Pitch * 0.5f * Mathf.Abs(House.transform.lossyScale.x) : 2f;
+
+        /// <summary>Направление стороны клетки в мире: 0 +X, 1 −X, 2 +Z, 3 −Z.</summary>
+        public Vector3 SideDir(int side)
+        {
+            Vector3 l = side == 0 ? Vector3.right : side == 1 ? Vector3.left : side == 2 ? Vector3.forward : Vector3.back;
+            return House != null ? House.transform.TransformDirection(l).normalized : l;
+        }
+
+        public static Vector3Int NextCell(Vector3Int c, int side) =>
+            c + (side == 0 ? new Vector3Int(1, 0, 0) : side == 1 ? new Vector3Int(-1, 0, 0) : side == 2 ? new Vector3Int(0, 0, 1) : new Vector3Int(0, 0, -1));
+
+        /// <summary>v115: сторона клетки — наружу (за ней нет клетки дома: фасад).</summary>
+        public bool Exterior(Vector3Int c, int side)
+        {
+            Vector3Int n = NextCell(c, side);
+            return House != null && House.Find(n.x, n.y, n.z) == null;
+        }
+
+        /// <summary>Плита клетки стоит (готовая в доме или уже положена котами) — по ней можно ходить.</summary>
+        public bool SlabStands(Vector3Int c)
+        {
+            CityModuleHouse.Cell hc = House != null ? House.Find(c.x, c.y, c.z) : null;
+            if (hc == null || !CityModuleHouse.HasSlab(hc.Kind)) return false;
+            if (_byCell.TryGetValue(c, out List<Piece> l)) foreach (Piece q in l) if (q.Stage <= CCPieceStage.Slab && !q.Built) return false;
+            return true;
+        }
+
+        /// <summary>Боковая балка клетки на стороне side стоит (своя или общая с соседом).</summary>
+        public bool BeamStands(Vector3Int c, int side)
+        {
+            int opp = side == 0 ? 1 : side == 1 ? 0 : side == 2 ? 3 : 2;
+            return OneBeam(c, side) || OneBeam(NextCell(c, side), opp);
+        }
+
+        private bool OneBeam(Vector3Int c, int side)
+        {
+            CityModuleHouse.Cell hc = House != null ? House.Find(c.x, c.y, c.z) : null;
+            if (hc == null || !CityModuleHouse.HasBeams(hc.Kind) || hc.BeamRemoved(side)) return false;
+            if (_byCell.TryGetValue(c, out List<Piece> l))
+                foreach (Piece q in l) if (q.Stage == CCPieceStage.Beams && (q.Elem == side || q.Elem < 0) && !q.Built) return false;
+            return true;
+        }
 
         /// <summary>Точка, где кот работает над деталью (мир): по правилу «где стоят» + высота лесов.</summary>
         public Vector3 WorkPoint(Piece p)

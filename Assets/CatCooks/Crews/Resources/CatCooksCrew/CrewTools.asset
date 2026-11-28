@@ -1,0 +1,80 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 39f9473e3959fc94eb30172723f04a18, type: 3}
+  m_Name: CrewTools
+  m_EditorClassIdentifier: Assembly-CSharp::CatCooks.Crews.CCToolKit
+  Tools:
+  - Tool: 10
+    Prefab: {fileID: 3043634818517938668, guid: bf34abd20012ade479aca73cff50d087, type: 3}
+    HoldPos: {x: 0, y: 0, z: 0.05}
+    HoldEuler: {x: 0, y: 0, z: 0}
+    Scale: 1
+    Box: {fileID: 0}
+    BoxHoldPos: {x: 0, y: -0.3, z: 0}
+    BoxHoldEuler: {x: 0, y: 0, z: 0}
+  - Tool: 1
+    Prefab: {fileID: 5802707800079983750, guid: 600710b5aa75d104d940d9b033183718, type: 3}
+    HoldPos: {x: 0, y: 0, z: 0.05}
+    HoldEuler: {x: 0, y: 0, z: 0}
+    Scale: 1
+    Box: {fileID: 0}
+    BoxHoldPos: {x: 0, y: -0.3, z: 0}
+    BoxHoldEuler: {x: 0, y: 0, z: 0}
+  - Tool: 8
+    Prefab: {fileID: 6106680937010712708, guid: a38d6645ce097914c84a84b4ea57c883, type: 3}
+    HoldPos: {x: 0, y: 0, z: 0.05}
+    HoldEuler: {x: 0, y: 0, z: 0}
+    Scale: 1
+    Box: {fileID: 0}
+    BoxHoldPos: {x: 0, y: -0.3, z: 0}
+    BoxHoldEuler: {x: 0, y: 0, z: 0}
+  - Tool: 7
+    Prefab: {fileID: 8962152525702530916, guid: 09b94dcf8af14bc4ba9febe0e564fa93, type: 3}
+    HoldPos: {x: 0, y: 0, z: 0.05}
+    HoldEuler: {x: 0, y: 0, z: 0}
+    Scale: 1
+    Box: {fileID: 0}
+    BoxHoldPos: {x: 0, y: -0.3, z: 0}
+    BoxHoldEuler: {x: 0, y: 0, z: 0}
+  - Tool: 5
+    Prefab: {fileID: 5395633271241732835, guid: 05dd409eb768b8c4986cbf2a5ad199da, type: 3}
+    HoldPos: {x: 0, y: 0, z: 0.05}
+    HoldEuler: {x: 0, y: 0, z: 0}
+    Scale: 1
+    Box: {fileID: 0}
+    BoxHoldPos: {x: 0, y: -0.3, z: 0}
+    BoxHoldEuler: {x: 0, y: 0, z: 0}
+  - Tool: 6
+    Prefab: {fileID: 6585390418473337516, guid: ef0b172c07b78084d9c5f21491688bf2, type: 3}
+    HoldPos: {x: 0, y: 0, z: 0.05}
+    HoldEuler: {x: 0, y: 0, z: 0}
+    Scale: 1
+    Box: {fileID: 3735703279968949496, guid: c62c41d7bb8ab384eb1ea0aaf1cef36b, type: 3}
+    BoxHoldPos: {x: 0, y: -0.3, z: 0}
+    BoxHoldEuler: {x: 0, y: 0, z: 0}
+  - Tool: 4
+    Prefab: {fileID: 6298701443637814092, guid: cefddafdb34877a41960f0a4b876de6a, type: 3}
+    HoldPos: {x: 0, y: 0, z: 0.05}
+    HoldEuler: {x: 0, y: 0, z: 0}
+    Scale: 1
+    Box: {fileID: 0}
+    BoxHoldPos: {x: 0, y: -0.3, z: 0}
+    BoxHoldEuler: {x: 0, y: 0, z: 0}
+  - Tool: 2
+    Prefab: {fileID: 2721359750179534867, guid: 19ad257e502662e49a3c9f92764df15b, type: 3}
+    HoldPos: {x: 0, y: 0, z: 0.05}
+    HoldEuler: {x: 0, y: 0, z: 0}
+    Scale: 1
+    Box: {fileID: 0}
+    BoxHoldPos: {x: 0, y: -0.3, z: 0}
+    BoxHoldEuler: {x: 0, y: 0, z: 0}
+  Ladder: {fileID: 4484603927911325230, guid: db300c38aadc29c4eaa7057ffdc5a7ee, type: 3}

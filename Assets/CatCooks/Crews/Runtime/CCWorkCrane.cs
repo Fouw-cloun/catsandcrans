@@ -32,6 +32,8 @@ namespace CatCooks.Crews
         public List<CCMaterialStock> Pads = new List<CCMaterialStock>();
         [Tooltip("Кот-стропальщик на земле (цепляет груз)")]
         public CCCrewCat Rigger;
+        [Tooltip("v112: возить материал на склад деталей наверху (выкл — только монтаж: деталь с поддона прямо к месту)")]
+        public bool FeedPads = true;
         [Tooltip("Кот-приёмщик на крыше (снимает груз)")]
         public CCCrewCat Receiver;
         [Range(1, 8)] public int LoadUnits = 3;
@@ -55,6 +57,14 @@ namespace CatCooks.Crews
         [Tooltip("Ход каретки от оси башни, м (мир): x — ближе всего, y — дальше всего")]
         public Vector2 TrolleyRange = new Vector2(2f, 14f);
 
+        [Header("Монтаж (v110)")]
+        [Tooltip("Стройка, детали которой кран подаёт к месту (пусто — ближайшая)")]
+        public CCHouseBuild Site;
+        [Tooltip("Над местом монтажа кран ждёт котов на такой высоте над деталью, м")]
+        public float HoverUp = 1.6f;
+        [Tooltip("Медленное опускание на место: доля обычной скорости троса")]
+        [Range(0.05f, 1f)] public float SlowFactor = 0.22f;
+
         [Header("Вид")]
         public Color Paint = new Color(1f, 0.72f, 0.08f);
         [Tooltip("Точки крепления мачты к дому (мир) — по этажам; ставит сборка")]
@@ -66,8 +76,25 @@ namespace CatCooks.Crews
         private readonly SyncVar<float> _rope = new SyncVar<float>(3f);
         private readonly SyncVar<byte> _cargo = new SyncVar<byte>((byte)CCCargo.None);
         private readonly SyncVar<byte> _units = new SyncVar<byte>(0);
+        private readonly SyncVar<int> _instPiece = new SyncVar<int>(-1);      // деталь на крюке (монтаж) — у всех копия детали
 
-        private enum St : byte { Idle, ToPallet, LowerPallet, Hooking, RaisePallet, ToPad, LowerPad, Unhooking, RaisePad }
+        private enum St : byte { Idle, ToPallet, LowerPallet, Hooking, RaisePallet, ToPad, LowerPad, Unhooking, RaisePad,
+                                 InstToPiece, InstDown, InstHover, InstLower, InstDocked }
+
+        /// <summary>Монтаж: где кран сейчас (для котов-монтажников).</summary>
+        public enum InstallState { None, Fetching, Coming, Hover, Lowering, Docked }
+        public InstallState Install { get; private set; }
+        private bool _installing, _instGo, _instRelease;
+        private int _instIdx = -1;
+        private CCHouseBuild _instSite;
+        private float _instTopY, _holdUntil, _instWait;
+        private Transform _clone;
+        private int _shownPiece = -1;
+        private float _cloneDrop;
+
+        public static readonly List<CCWorkCrane> All = new List<CCWorkCrane>();
+        private void OnEnable() { if (!All.Contains(this)) All.Add(this); }
+        private void OnDisable() { All.Remove(this); }
         private St _st;
         private float _t, _wait, _next;
         private CCMaterialStock _from, _to;
@@ -88,6 +115,10 @@ namespace CatCooks.Crews
         private static readonly Dictionary<Color, Material> s_mats = new Dictionary<Color, Material>();
 
         private Vector3 Pivot => _model ? Slew.position : transform.position + Vector3.up * MastHeight;
+        /// <summary>Ось поворота крана (верх башни), мир.</summary>
+        public Vector3 Tower => Pivot;
+        /// <summary>Высота верха троса (выше крюк не поднимется), мир.</summary>
+        public float HookTopY => RopeTopY;
         private float RMin => _model ? TrolleyRange.x : MinRadius;
         private float RMax => _model ? TrolleyRange.y : JibLength;
         private float RopeTopY => _model ? RopeTop.position.y : (_trolleyT != null ? _trolleyT.position.y : Pivot.y);
@@ -140,6 +171,7 @@ namespace CatCooks.Crews
         {
             float top = transform.position.y;
             foreach (CCMaterialStock p in Pads) if (p != null) top = Mathf.Max(top, p.transform.position.y);
+            if (_installing) top = Mathf.Max(top, _instTopY + 1f);
             return Mathf.Max(1.5f, RopeTopY - (top + 3.5f));
         }
 
@@ -181,9 +213,9 @@ namespace CatCooks.Crews
             switch (_st)
             {
                 case St.Idle:
-                    if (Time.time < _next) return;
+                    if (Time.time < _next || Time.time < _holdUntil) return;
                     _next = Time.time + 1f;
-                    TryStartJob();
+                    if (FeedPads) TryStartJob();
                     break;
                 case St.ToPallet:
                     if (!Alive()) return;
@@ -202,14 +234,52 @@ namespace CatCooks.Crews
                         for (int i = 0; i < want; i++) if (_from.ServerTake()) got++;
                         if (got < want) CancelPut(want - got);
                         _n = got;
-                        if (_n == 0) { _st = St.RaisePad; break; }
-                        _cargo.Value = (byte)_from.Cargo; _units.Value = (byte)_n;
+                        if (_n == 0) { if (_installing) EndInstall(); _st = St.RaisePad; break; }
+                        if (_installing) _instPiece.Value = _instIdx;                      // на крюке — сама деталь
+                        else { _cargo.Value = (byte)_from.Cargo; _units.Value = (byte)_n; }
                         Wave(Rigger);
                         _st = St.RaisePallet;
                     }
                     break;
                 case St.RaisePallet:
-                    if (Move(_slew.Value, _trolley.Value, TravelRope(), false)) _st = St.ToPad;
+                    if (Move(_slew.Value, _trolley.Value, TravelRope(), false)) { if (_installing) { _st = St.InstToPiece; Install = InstallState.Coming; } else _st = St.ToPad; }
+                    break;
+                case St.InstToPiece:
+                {
+                    if (!InstAlive()) return;
+                    CCHouseBuild.Piece p = _instSite.Pieces[_instIdx];
+                    Aim(p.Bounds.center, out float s3, out float t3, out _);
+                    if (Move(s3, t3, TravelRope(), true)) _st = St.InstDown;
+                    break;
+                }
+                case St.InstDown:
+                    if (!InstAlive()) return;
+                    if (Move(_slew.Value, _trolley.Value, Mathf.Max(0.5f, DockRope() - HoverUp), false)) { _st = St.InstHover; Install = InstallState.Hover; _instWait = Time.time + 180f; }   // v113: ждёт котов (не опускает сам)
+                    break;
+                case St.InstHover:
+                    if (!InstAlive()) return;
+                    if (_instGo || Time.time > _instWait) { _st = St.InstLower; Install = InstallState.Lowering; }
+                    break;
+                case St.InstLower:
+                {
+                    if (!InstAlive()) return;
+                    float dock = DockRope();
+                    _rope.Value = Mathf.MoveTowards(_rope.Value, dock, HoistSpeed * SlowFactor * Time.deltaTime);
+                    if (Mathf.Abs(_rope.Value - dock) < 0.01f) { _st = St.InstDocked; Install = InstallState.Docked; _instWait = Time.time + 120f; }
+                    break;
+                }
+                case St.InstDocked:
+                    if (_instRelease) { EndInstall(); _st = St.RaisePad; break; }      // коты отцепили — деталь уже стоит
+                    // v123: деталь уже «построена» котами (пристыковали) — это не отмена: ждать, пока отцепят крюк
+                    if (_instSite != null && _instIdx >= 0 && _instIdx < _instSite.Pieces.Count && _instSite.Pieces[_instIdx].Built)
+                    { if (Time.time > _instWait) { EndInstall(); _st = St.RaisePad; } break; }
+                    if (!InstAlive()) return;
+                    if (Time.time > _instWait)
+                    {
+                        if (!_instRelease && _from != null) _from.ServerPut();           // никто не принял — деталь «вернулась» на поддон
+                        EndInstall();
+                        _st = St.RaisePad;
+                    }
                     break;
                 case St.ToPad:
                     if (_to == null) { Drop(); return; }
@@ -305,12 +375,94 @@ namespace CatCooks.Crews
 
         private bool Alive()
         {
-            if (_from != null && _to != null) return true;
+            if (_from != null && (_to != null || _installing)) return true;
             Drop();
             return false;
         }
 
         private void CancelPut(int n) { if (_to != null) for (int i = 0; i < n; i++) _to.ServerCancelPut(); }
+
+        // ───────── монтаж: сервер, API для прораба ─────────
+
+        /// <summary>Свободен для монтажа (не возит материал и не монтирует).</summary>
+        public bool InstallFree => IsServerInitialized && _st == St.Idle && !_installing;
+
+        /// <summary>Подержать кран свободным (прораб собирается дать монтаж) — материал не начинать.</summary>
+        public void ServerHold(float seconds) { _holdUntil = Mathf.Max(_holdUntil, Time.time + seconds); }
+
+        /// <summary>Достаёт ли стрела до точки и хватит ли высоты над ней.</summary>
+        public bool Reaches(Vector3 p, float above = 1.5f)
+        {
+            Vector3 v = p - Pivot; v.y = 0f;
+            float d = v.magnitude;
+            return d >= RMin - 0.3f && d <= RMax + 0.3f && RopeTopY > p.y + above + 1f;
+        }
+
+        public bool HasPallet(CCCargo c)
+        {
+            foreach (CCMaterialStock pal in Pallets)
+                if (pal != null && pal.IsServerInitialized && pal.Cargo == c && pal.Available > 0 && Reaches(pal.transform.position, 0.5f)) return true;
+            return false;
+        }
+
+        /// <summary>Начать монтаж детали: взять её с поддона и принести к месту. false — не может.</summary>
+        public bool ServerBeginInstall(CCHouseBuild site, int piece)
+        {
+            if (!InstallFree || site == null || piece < 0 || piece >= site.Pieces.Count) return false;
+            CCHouseBuild.Piece p = site.Pieces[piece];
+            CCMaterialStock pal = null;
+            foreach (CCMaterialStock x in Pallets)
+                if (x != null && x.IsServerInitialized && x.Cargo == p.Cargo && x.Available > 0 && Reaches(x.transform.position, 0.5f)) { pal = x; break; }
+            if (pal == null || !pal.ServerReserveTake()) return false;
+            _from = pal; _to = null; _n = 1;
+            _installing = true; _instSite = site; _instIdx = piece; _instGo = _instRelease = false;
+            _instTopY = p.Bounds.max.y;
+            Install = InstallState.Fetching;
+            _st = St.ToPallet;
+            if (Rigger != null && !Rigger.Busy) { Rigger.GoTo(_from.ApproachPoint(Rigger.Position, 0)); Rigger.Status = "цепляет деталь: " + p.Label; }
+            if (Log) Debug.Log($"[Кран] «{name}»: монтаж {p.Label}", this);
+            return true;
+        }
+
+        /// <summary>Коты на месте — опускать медленно.</summary>
+        public void ServerInstallGo() { if (_installing) _instGo = true; }
+        /// <summary>Коты отцепили — кран свободен (деталь построена прорабом).</summary>
+        public void ServerInstallRelease() { if (_installing) _instRelease = true; }
+
+        /// <summary>Отмена монтажа (деталь — обратно на поддон, крюк вверх).</summary>
+        public void ServerInstallAbort()
+        {
+            if (!_installing) return;
+            if (_from != null)
+            {
+                if (_instPiece.Value >= 0) _from.ServerPut(); else _from.ServerCancelTake();
+            }
+            EndInstall();
+            _st = St.RaisePad;
+        }
+
+        private void EndInstall()
+        {
+            _installing = false; _instIdx = -1; _instSite = null; _instGo = _instRelease = false;
+            _instPiece.Value = -1; _n = 0;
+            Install = InstallState.None;
+        }
+
+        private bool InstAlive()
+        {
+            if (_installing && _instSite != null && _instIdx >= 0 && _instIdx < _instSite.Pieces.Count && !_instSite.Pieces[_instIdx].Built) return true;
+            if (_installing) { if (_from != null && _instPiece.Value >= 0) _from.ServerPut(); EndInstall(); }
+            _st = St.RaisePad;
+            return false;
+        }
+
+        /// <summary>Длина троса, при которой деталь на крюке стоит ровно на своём месте.</summary>
+        private float DockRope()
+        {
+            CCHouseBuild.Piece p = _instSite.Pieces[_instIdx];
+            float hookY = p.Bounds.center.y + p.Bounds.extents.y + 0.35f;
+            return Mathf.Max(0.5f, RopeTopY - hookY);
+        }
 
         /// <summary>Что-то пропало (склад удалили) — снять брони, крюк вверх.</summary>
         private void Drop()
@@ -429,7 +581,36 @@ namespace CatCooks.Crews
             _hookT.rotation = Quaternion.Euler(0f, _dSlew, 0f);
             _cable.SetPosition(0, top);
             _cable.SetPosition(1, _hookT.position + Vector3.up * 0.5f);
+            if (_shownPiece != _instPiece.Value) ShowClone();
+            if (_clone != null) _clone.position = _hookT.position + Vector3.down * _cloneDrop;
             if (_shownCargo != _cargo.Value || _shownUnits != _units.Value) ShowLoad();
+        }
+
+        private CCHouseBuild SiteForClone()
+        {
+            if (Site != null) return Site;
+            CCHouseBuild best = null; float bd = float.MaxValue;
+            foreach (CCHouseBuild b in CCHouseBuild.All)
+            {
+                if (b == null) continue;
+                float d = (b.transform.position - transform.position).sqrMagnitude;
+                if (d < bd) { bd = d; best = b; }
+            }
+            return best;
+        }
+
+        /// <summary>Копия детали на крюке (у всех): ровно та деталь чертежа, повернута как будет стоять.</summary>
+        private void ShowClone()
+        {
+            _shownPiece = _instPiece.Value;
+            if (_clone != null) Destroy(_clone.gameObject);
+            _clone = null;
+            if (_shownPiece < 0) return;
+            CCHouseBuild site = SiteForClone();
+            if (site == null || _shownPiece >= site.PiecesNow.Count) return;
+            CCHouseBuild.Piece p = site.Pieces[_shownPiece];
+            _clone = CCPartProps.ClonePiece(p, _hookT.parent);
+            _cloneDrop = p.Bounds.extents.y + 0.35f;
         }
 
         private void ShowLoad()
@@ -458,15 +639,26 @@ namespace CatCooks.Crews
 
         private void OnDrawGizmosSelected()
         {
-            Gizmos.color = new Color(1f, 0.75f, 0.1f, 0.6f);
-            Vector3 p = transform.position + Vector3.up * MastHeight;
-            const int seg = 48;
+            // v113: зона досягаемости — кольцо от мин. до макс. вылета у самой стрелы и внизу (куда ставить поддоны доставки)
+            bool model = Slew != null;
+            Vector3 p = model ? Slew.position : transform.position + Vector3.up * MastHeight;
+            float rMin = model ? TrolleyRange.x : MinRadius, rMax = model ? TrolleyRange.y : JibLength;
+            Vector3 g = new Vector3(p.x, transform.position.y + 0.1f, p.z);
+            Gizmos.color = new Color(1f, 0.75f, 0.1f, 0.7f);
+            Ring(p, rMax); Ring(g, rMax);
+            Gizmos.color = new Color(1f, 0.3f, 0.1f, 0.6f);
+            Ring(p, rMin); Ring(g, rMin);
+            Gizmos.DrawLine(g, p);
+        }
+
+        private static void Ring(Vector3 c, float r)
+        {
+            const int seg = 64;
             for (int i = 0; i < seg; i++)
             {
                 float a0 = i * Mathf.PI * 2f / seg, a1 = (i + 1) * Mathf.PI * 2f / seg;
-                Gizmos.DrawLine(p + new Vector3(Mathf.Sin(a0), 0f, Mathf.Cos(a0)) * JibLength, p + new Vector3(Mathf.Sin(a1), 0f, Mathf.Cos(a1)) * JibLength);
+                Gizmos.DrawLine(c + new Vector3(Mathf.Sin(a0), 0f, Mathf.Cos(a0)) * r, c + new Vector3(Mathf.Sin(a1), 0f, Mathf.Cos(a1)) * r);
             }
-            Gizmos.DrawLine(transform.position, p);
         }
     }
 }

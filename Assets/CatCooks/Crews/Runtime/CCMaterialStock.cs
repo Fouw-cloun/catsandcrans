@@ -12,7 +12,9 @@ namespace CatCooks.Crews
         /// <summary>Склад у дома: отсюда берут строители, сюда носят носильщики.</summary>
         Site = 1,
         /// <summary>Поддоны на земле у крана (пополняются сами, как доставка). Берёт только кран — коты-носильщики сюда не ходят.</summary>
-        Ground = 2
+        Ground = 2,
+        /// <summary>v110: куча лёгкого материала у места работы (кирпич, трубы). Ставит прораб по мере нужды, носят подносчики.</summary>
+        Pile = 3
     }
 
     /// <summary>
@@ -35,8 +37,19 @@ namespace CatCooks.Crews
         [Min(0.5f)] public float ApproachRadius = 1.6f;
 
         private readonly SyncVar<int> _count = new SyncVar<int>(0);
+        // v110: переносная куча (Role = Pile): прораб ставит её у места работы и меняет материал
+        private readonly SyncVar<byte> _netCargo = new SyncVar<byte>(255);
+        private readonly SyncVar<Vector3> _netPos = new SyncVar<Vector3>();
+        /// <summary>Сервер: сколько хочет прораб держать в этой куче (носильщики подносят до этого).</summary>
+        [System.NonSerialized] public int Want;
+        /// <summary>Сервер: когда куча последний раз была нужна (пустую и ненужную — убрать).</summary>
+        [System.NonSerialized] public float NeededAt;
+        public bool Mobile => Role == CCStockRole.Pile;
+        /// <summary>Куча стоит у места работы (иначе — «в запасе», пустая и невидимая).</summary>
+        public bool Placed => !Mobile || _netCargo.Value != 255;
         private readonly List<GameObject> _props = new List<GameObject>();
         private float _refillAt;
+        private bool _noRefill;
         private int _reservedOut, _reservedIn;
 
         public int Count => _count.Value;
@@ -54,13 +67,16 @@ namespace CatCooks.Crews
         {
             base.OnStartNetwork();
             _count.OnChange += (a, b, s) => ShowProps();
+            _netCargo.OnChange += (a, b, s) => { if (b != 255 && (CCCargo)b != Cargo) { Cargo = (CCCargo)b; BuildProps(); } };
+            _netPos.OnChange += (a, b, s) => { if (Mobile && _netCargo.Value != 255) transform.position = b; };
+            if (Mobile && _netCargo.Value != 255) { Cargo = (CCCargo)_netCargo.Value; transform.position = _netPos.Value; }
             BuildProps();
         }
 
         public override void OnStartServer()
         {
             base.OnStartServer();
-            _count.Value = Mathf.Clamp(StartCount, 0, Max);
+            _count.Value = Mobile ? 0 : Mathf.Clamp(StartCount, 0, Max);
             _reservedIn = _reservedOut = 0;
             _refillAt = Time.time + RefillSeconds;
         }
@@ -69,7 +85,7 @@ namespace CatCooks.Crews
 
         private void Update()
         {
-            if (!IsServerInitialized || Role == CCStockRole.Site || RefillSeconds <= 0f) return;
+            if (!IsServerInitialized || _noRefill || Role == CCStockRole.Site || Role == CCStockRole.Pile || RefillSeconds <= 0f) return;
             if (Time.time < _refillAt) return;
             _refillAt = Time.time + RefillSeconds;
             if (_count.Value < Max) _count.Value++;
@@ -78,6 +94,37 @@ namespace CatCooks.Crews
         // ───────── сервер: брони и перенос ─────────
 
         public bool ServerReserveTake() { if (!IsServerInitialized || Available <= 0) return false; _reservedOut++; return true; }
+
+        /// <summary>Сервер: куча свободна (пустая, никто ничего не несёт и не берёт).</summary>
+        public bool Idle => _count.Value == 0 && _reservedIn == 0 && _reservedOut == 0;
+        /// <summary>Сервер: сколько уже несут сюда.</summary>
+        public int Incoming => _reservedIn;
+
+        /// <summary>Сервер (v112): опустошить и больше не пополнять (режим «только монтаж»: склады на этаже не нужны).</summary>
+        public void ServerEmpty()
+        {
+            if (!IsServerInitialized) return;
+            _noRefill = true; _reservedIn = _reservedOut = 0;
+            _count.Value = 0;
+        }
+
+        /// <summary>Сервер: поставить кучу у места работы (только пустую).</summary>
+        public bool ServerPlace(Vector3 at, CCCargo c, int want)
+        {
+            if (!IsServerInitialized || !Mobile || !Idle) return false;
+            transform.position = at;
+            _netPos.Value = at;
+            if (Cargo != c || _netCargo.Value == 255) { Cargo = c; _netCargo.Value = (byte)c; BuildProps(); }
+            Want = Mathf.Clamp(want, 1, Max); NeededAt = Time.time;
+            return true;
+        }
+
+        /// <summary>Сервер: убрать пустую кучу «в запас».</summary>
+        public void ServerPark()
+        {
+            if (!IsServerInitialized || !Mobile || !Idle) return;
+            _netCargo.Value = 255; Want = 0;
+        }
         public void ServerCancelTake() { if (_reservedOut > 0) _reservedOut--; }
         /// <summary>Кот снял единицу со штабеля (бронь была).</summary>
         public bool ServerTake()

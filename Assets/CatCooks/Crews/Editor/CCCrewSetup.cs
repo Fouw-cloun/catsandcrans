@@ -22,7 +22,7 @@ namespace CatCooks.Crews.Editor
     ///   котов — из модели «кот с гейм ригом» (из Project, иначе копия из сцены, иначе капсула-заглушка).
     /// В конце раздаёт сетевые id (SceneId) новым объектам — потом сохрани сцену.
     /// </summary>
-    public static class CCCrewSetup
+    public static partial class CCCrewSetup
     {
         private const string GhostPath = "Assets/CatCooks/Crews/Resources/CatCooksCrew/CrewGhost.mat";
 

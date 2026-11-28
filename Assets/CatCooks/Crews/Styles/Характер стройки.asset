@@ -18,9 +18,9 @@ MonoBehaviour:
   - Part: 0
     Cargo: 1
     Trips: 1
-    Seconds: {x: 3, y: 5}
+    Seconds: {x: 6, y: 8}
     Crew: 1
-    Moves: 0402
+    Moves: 0a020e
     HelperMove: 4
     Spot: 1
     AltSpot: 1
@@ -29,10 +29,10 @@ MonoBehaviour:
   - Part: 1
     Cargo: 1
     Trips: 1
-    Seconds: {x: 3.5, y: 5.5}
+    Seconds: {x: 6, y: 8}
     Crew: 1
-    Moves: 0301
-    HelperMove: 4
+    Moves: 0c0302
+    HelperMove: 3
     Spot: 0
     AltSpot: 1
     AltChance: 0
@@ -40,9 +40,9 @@ MonoBehaviour:
   - Part: 2
     Cargo: 2
     Trips: 1
-    Seconds: {x: 4, y: 6}
+    Seconds: {x: 5, y: 7}
     Crew: 1
-    Moves: 0501
+    Moves: 050b
     HelperMove: 5
     Spot: 0
     AltSpot: 1
@@ -53,7 +53,7 @@ MonoBehaviour:
     Trips: 1
     Seconds: {x: 7, y: 9}
     Crew: 1
-    Moves: 0705
+    Moves: 0207
     HelperMove: 7
     Spot: 0
     AltSpot: 3
@@ -75,7 +75,7 @@ MonoBehaviour:
     Trips: 1
     Seconds: {x: 5, y: 7}
     Crew: 1
-    Moves: 0609
+    Moves: 060c09
     HelperMove: 4
     Spot: 1
     AltSpot: 1

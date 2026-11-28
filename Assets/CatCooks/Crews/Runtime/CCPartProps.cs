@@ -68,7 +68,7 @@ namespace CatCooks.Crews
                 foreach (CCHouseBuild.Piece p in b.PiecesNow)
                 {
                     CCCargo c = p.Part == CCPartKind.Beams ? CCCargo.Steel : p.Part == CCPartKind.Slab ? CCCargo.Slab :
-                                p.Part == CCPartKind.WallGlass ? CCCargo.Glass : p.Part == CCPartKind.WallBrick ? CCCargo.Brick : CCCargo.None;
+                                p.Part == CCPartKind.WallGlass ? CCCargo.Glass : CCCargo.None;          // кирпич — лёгкий, носят россыпью (v110)
                     if (c == CCCargo.None || _tpl.ContainsKey(c)) continue;
                     if (c == CCCargo.Steel && (p.Elem < 0 || p.Elem > 4)) continue;           // одна балка, не вся стадия
                     Renderer[] rs = CCHouseBuild.RenderersOf(p);
@@ -102,6 +102,35 @@ namespace CatCooks.Crews
                 if (slab != null && !_tpl.ContainsKey(CCCargo.Slab)) Keep(CCCargo.Slab, "Плита", slab.transform);
                 Object.Destroy(bulk);
             }
+        }
+
+        /// <summary>
+        /// Копия детали чертежа (меши и настоящие материалы) — для крюка крана: опорная точка — центр детали,
+        /// повороты частей мировые (как будет стоять в доме). Без коллайдеров и скриптов.
+        /// </summary>
+        public static Transform ClonePiece(CCHouseBuild.Piece p, Transform parent)
+        {
+            var root = new GameObject("Деталь на крюке: " + p.Label).transform;
+            root.SetParent(parent, false);
+            root.position = p.Bounds.center;
+            root.rotation = Quaternion.identity;
+            Vector3 ls = root.lossyScale;
+            root.localScale = new Vector3(root.localScale.x / Mathf.Max(1e-4f, ls.x), root.localScale.y / Mathf.Max(1e-4f, ls.y), root.localScale.z / Mathf.Max(1e-4f, ls.z));
+            Renderer[] rs = CCHouseBuild.RenderersOf(p);
+            for (int i = 0; i < rs.Length; i++)
+            {
+                Renderer r = rs[i];
+                var mf = r != null ? r.GetComponent<MeshFilter>() : null;
+                if (mf == null || mf.sharedMesh == null) continue;
+                var g = new GameObject(r.name, typeof(MeshFilter), typeof(MeshRenderer));
+                g.transform.SetPositionAndRotation(r.transform.position, r.transform.rotation);
+                g.transform.localScale = r.transform.lossyScale;
+                g.transform.SetParent(root, true);
+                g.GetComponent<MeshFilter>().sharedMesh = mf.sharedMesh;
+                Material[] mats = CCHouseBuild.MaterialsOf(p, i);
+                g.GetComponent<MeshRenderer>().sharedMaterials = mats != null && mats.Length > 0 ? mats : r.sharedMaterials;
+            }
+            return root;
         }
 
         private static GameObject Spawn(GameObject prefab, float scale)

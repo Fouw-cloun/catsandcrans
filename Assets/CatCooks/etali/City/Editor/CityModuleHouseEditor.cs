@@ -411,7 +411,23 @@ namespace CatCooks.Level
                 }
             }
             bool complete = h.GhostTool == 1 || h.Brush == CityModuleHouse.CellKind.Slab;          // плита — всегда «достроить»
-            if (h.GhostBrush && complete && c != null && c.Kind == brush) { Notice("Достроить: выбери модуль полнее, чем стоит в клетке."); return c; }
+            if (h.GhostBrush && complete && c != null && c.Kind == brush)
+            {
+                if (!c.Locked && RestoreRemoved(h, c) > 0) return c;                 // v111: тот же модуль — вернуть убранные балки/колонны призраком
+                Notice("Достроить: выбери модуль полнее, чем стоит в клетке.");
+                return c;
+            }
+            if (h.GhostBrush && complete && c != null && !CityModuleHouse.Utility(brush) && !CityModuleHouse.Utility(c.Kind))
+            {
+                // v111: «достроить» только ДОБАВЛЯЕТ — модуль беднее (Комната → Каркас) клетку не трогает (раньше срезал готовые стены и плиту)
+                int add = CityModuleHouse.AddedParts(c.Kind, brush), lost = CityModuleHouse.AddedParts(brush, c.Kind) & ~32;
+                if (add == 0 || lost != 0)
+                {
+                    Notice($"Достроить: «{CityModuleHouse.KindName(brush)}» не полнее, чем «{CityModuleHouse.KindName(c.Kind)}» — клетку не трогаю.\n" +
+                           "Порядок: Колонны → Каркас → Каркас+плита → Комната.");
+                    return c;
+                }
+            }
             if (c != null && c.Kind != brush && !CityModuleHouse.Utility(brush) && (!h.GhostBrush || complete)) { Upgrade(h, c, brush); return c; }
             c = h.Add(x, y, z, brush);
             if (h.GhostBrush && c != null && !c.Locked) c.GhostParts = GhostMaskOf(h);
@@ -430,15 +446,58 @@ namespace CatCooks.Level
             int add = CityModuleHouse.AddedParts(from, to);
             int m = add & GhostMaskOf(h);
             c.GhostParts = oldGhost | m;
-            if (m == 0) Notice(add == 0 ? "Достраивать нечего: в новом модуле нет новых частей." : "Новые части не выбраны в «Строят коты» — поставлены готовыми.");
+            int back = RestoreRemoved(h, c);                                      // v111: убранные для вида балки/колонны — тоже достроить
+            if (m == 0 && back == 0) Notice(add == 0 ? "Достраивать нечего: в новом модуле нет новых частей." : "Новые части не выбраны в «Строят коты» — поставлены готовыми.");
+        }
+
+        /// <summary>v111. «Достроить»: балки и колонны, убранные в обычном редакторе (для вида недостроя), вернуть — призраком,
+        /// чтобы их поставили коты (если «Балки»/«Колонны» выбраны в «Строят коты»). Общие балки и колонны — и у соседей. Сколько вернул.</summary>
+        private static int RestoreRemoved(CityModuleHouse h, CityModuleHouse.Cell c)
+        {
+            if (c == null || c.BeamOff == 0) return 0;
+            int mask = GhostMaskOf(h), n = 0;
+            if ((mask & 2) != 0 && CityModuleHouse.HasBeams(c.Kind))
+            {
+                int[] dx = { 1, -1, 0, 0 }, dz = { 0, 0, 1, -1 }, opp = { 1, 0, 3, 2 };
+                for (int s = 0; s < 4; s++)
+                {
+                    if (!c.BeamRemoved(s)) continue;
+                    c.SetBeam(s, false); c.SetGhostBit(s, true); n++;
+                    CityModuleHouse.Cell nb = h.Find(c.X + dx[s], c.Y, c.Z + dz[s]);
+                    if (nb != null && !nb.Locked && nb.BeamRemoved(opp[s])) { nb.SetBeam(opp[s], false); nb.SetGhostBit(opp[s], true); }
+                }
+                if (c.BeamRemoved(4)) { c.SetBeam(4, false); c.SetGhostBit(4, true); n++; }
+            }
+            if ((mask & 1) != 0 && CityModuleHouse.HasColumns(c.Kind))
+                for (int b = 5; b <= 8; b++)
+                {
+                    if (!c.BeamRemoved(b)) continue;
+                    int sx = ((b - 5) & 1) == 0 ? 1 : -1, sz = ((b - 5) & 2) == 0 ? 1 : -1;
+                    int i = c.X + (sx > 0 ? 1 : 0), j = c.Z + (sz > 0 ? 1 : 0);
+                    int[] gx = { i - 1, i, i - 1, i }, gz = { j - 1, j - 1, j, j }, gsx = { 1, -1, 1, -1 }, gsz = { 1, 1, -1, -1 };
+                    for (int k = 0; k < 4; k++)
+                    {
+                        CityModuleHouse.Cell gc = h.Find(gx[k], c.Y, gz[k]);
+                        if (gc == null || gc.Locked) continue;
+                        int cb = CityModuleHouse.Cell.CornerBit(gsx[k], gsz[k]);
+                        if (gc.BeamRemoved(cb)) gc.SetBeam(cb, false);
+                    }
+                    c.SetGhostBit(b, true); n++;
+                }
+            if (n > 0)
+            {
+                Notice($"Достроить: вернул призраком убранные элементы — {n} (балки/колонны поставят коты).");
+                RebuildRegion(h, c.X - 1, c.X + 1, c.Y, c.Y, c.Z - 1, c.Z + 1);
+            }
+            return n;
         }
 
         /// <summary>Призрак отдельного элемента у двух соседних клеток (балка/стена — общая полоса, у каждой своя сторона).</summary>
         private static void GhostEdge(CityModuleHouse h, CityModuleHouse.Cell a, int bitA, CityModuleHouse.Cell b, int bitB, bool on)
         {
             Undo.RecordObject(h, on ? "Призрак элемента" : "Снять призрак элемента");
-            if (a != null && !a.Locked) a.SetGhostBit(bitA, on);
-            if (b != null && !b.Locked) b.SetGhostBit(bitB, on);
+            if (a != null && !a.Locked) { a.SetGhostBit(bitA, on); if (on && bitA < 4) a.SetBeam(bitA, false); }
+            if (b != null && !b.Locked) { b.SetGhostBit(bitB, on); if (on && bitB < 4) b.SetBeam(bitB, false); }
             EditorUtility.SetDirty(h);
         }
 
@@ -550,8 +609,9 @@ namespace CatCooks.Level
                         if (c.GhostParts != 0)
                         {
                             DrawGhostCell(r, c, cs >= 26f ? KindShort[(int)c.Kind] : KindShort[(int)c.Kind].Substring(0, 1), cs);
-                            if (h.EdgeMode == 1 && CityModuleHouse.HasBeams(c.Kind) && !c.BeamRemoved(4))
-                                EditorGUI.DrawRect(new Rect(r.x + 3, r.center.y - 2, r.width - 6, 4), GhostCol);
+                            if (h.EdgeMode == 1 && CityModuleHouse.HasBeams(c.Kind) && !c.BeamRemoved(4))      // v111: синяя — только если балку строят коты
+                                EditorGUI.DrawRect(new Rect(r.x + 3, r.center.y - 2, r.width - 6, 4),
+                                    (c.GhostParts & 2) != 0 || c.GhostBit(4) ? GhostCol : new Color(0.9f, 0.3f, 0.22f));
                             continue;
                         }
                         EditorGUI.DrawRect(r, CityModuleHouse.KindColor(c.Kind));
@@ -678,7 +738,10 @@ namespace CatCooks.Level
                     for (int k = 0; k < 4; k++)
                     {
                         CityModuleHouse.Cell gc = h.Find(gx[k], F, gz[k]);
-                        if (gc != null && !gc.Locked) gc.SetGhostBit(CityModuleHouse.Cell.CornerBit(gsx[k], gsz[k]), on);
+                        if (gc == null || gc.Locked) continue;
+                        int cb = CityModuleHouse.Cell.CornerBit(gsx[k], gsz[k]);
+                        gc.SetGhostBit(cb, on);
+                        if (on) gc.SetBeam(cb, false);                          // v111: убранная для вида колонна — вернуть призраком
                     }
                     EditorUtility.SetDirty(h);
                     RebuildRegion(h, i - 1, i, F, F, j - 1, j);
@@ -740,6 +803,7 @@ namespace CatCooks.Level
                     if (c.Locked) return;
                     Undo.RecordObject(h, "Призрак средней балки");
                     c.SetGhostBit(4, _mapBtn != 1);
+                    if (_mapBtn != 1) c.SetBeam(4, false);                         // v111: убранная для вида — вернуть призраком
                     EditorUtility.SetDirty(h);
                     RebuildRegion(h, cx, cx, F, F, cz, cz);
                     return;
@@ -774,7 +838,7 @@ namespace CatCooks.Level
             else
             {
                 bool same = c != null && c.Kind==h.Brush && !c.HasPipes;
-                if (!CanPlace(h,cx,F,cz) || (same && (!h.GhostBrush || c.GhostParts == h.GhostMask))) return;
+                if (!CanPlace(h,cx,F,cz) || (same && (!h.GhostBrush || (c.GhostParts == h.GhostMask && (c.BeamOff == 0 || h.GhostTool != 1))))) return;
                 Undo.RecordObject(h, "Клетка");
                 PaintCell(h, cx, F, cz);
             }
