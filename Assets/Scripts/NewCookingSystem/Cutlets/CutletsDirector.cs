@@ -390,6 +390,11 @@ namespace CatCooks.Food
             // v30: набух в молоке (стал больше) — темнее, мокрый
             if (!_tintBase.TryGetValue(p, out Vector3 b0)) { b0 = p.transform.localScale; _tintBase[p] = b0; }
             float wet = p.State == FoodState.PileSwollen ? 1f : b0.x > 1e-4f ? Mathf.Clamp01((p.transform.localScale.x / b0.x - 1f) / Swell) : 0f;
+            if (wet > .001f && !FoodStateInfo.IsSpoiled(p.State) && p.State != FoodState.Frozen)
+            {
+                if (!p.TryGetComponent(out CutletSoakLook look)) look = p.gameObject.AddComponent<CutletSoakLook>();
+                look.SetWet(p,wet);
+            }
             Color col = Color.Lerp(CrumbColor, WetCrumbColor, wet);
             if (_mpb == null) _mpb = new MaterialPropertyBlock();
             foreach (Renderer r in p.GetComponentsInChildren<Renderer>())

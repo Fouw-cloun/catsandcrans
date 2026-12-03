@@ -44,6 +44,8 @@ namespace CatCooks.Crews
         [Tooltip("v116: у деталей модулей без коллайдера (колонны, балки, плиты, пол, стены) — добавить коробку по мешу, " +
                  "чтобы игроки и коты в них упирались. Недостроенные — без коллайдера, пока их не поставят")]
         public bool AutoColliders = true;
+        [Tooltip("v136: деталь «падает» на место с 0.8 м, когда её построили. Выключено — встаёт ровно туда, где её держал кран (без эффекта «появилась сама»)")]
+        public bool PopAnimation = false;
         public Transform SiteStocks;
         public Transform DeliveryStocks;
         [Tooltip("Прораб с бытовкой (точка отдыха — его дочерний объект)")]
@@ -345,6 +347,14 @@ namespace CatCooks.Crews
             if (LogBuild) Debug.Log(sb.ToString(), this);
         }
 
+        /// <summary>v133: сервер — задать порядок стройки (прораб в режиме «только монтаж» ставит «клетка за клеткой»).</summary>
+        public void ServerSetOrder(CCBuildStyle.Order o)
+        {
+            if (!IsServerInitialized || o == CCBuildStyle.Order.Auto || _order == o) return;
+            _order = o;
+            if (LogBuild) Debug.Log($"[Стройка] «{name}»: порядок — {OrderName(o)} (задал прораб)", this);
+        }
+
         public static string OrderName(CCBuildStyle.Order o)
         {
             switch (o)
@@ -369,8 +379,75 @@ namespace CatCooks.Crews
             return _ghostRuntime;
         }
 
+        // ───────── v140: стена растёт по рядам, пока её кладут (у всех) ─────────
+
+        private readonly Dictionary<Transform, Vector3> _homeScale = new Dictionary<Transform, Vector3>();
+
+        /// <summary>Сервер: какая доля стены уже выложена (0…1). Видно всем; когда деталь построят — встанет целиком.</summary>
+        public void ServerWallProgress(int piece, float k)
+        {
+            if (!IsServerInitialized || piece < 0 || piece >= _pieces.Count) return;
+            RpcWallProgress(piece, Mathf.Clamp01(k));
+        }
+
+        [ObserversRpc(BufferLast = true)]
+        private void RpcWallProgress(int piece, float k) => ApplyProgress(piece, k);
+
+        private void ApplyProgress(int i, float k)
+        {
+            if (i < 0 || i >= _pieces.Count) return;
+            Piece p = _pieces[i];
+            if (p.Built) return;
+            // v141: стена «Кладка» (ряды «Кирпичи»/«Раствор») — показывать ряды снизу вверх, а не растягивать
+            bool rows = false;
+            foreach (Renderer r0 in p.Renderers) if (r0 != null && (r0.name == "Кирпичи" || r0.name == "Раствор")) { rows = true; break; }
+            if (rows)
+            {
+                float y0 = p.Bounds.min.y, hgt = Mathf.Max(0.01f, p.Bounds.size.y);
+                for (int n = 0; n < p.Renderers.Count; n++)
+                {
+                    Renderer r = p.Renderers[n];
+                    if (r == null) continue;
+                    Transform row = r.transform.parent != null ? r.transform.parent : r.transform;
+                    bool show = k > 0.001f && (row.position.y - y0) / hgt < k;
+                    if (show)
+                    {
+                        if (n < p.MatList.Count && p.MatList[n] != null) r.sharedMaterials = p.MatList[n];
+                        r.shadowCastingMode = n < p.ShadowList.Count ? p.ShadowList[n] : ShadowCastingMode.On;
+                    }
+                    r.enabled = show;
+                }
+                return;
+            }
+            for (int n = 0; n < p.Renderers.Count; n++)
+            {
+                Renderer r = p.Renderers[n];
+                if (r == null) continue;
+                Transform t = r.transform;
+                if (!_homeScale.ContainsKey(t)) _homeScale[t] = t.localScale;
+                Vector3 home = _homeScale[t];
+                if (k <= 0.001f) { t.localScale = home; r.enabled = false; continue; }
+                // растёт вверх (по мировой вертикали): найти локальную ось, которая смотрит вверх
+                Vector3 up = t.InverseTransformDirection(Vector3.up);
+                Vector3 s = home;
+                float ax = Mathf.Abs(up.x), ay = Mathf.Abs(up.y), az = Mathf.Abs(up.z);
+                if (ay >= ax && ay >= az) s.y = home.y * k; else if (ax >= az) s.x = home.x * k; else s.z = home.z * k;
+                t.localScale = s;
+                if (n < p.MatList.Count && p.MatList[n] != null) r.sharedMaterials = p.MatList[n];
+                r.shadowCastingMode = n < p.ShadowList.Count ? p.ShadowList[n] : ShadowCastingMode.On;
+                r.enabled = true;
+            }
+        }
+
+        private void RestoreScale(Piece p)
+        {
+            foreach (Renderer r in p.Renderers)
+                if (r != null && _homeScale.TryGetValue(r.transform, out Vector3 home)) r.transform.localScale = home;
+        }
+
         private void SetBuilt(Piece p, bool built, bool animate)
         {
+            RestoreScale(p);                                                    // v140: недоложенная стена — в полный размер
             bool was = p.Built;
             p.Built = built;
             if (was != built) { _built += built ? 1 : -1; Left(p.Cell.y)[(int)p.Stage] += built ? -1 : 1; }
@@ -390,7 +467,7 @@ namespace CatCooks.Crews
                 else r.enabled = false;
             }
             for (int i = 0; i < p.Colliders.Count; i++) if (p.Colliders[i] != null) p.Colliders[i].enabled = built && p.ColliderOn[i];
-            if (built && !was && animate) StartCoroutine(Pop(p));
+            if (built && !was && animate && PopAnimation) StartCoroutine(Pop(p));
         }
 
         /// <summary>Деталь «опускается на место» сверху с лёгким пружинящим дожимом.</summary>
@@ -496,6 +573,8 @@ namespace CatCooks.Crews
             if (_claims.TryGetValue(i, out object w) && w != worker) return false;
             _claims.Remove(i);
             _done[i] = 1;
+            // v136: кто поставил — чтобы было видно, если что-то «появилось само»
+            if (LogBuild) Debug.Log($"[Стройка] {(worker == null ? "САМО (ниже пола котов, без крана)" : "краном, бригада")}: {_pieces[i].Label}", this);
             return true;
         }
 
@@ -656,7 +735,7 @@ namespace CatCooks.Crews
             if (Input.GetKeyDown(DebugBuildKey))
             {
                 int i = ServerPickNearest(transform.position);
-                if (i >= 0) { _claims.Remove(i); _done[i] = 1; } else Debug.Log("[Стройка] нечего строить: всё готово или ждёт стадий ниже", this);
+                if (i >= 0) { _claims.Remove(i); _done[i] = 1; Debug.LogWarning($"[Стройка] Num+ (отладка): поставлено без котов — {_pieces[i].Label}", this); } else Debug.Log("[Стройка] нечего строить: всё готово или ждёт стадий ниже", this);
             }
             if (Input.GetKeyDown(DebugResetKey))
             {

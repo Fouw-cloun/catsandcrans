@@ -115,7 +115,7 @@ namespace CatCooks.Food
                 float c1, k1, c2, k2;
                 CapField(x / R * ls1 + cx1, z / R * ls1 + cz1, 0.55f, 0, out c1, out k1);
                 CapField(x / R * ls2 + cz1, z / R * ls2 + cx1, 0.7f, 13, out c2, out k2);
-                y += (c1 * (R / ls1) * 0.45f + c2 * (R / ls2) * 0.35f) * inner * (mound ? 1f : 0.5f);
+                y += (c1 * Mathf.Min(R / ls1,d.H*.42f) * .83f + c2 * Mathf.Min(R / ls2,d.H*.28f) * .68f) * inner * (mound ? 1f : 0.5f);
                 float c3, k3;
                 CapField(x / R * ls3 + cx1 * 1.7f, z / R * ls3 + cz1 * 1.3f, p3, 27, out c3, out k3);
                 y += c3 * (R / ls3) * g3 * inner * (mound ? 1f : 0.5f);
@@ -379,12 +379,7 @@ namespace CatCooks.Food
         /// </summary>
         public static void Butter(Mesh m, Dims d, float curl, int smears, float smearDepth, Color col, int seed, bool sliced = false)
         {
-            if (sliced)
-            {
-                ButterPat(m, d, Mathf.Max(0.42f, curl), col, seed, 1.12f, true);
-                return;
-            }
-            ButterCubes(m, d, col, seed, true);                                         // v23.12: мягкие кубики горкой
+            ButterCubes(m, d, col, seed, true, enlargeMound: !sliced);
         }
 
         /// <summary>v23.9: МАСЛО НА ПОЛОТНЕ — тонкий брусок-пластинка с бороздками (без стружки).</summary>
@@ -568,24 +563,19 @@ namespace CatCooks.Food
 
         public static void ButterSmear(Mesh m, Dims d, float curl, Color col, int seed, bool sliced = false)
         {
-            if (sliced)
-            {
-                ButterPat(m, d, Mathf.Max(0.62f, curl), col, seed, 0.88f, true);
-                return;
-            }
-            ButterCubes(m, d, col, seed, false);
+            ButterCubes(m, d, col, seed, false, enlargeMound: !sliced);
         }
 
         /// <summary>
         /// v23.12: МАСЛО — МЯГКИЕ КУБИКИ: на полу горка из 4–5 кубиков (3 внизу, 1–2 сверху наискосок),
         /// на полотне — 2–3 кубика рядом. Края скруглены, низ чуть шире (масло мягкое, чуть «осело»).
         /// </summary>
-        private static void ButterCubes(Mesh m, Dims d, Color col, int seed, bool pile)
+        private static void ButterCubes(Mesh m, Dims d, Color col, int seed, bool pile, bool enlargeMound)
         {
             Begin();
             var rnd = new System.Random(seed);
             bool mound = d.Edge <= 0.001f;
-            if (mound) d = SoftScaled(d);                                               // v23.24: кубики масла в 3 раза крупнее
+            if (mound && enlargeMound) d = SoftScaled(d);
             float Rm = Mathf.Min(d.Rx, d.Rz);
             float baseY = mound ? 0f : d.H * d.Edge;
             // v23.13: кубики помельче и побольше, лежат неряшливо — криво, друг на друге

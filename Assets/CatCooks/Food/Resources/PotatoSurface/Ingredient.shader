@@ -30,6 +30,7 @@ Shader "CatCooks/Food/Potato Ingredients"
                 o.local=v.pos.xyz; o.tint=v.color; o.fog=ComputeFogFactor(o.pos.z);
                 return o;
             }
+            #include "Assets/Scripts/NewCookingSystem/KitchenLiquidInk.hlsl"
             half4 frag(Interpolator i):SV_Target
             {
                 half3 n=normalize(i.normal);
@@ -58,11 +59,9 @@ Shader "CatCooks/Food/Potato Ingredients"
                     shade=half3(.85,.72,.61); middle=half3(.99,.886,.71); lit=half3(1,.965,.86);
                     // A broken crescent reflection crossing the moving milk surface.
                     float2 p=i.local.xz;
-                    float arc=sin(p.x*5.2+1.35*sin(p.y*3.3+_Time.y*.32)+p.y*1.8);
-                    half ribbon=smoothstep(.91,.975,arc)*smoothstep(-.12,.58,cos(p.y*4.5-p.x*1.7));
-                    float wash=sin(p.x*3.7+1.38*sin(p.y*3.4+_Time.y*.27)+p.y*2.4);
-                    milkFold=smoothstep(.46,.94,wash)*(.55h+.45h*smoothstep(-.6,.48,cos(p.y*3.6+p.x)));
-                    shine=.54h*ribbon+.42h*smoothstep(.90,.96,spec);
+                    float2 ink=CCKitchenInk(p,_Time.y*.64,0);
+                    milkFold=ink.x; shine=ink.y*.88;
+
                 }
                 half3 rgb=lerp(shade,middle,smoothstep(.22,.38,broad));
                 rgb=lerp(rgb,lit,smoothstep(.64,.78,broad));

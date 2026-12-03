@@ -21,6 +21,7 @@ namespace CatCooks.Food
         private void Awake()
         {
             _fp = GetComponent<FoodPiece>();
+            MorsArt.DressHandful(gameObject);
             _base = transform.localScale;
         }
 

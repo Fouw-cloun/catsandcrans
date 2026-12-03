@@ -31,6 +31,7 @@ namespace CatCooks.Crews
         private static readonly HashSet<Rigidbody> _known = new HashSet<Rigidbody>();
         private static float _nextScan;
         private static int _frame = -1;
+        private const float MaxCarve = 6f;                      // v133: больше — не вырезать в навмеше (обходят на ходу)
 
         public static IReadOnlyList<Hazard> All => _all;
 
@@ -99,7 +100,20 @@ namespace CatCooks.Crews
                     Vehicle = vehicle, Big = big, Radius = Mathf.Max(0.15f, horiz * 0.5f), Height = b.size.y,
                     Pos = rb.worldCenterOfMass
                 };
-                if (big) AddObstacle(h.Root, b);
+                if (big)
+                {
+                    // v133: вырезать в навмеше — только сам корпус (коллайдеры этого тела) и не больше 6 м.
+                    // Раньше коробка охватывала все дочерние коллайдеры (стрела автокрана, ковш, кабели…) и вырезала полкрыши —
+                    // коты оказывались на «островках». Крупное — коты обходят «на ходу» рефлексами.
+                    bool anyOwn = false; Bounds own = default;
+                    foreach (Collider c in cols)
+                    {
+                        if (c.attachedRigidbody != rb) continue;
+                        if (!anyOwn) { own = c.bounds; anyOwn = true; } else own.Encapsulate(c.bounds);
+                    }
+                    if (anyOwn && Mathf.Max(own.size.x, own.size.z) <= MaxCarve) AddObstacle(h.Root, own);
+                    else if (anyOwn) Debug.Log($"[Бригады] «{h.Root.name}» {own.size.x:0.0}×{own.size.z:0.0} м — не вырезаю в навмеше (больше {MaxCarve} м), коты обходят на ходу");
+                }
                 _all.Add(h);
             }
         }

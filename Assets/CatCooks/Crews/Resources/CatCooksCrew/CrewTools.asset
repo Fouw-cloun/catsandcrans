@@ -77,4 +77,12 @@ MonoBehaviour:
     Box: {fileID: 0}
     BoxHoldPos: {x: 0, y: -0.3, z: 0}
     BoxHoldEuler: {x: 0, y: 0, z: 0}
+  - Tool: 11
+    Prefab: {fileID: 8020496469169662708, guid: 081dd4c654be09b4c9d651b108b737ef, type: 3}
+    HoldPos: {x: 0, y: 0, z: 0.05}
+    HoldEuler: {x: 0, y: 0, z: 0}
+    Scale: 1
+    Box: {fileID: 0}
+    BoxHoldPos: {x: 0, y: -0.3, z: 0}
+    BoxHoldEuler: {x: 0, y: 0, z: 0}
   Ladder: {fileID: 4484603927911325230, guid: db300c38aadc29c4eaa7057ffdc5a7ee, type: 3}

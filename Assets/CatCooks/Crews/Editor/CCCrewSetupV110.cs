@@ -251,7 +251,11 @@ namespace CatCooks.Crews.Editor
         private static readonly (string[] keys, CCTool tool, float size)[] ToolKeys =
         {
             (new[] { "sledge", "кувалд" }, CCTool.Sledge, 0.85f),
-            (new[] { "jackhammer", "jack hammer", "перфорат", "drill", "дрел", "шуруп", "screwdriver" }, CCTool.Drill, 0.45f),
+            (new[] { "jackhammer", "jack hammer", "jack_hammer", "отбойн" }, CCTool.Jackhammer, 0.9f),                // v150
+            (new[] { "shovel", "spade", "лопат" }, CCTool.Shovel, 1.25f),                                              // v150
+            (new[] { "broom", "метл", "метёл", "швабр" }, CCTool.Broom, 1.3f),                                         // v150
+            (new[] { "vibrator", "вибратор", "вибробулав" }, CCTool.Vibrator, 0.9f),                                   // v150
+            (new[] { "perforator", "перфорат", "drill", "дрел", "шуруп", "screwdriver" }, CCTool.Drill, 0.45f),
             (new[] { "grinder", "болгар", "угловая шлиф" }, CCTool.Grinder, 0.36f),
             (new[] { "nailgun", "nail_gun", "nail gun", "гвоздезаб", "гвоздепист", "nailer" }, CCTool.NailGun, 0.35f),
             (new[] { "weld", "свар", "torch", "держак" }, CCTool.Welder, 0.3f),

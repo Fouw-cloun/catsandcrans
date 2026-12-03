@@ -301,33 +301,38 @@ namespace CatCooks.Food
             FishNet.Object.NetworkBehaviour nb = _scoop as FishNet.Object.NetworkBehaviour;
             int seed = nb != null && nb.IsSpawned ? nb.ObjectId * 31 + 5 : 3;
             FoodSubstanceMesh.SpoilK = FoodStateInfo.IsSpoiled((FoodState)_state) ? 1f : 0f;   // v19: испорченное — видно
-            if (_sub.Look == SubstanceLook.Powder) FoodSubstanceMesh.Powder(_mesh, _dims, _sub.Wonky, _col, seed, _sub.Sugar);   // v23.62: смесь — с крупинками сахара
-            else if (_sub.Look == SubstanceLook.Crystals) FoodSubstanceMesh.Crystals(_mesh, _dims, _sub.CrystalSize, _sub.CrystalDensity, _col, seed, _sub.Salt);
-            else if (_sub.Look == SubstanceLook.Spread)
+            Material prepPaint = FoodSubstanceMesh.SpoilK <= 0f ? CutletPrepArt.Fit(_sub, _mesh, _dims) : null;
+            bool fruitHeap = prepPaint == null && FoodSubstanceMesh.SpoilK <= 0f && MorsArt.FillHeap(_sub, _mesh, _dims);
+            if (prepPaint == null && !fruitHeap)
             {
-                // v23.6: густые капли свисают с края полотна (чем больше пасты — тем их больше)
-                float grow = Mathf.Clamp01((_dims.RectN - 2.6f) / 1.4f);
-                float cover = Mathf.Lerp(_sub.BladeCover, 1f, grow);
-                FoodSubstanceMesh.DripEdge = 1f / (0.94f * Mathf.Max(0.2f, cover)) + 0.03f;
-                FoodSubstanceMesh.SpreadDrips = portions <= 0 ? 0 : 1 + Mathf.RoundToInt(grow * 2f);
-                if (!_axisSet) PickAxis();
-                if (float.IsNaN(_handleAng) && !_handleTried)
+                if (_sub.Look == SubstanceLook.Powder) FoodSubstanceMesh.Powder(_mesh, _dims, _sub.Wonky, _col, seed, _sub.Sugar);   // v23.62: смесь — с крупинками сахара
+                else if (_sub.Look == SubstanceLook.Crystals) FoodSubstanceMesh.Crystals(_mesh, _dims, _sub.CrystalSize, _sub.CrystalDensity, _col, seed, _sub.Salt);
+                else if (_sub.Look == SubstanceLook.Spread)
                 {
-                    _handleTried = true;
-                    FishNet.Object.NetworkObject no = _scoop.GetComponentInParent<FishNet.Object.NetworkObject>();
-                    Transform root = no != null ? no.transform : _scoop.transform;
-                    _handleAng = FoodSubstanceMesh.HandleAngle(root, _blade.rotation * Quaternion.FromToRotation(Vector3.up, _axis), _blade.position, _mr);
+                    // v23.6: густые капли свисают с края полотна (чем больше пасты — тем их больше)
+                    float grow = Mathf.Clamp01((_dims.RectN - 2.6f) / 1.4f);
+                    float cover = Mathf.Lerp(_sub.BladeCover, 1f, grow);
+                    FoodSubstanceMesh.DripEdge = 1f / (0.94f * Mathf.Max(0.2f, cover)) + 0.03f;
+                    FoodSubstanceMesh.SpreadDrips = portions <= 0 ? 0 : 1 + Mathf.RoundToInt(grow * 2f);
+                    if (!_axisSet) PickAxis();
+                    if (float.IsNaN(_handleAng) && !_handleTried)
+                    {
+                        _handleTried = true;
+                        FishNet.Object.NetworkObject no = _scoop.GetComponentInParent<FishNet.Object.NetworkObject>();
+                        Transform root = no != null ? no.transform : _scoop.transform;
+                        _handleAng = FoodSubstanceMesh.HandleAngle(root, _blade.rotation * Quaternion.FromToRotation(Vector3.up, _axis), _blade.position, _mr);
+                    }
+                    FoodSubstanceMesh.SpreadTailAng = _handleAng;                     // v23.25: плоской частью к ручке
+                    FoodSubstanceMesh.Spread(_mesh, _dims, _sub.Curl * 0.8f, _col, seed);
+                    FoodSubstanceMesh.SpreadTailAng = float.NaN;
+                    FoodSubstanceMesh.SpreadDrips = 0;
                 }
-                FoodSubstanceMesh.SpreadTailAng = _handleAng;                     // v23.25: плоской частью к ручке
-                FoodSubstanceMesh.Spread(_mesh, _dims, _sub.Curl * 0.8f, _col, seed);
-                FoodSubstanceMesh.SpreadTailAng = float.NaN;
-                FoodSubstanceMesh.SpreadDrips = 0;
+                else if (_sub.Look == SubstanceLook.IceCream) FoodSubstanceMesh.IceCream(_mesh, _dims, _col, seed);   // v23.35: шарики мороженого
+                else if (_sub.Look == SubstanceLook.Meringue) FoodSubstanceMesh.MeringueKiss(_mesh, _dims, _col, seed); // v23.51: безе-розочка
+                else FoodSubstanceMesh.ButterSmear(_mesh, _dims, _sub.Curl, _col, seed, _sub.IsDairyButter);     // v18.7: мазок ножом, а не «кубик»
             }
-            else if (_sub.Look == SubstanceLook.IceCream) FoodSubstanceMesh.IceCream(_mesh, _dims, _col, seed);   // v23.35: шарики мороженого
-            else if (_sub.Look == SubstanceLook.Meringue) FoodSubstanceMesh.MeringueKiss(_mesh, _dims, _col, seed); // v23.51: безе-розочка
-            else FoodSubstanceMesh.ButterSmear(_mesh, _dims, _sub.Curl, _col, seed, _sub.IsDairyButter);     // v18.7: мазок ножом, а не «кубик»
             FoodSubstanceMesh.SpoilK = 0f;
-            Material m = _sub.GetMaterial();
+            Material m = prepPaint != null ? prepPaint : fruitHeap ? MorsArt.Paint(MorsArt.Identify(_sub.Title)) : _sub.GetMaterial();
             if (m != null) _mr.sharedMaterial = m;
             _mr.enabled = true;
             _baseV = _mesh.vertices;                                            // для дрожи: исходные вершины

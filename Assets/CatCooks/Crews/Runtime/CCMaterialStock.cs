@@ -108,6 +108,9 @@ namespace CatCooks.Crews
             _count.Value = 0;
         }
 
+        /// <summary>v140: куча занята каменщиками — прораб «только монтаж» её не опустошает.</summary>
+        [System.NonSerialized] public bool Keep;
+
         /// <summary>Сервер: поставить кучу у места работы (только пустую).</summary>
         public bool ServerPlace(Vector3 at, CCCargo c, int want)
         {

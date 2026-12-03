@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using CatCooks.Level;
 using FishNet;
 using UnityEngine;
 using UnityEngine.AI;
@@ -22,6 +23,13 @@ namespace CatCooks.Crews
                  "передвинутые предметы. 0 — только когда коты что-то построили")]
         [Min(0f)] public float RefreshEvery = 15f;
         public bool Log = true;
+        [Tooltip("v133: строить навмеш только слоем у пола котов (крыша-арена): без внутренностей дома, верха комнат и реквизита. " +
+                 "Так кот не может «провалиться» на чужой кусок навмеша. Нет арены — вся коробка")]
+        public bool RoofOnly = true;
+        [Tooltip("v133: слой навмеша: сколько метров ниже и выше пола котов")]
+        public Vector2 RoofBand = new Vector2(1.2f, 2.5f);
+        [Tooltip("v133: пол крыши — из плана дома (ровные плиты по клеткам), из коллайдеров — только колонны и предметы на крыше")]
+        public bool RoofFromPlan = true;
 
         private NavMeshData _data;
         private NavMeshDataInstance _instance;
@@ -63,24 +71,44 @@ namespace CatCooks.Crews
         public void Build(bool async)
         {
             var bounds = new Bounds(transform.position, Size);
+            // v133: только слой у пола котов
+            string band = "";
+            CCHouseBuild plan = null;
+            float roofY = 0f;
+            if (RoofOnly)
+                foreach (CCHouseBuild hb in CCHouseBuild.All)
+                {
+                    if (hb == null || !hb.Arena.Ok) continue;
+                    roofY = hb.Arena.Rest.y;
+                    float y0 = roofY - Mathf.Max(0.3f, RoofBand.x), y1 = roofY + Mathf.Max(1.2f, RoofBand.y);
+                    bounds = new Bounds(new Vector3(transform.position.x, (y0 + y1) * 0.5f, transform.position.z), new Vector3(Size.x, y1 - y0, Size.z));
+                    band = $", слой {y0:0.0}…{y1:0.0}";
+                    if (RoofFromPlan && hb.House != null) plan = hb;
+                    break;
+                }
+            CityModuleHouse house = plan != null ? plan.House : null;
             var sources = new List<NavMeshBuildSource>();
             NavMeshBuilder.CollectSources(bounds, Layers, NavMeshCollectGeometry.PhysicsColliders, 0, new List<NavMeshBuildMarkup>(), sources);
+            int obstacles = 0;
+            var skipped = new System.Text.StringBuilder();
             for (int i = sources.Count - 1; i >= 0; i--)
             {
                 Component c = sources[i].component;
                 if (c == null) continue;
+                if (c is Collider trigCol && trigCol.isTrigger) { sources.RemoveAt(i); continue; }   // v133: зоны-триггеры — не пол и не стены
                 if (c is CharacterController || c.GetComponentInParent<CCCrewCat>() != null) { sources.RemoveAt(i); continue; }
                 // техника с корпусом ездит — её обходят «на ходу» (CCCrewHazards → NavMeshObstacle), в навмеш не впекаем
                 NetworkVehicle veh = c.GetComponentInParent<NetworkVehicle>();
                 if (veh != null && veh.GetComponent<Rigidbody>() != null) { sources.RemoveAt(i); continue; }
                 Rigidbody rb = c.GetComponentInParent<Rigidbody>();
                 if (rb != null && !rb.isKinematic) { sources.RemoveAt(i); continue; }
+                if (c.GetComponentInParent<CCWorkCrane>() != null) { sources.RemoveAt(i); continue; }   // кран котам не пол и не препятствие
                 // v115: меш коллайдера без Read/Write (башня крана, лестницы модели) — в сборке не прочитается и сыпет ошибки.
                 // Кран котам не нужен — убрать; остальное — коробкой по границам коллайдера
                 NavMeshBuildSource src = sources[i];
                 if (src.shape == NavMeshBuildSourceShape.Mesh && src.sourceObject is Mesh m && !m.isReadable)
                 {
-                    if (c.GetComponentInParent<CCWorkCrane>() != null || !(c is Collider col)) { sources.RemoveAt(i); continue; }
+                    if (!(c is Collider col)) { sources.RemoveAt(i); continue; }
                     Bounds bb = col.bounds;
                     src.shape = NavMeshBuildSourceShape.Box;
                     src.sourceObject = null;
@@ -88,10 +116,29 @@ namespace CatCooks.Crews
                     src.size = bb.size;
                     sources[i] = src;
                 }
+                if (plan == null) continue;
+                // v133: пол крыши строим из плана дома (ниже), а из коллайдеров берём только ПРЕПЯТСТВИЯ, стоящие на крыше:
+                // колонны дома и предметы. Стены, балки, плиты дома, бортики — не берём (они и резали крышу на островки).
+                Collider oc = c as Collider;
+                if (oc == null) { sources.RemoveAt(i); continue; }
+                Bounds ob = oc.bounds;
+                if (ob.max.y < roofY + 0.25f || ob.min.y > roofY + 1.1f) { sources.RemoveAt(i); continue; }   // ниже пола / выше головы кота
+                float foot = Mathf.Max(ob.size.x, ob.size.z);
+                bool ofHouse = house != null && oc.transform.IsChildOf(house.transform);
+                if ((ofHouse && foot > 1.6f) || (!ofHouse && foot > 6f))
+                {
+                    if (!ofHouse && skipped.Length < 400) skipped.Append(oc.name).Append(' ').Append(foot.ToString("0.0")).Append("м; ");
+                    sources.RemoveAt(i); continue;
+                }
+                src = sources[i];
+                src.area = 1;                                                                        // «не ходить»: только мешает, сверху не стоять
+                sources[i] = src;
+                obstacles++;
             }
+            int slabs = plan != null ? AddRoofPlan(plan, sources) : 0;
             NavMeshBuildSettings settings = NavMesh.GetSettingsByID(0);
             settings.agentRadius = 0.25f; settings.agentHeight = 1.0f; settings.agentClimb = 0.6f; settings.agentSlope = 45f;   // v129: бортики плит/пола и щели не режут крышу на островки
-            var local = new Bounds(Vector3.zero, Size);
+            var local = new Bounds(bounds.center - transform.position, bounds.size);
             if (_data == null)
             {
                 _data = new NavMeshData(settings.agentTypeID) { position = transform.position, rotation = Quaternion.identity };
@@ -101,7 +148,38 @@ namespace CatCooks.Crews
             if (async) _op = NavMeshBuilder.UpdateNavMeshDataAsync(_data, settings, sources, local);
             else NavMeshBuilder.UpdateNavMeshData(_data, settings, sources, local);
             _built = true;
-            if (Log && !async) Debug.Log($"[Бригады] навмеш построен: источников {sources.Count}", this);
+            if (Log && !async)
+            {
+                Debug.Log(plan != null
+                    ? $"[Бригады] навмеш крыши по плану дома: плит {slabs}, препятствий {obstacles}{band}" + (skipped.Length > 0 ? $"\n  большие предметы не впечены (обходят на ходу): {skipped}" : "")
+                    : $"[Бригады] навмеш построен: источников {sources.Count}{band}", this);
+            }
+        }
+
+        /// <summary>v133: пол котов из плана дома: по коробке на каждую клетку этажа под ними, где плита есть (готовая или уже положена).
+        /// Дыры (призрачные плиты, стояки без плиты) — пустые. Один ровный пол без щелей и бортиков.</summary>
+        private static int AddRoofPlan(CCHouseBuild site, List<NavMeshBuildSource> list)
+        {
+            CityModuleHouse h = site.House;
+            if (h == null) return 0;
+            int F = site.Arena.Floor, n = 0;
+            Vector3 sc = h.transform.lossyScale;
+            var size = new Vector3(h.Pitch * Mathf.Abs(sc.x) + 0.06f, 0.4f, h.Pitch * Mathf.Abs(sc.z) + 0.06f);
+            foreach (CityModuleHouse.Cell cell in h.Cells)
+            {
+                if (cell == null || cell.Y != F - 1) continue;
+                if (!site.SlabStands(new Vector3Int(cell.X, cell.Y, cell.Z))) continue;
+                Vector3 top = h.transform.TransformPoint(h.LocalPos(cell.X, F, cell.Z));
+                list.Add(new NavMeshBuildSource
+                {
+                    shape = NavMeshBuildSourceShape.Box,
+                    size = size,
+                    area = 0,
+                    transform = Matrix4x4.TRS(top - h.transform.up * (size.y * 0.5f), h.transform.rotation, Vector3.one)
+                });
+                n++;
+            }
+            return n;
         }
 
         private void Clear()

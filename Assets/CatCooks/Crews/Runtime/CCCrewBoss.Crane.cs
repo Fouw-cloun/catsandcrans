@@ -217,13 +217,22 @@ namespace CatCooks.Crews
                     if (NavMesh.CalculatePath(c.Position, rh.position, NavMesh.AllAreas, _np) && _np.status == NavMeshPathStatus.PathComplete) continue;
                     n++;
                     // v129: свободный кот на «островке» — перебраться к ближайшей точке большой крыши (путь ОТ точки сбора к коту — его конец)
-                    if (S(c).Job == null && !c.Busy && NavMesh.CalculatePath(rh.position, c.Position, NavMesh.AllAreas, _np) && _np.corners.Length > 0)
+                    CatState cst = S(c);
+                    if (cst.Job == null && !c.Busy && Time.time >= cst.HopAt && NavMesh.CalculatePath(rh.position, c.Position, NavMesh.AllAreas, _np) && _np.corners.Length > 0)
                     {
+                        cst.HopAt = Time.time + 12f;                                                // v133: не чаще раза в 12 с (раньше «шатались» каждые 2 с)
                         Vector3 exit = _np.corners[_np.corners.Length - 1];
                         float d = Vector3.Distance(exit, c.Position);
                         Vector3 side = Quaternion.Euler(0f, (c.GetInstanceID() & 7) * 45f, 0f) * Vector3.forward * 0.7f;   // v130: не все в одну точку
                         if (NavMesh.SamplePosition(exit + side, out NavMeshHit eh, 0.8f, NavMesh.AllAreas) && Mathf.Abs(eh.position.y - exit.y) < 0.4f) exit = eh.position;
-                        if (d > 0.3f && d < 8f && Mathf.Abs(exit.y - c.Position.y) < 1.5f && !Occupied(exit, c)) { c.ServerHopTo(exit); S(c).Sup = Sup.None; S(c).SupUntil = 0f; }
+                        if (d > 0.3f && d < 8f && Mathf.Abs(exit.y - c.Position.y) < 1.5f && !Occupied(exit, c)) { c.ServerHopTo(exit); cst.Sup = Sup.None; cst.SupUntil = 0f; }
+                        else
+                        {
+                            // v133: перебраться некуда — поставить у точки сбора (на её кусок навмеша)
+                            c.ServerPlace(CCArena.CatSpot(rh.position, Mathf.Max(0, b.Cats.IndexOf(c)), Mathf.Max(1, b.Cats.Count)));
+                            cst.Sup = Sup.None; cst.SupUntil = 0f;
+                            Debug.Log($"[Прораб] {c.name} отрезан от точки сбора — переставлен к ней", this);
+                        }
                     }
                     if (sb.Length < 600) sb.Append("   ⚠ ").Append(c.name).Append(" отрезан от точки сбора (островок навмеша) ").Append(c.Position.ToString("F1")).Append('\n');
                 }
@@ -243,25 +252,31 @@ namespace CatCooks.Crews
                 // в режиме «только монтаж» это «достраивается изнутри» само, по порядку (иначе этаж выше ждал бы вечно).
                 // Плита нижнего этажа — это и есть пол котов: её ставит кран, коты — на соседних плитах.
                 site.EnsureArena();
-                float arenaY = site.Arena.Ok ? site.Arena.Rest.y : float.NegativeInfinity;
-                if (ModuleOnly && site.Arena.Ok)
+                if (ModuleOnly && site.Arena.Ok && AutoBelow)
                 {
+                    // v133: «ниже пола котов» — по номеру этажа (BelowCats), а не по высоте детали.
+                    // Каркас и плиту дыры в полу котов ставит кран; само достраивается только то, что под готовой крышей.
                     int auto = 0;
                     for (int i = 0; i < site.Pieces.Count; i++)
                     {
                         CCHouseBuild.Piece p = site.Pieces[i];
-                        if (p.Built || p.Bounds.max.y >= arenaY - 0.4f || site.Claimed(i) || !site.Ready(i)) continue;
-                        if (p.Stage != CCPieceStage.Floor && p.Stage != CCPieceStage.Walls && p.Stage != CCPieceStage.Services) continue;   // v132: каркас сам не появляется
+                        if (p.Built || !BelowCats(site, p) || site.Claimed(i) || !site.Ready(i)) continue;
+                        if (p.Stage == CCPieceStage.Walls || p.Stage == CCPieceStage.Services) continue;   // v135: рамы и стены сами не появляются
                         if (site.ServerComplete(i, null)) auto++;
                     }
                     if (auto > 0 && Log) Debug.Log($"[Прораб] «{site.name}»: ниже пола котов достроено изнутри: {auto}", site);
                 }
-                // 1) нижний этаж с недостроенным каркасом (или стеклом), до которого достаёт хоть один кран — не ниже пола котов
+                // 1) нижний этаж, где есть деталь, которую кран может поставить ПРЯМО СЕЙЧАС (v133: готова по порядку)
                 if (!_stuckLevels.TryGetValue(site, out HashSet<int> stuck)) _stuckLevels[site] = stuck = new HashSet<int>();
                 for (int i = 0; i < site.Pieces.Count; i++)
                 {
                     CCHouseBuild.Piece p = site.Pieces[i];
-                    if (p.Built || p.Bounds.max.y < arenaY - 0.4f || p.Cell.y >= lv.Y || stuck.Contains(p.Cell.y) || !Craneable(site, p) || Skipped(site, i) || !AnyCraneGets(site, p)) continue;
+                    if (StrictFloors)
+                    {
+                        // v139: строго по этажам — пока на нижнем этаже есть хоть одна деталь, которую кран может поставить, выше не идём
+                        if (p.Built || BelowCats(site, p) || p.Cell.y >= lv.Y || !Craneable(site, p) || !AnyCraneGets(site, p)) continue;
+                    }
+                    else if (p.Built || BelowCats(site, p) || p.Cell.y >= lv.Y || stuck.Contains(p.Cell.y) || !Craneable(site, p) || Skipped(site, i) || !site.Ready(i) || !AnyCraneGets(site, p)) continue;
                     lv.Y = p.Cell.y;
                 }
                 // v120: этаж «застрял» (45 с ничего не ставят и никто на нём не работает) — пропустить его, работать выше
@@ -270,7 +285,24 @@ namespace CatCooks.Crews
                 foreach (Job q in _jobs) if (q.Kind == Kind.Install && q.Site == site && q.Piece >= 0 && site.Pieces[q.Piece].Cell.y == lv.Y) { working = true; break; }
                 if (_level.TryGetValue(site, out LevelInfo old) && old.Y == lv.Y && old.Left == lv.Left) lv.Since = old.Since;   // v121: считаем только реально поставленное
                 else lv.Since = Time.time;
-                if (lv.Y != int.MaxValue && Time.time - lv.Since > (working ? 90f : 45f))
+                if (StrictFloors)
+                {
+                    // v139: этаж не пропускаем; долго нет движения — только сказать, что мешает
+                    if (lv.Y != int.MaxValue && Time.time - lv.Since > 120f && Time.time >= _nextStall)
+                    {
+                        _nextStall = Time.time + 60f;
+                        int ready = 0, skipped = 0;
+                        for (int i = 0; i < site.Pieces.Count; i++)
+                        {
+                            CCHouseBuild.Piece p = site.Pieces[i];
+                            if (p.Built || p.Cell.y != lv.Y || !Craneable(site, p) || BelowCats(site, p)) continue;
+                            if (site.Ready(i)) ready++;
+                            if (Skipped(site, i) || NoStand(site, i)) skipped++;
+                        }
+                        Debug.LogWarning($"[Прораб] «{site.name}»: этаж {lv.Y} — 2 мин без новой детали (осталось {lv.Left}, готовы к монтажу {ready}, временно отложены {skipped}: коты не смогли встать). Выше не иду, пока этот этаж не готов", site);
+                    }
+                }
+                else if (lv.Y != int.MaxValue && Time.time - lv.Since > (working ? 90f : 45f))
                 {
                     stuck.Add(lv.Y);
                     Debug.LogWarning($"[Прораб] «{site.name}»: этаж {lv.Y} — 45 с без движения (осталось {lv.Left}, коты не могут подойти). Иду выше; оставшееся там — руками/потом", site);
@@ -280,7 +312,7 @@ namespace CatCooks.Crews
                 for (int i = 0; i < site.Pieces.Count; i++)
                 {
                     CCHouseBuild.Piece p = site.Pieces[i];
-                    if (p.Built || p.Cell.y != lv.Y || !Structural(p) || p.Bounds.max.y < arenaY - 0.4f || Skipped(site, i) || !AnyCraneGets(site, p)) continue;
+                    if (p.Built || p.Cell.y != lv.Y || !Structural(p) || BelowCats(site, p) || Skipped(site, i) || !AnyCraneGets(site, p)) continue;
                     lv.FrameDone = false; break;
                 }
                 _level[site] = lv;
@@ -299,13 +331,49 @@ namespace CatCooks.Crews
         {
             if (!_level.TryGetValue(site, out LevelInfo lv)) return true;
             if (p.Cell.y != lv.Y) return false;
-            if (site.Arena.Ok && p.Bounds.max.y < site.Arena.Rest.y - 0.4f) return false;
+            if (BelowCats(site, p)) return false;
             return !FacadeGlass(site, p) || lv.FrameDone;
         }
 
-        /// <summary>Куда стянуться ждущим: следующая деталь крана на текущем этаже (её пол), иначе последняя поставленная, иначе точка сбора.</summary>
-        private Vector3 NextWorkPoint(CCBrigade b, CCWorkCrane crane)
+        // ───────── v133: пол котов — по номеру этажа ─────────
+
+        /// <summary>Этаж под полом котов: F − 1, где F — этаж арены (коты стоят на его крыше = плите этажа F − 1).</summary>
+        private static bool AtCatLevel(CCHouseBuild site, CCHouseBuild.Piece p) =>
+            site != null && site.Arena.Ok && p.Cell.y == site.Arena.Floor - 1;
+
+        /// <summary>В клетке ещё нет плиты (она в чертеже и не положена) — это дыра в полу котов.</summary>
+        private static bool SlabMissing(CCHouseBuild site, Vector3Int c)
         {
+            foreach (CCHouseBuild.Piece q in site.CellPieces(c)) if (q.Stage == CCPieceStage.Slab && !q.Built) return true;
+            return false;
+        }
+
+        /// <summary>v133: деталь ниже пола котов — краном её не поставить, «достраивается изнутри» сама.
+        /// Исключение: каркас (колонны, балки) и плита клетки-дыры в полу котов — над ними открытое небо, их ставит кран
+        /// (средняя балка под плитой — тоже краном, потом плита).</summary>
+        private static bool BelowCats(CCHouseBuild site, CCHouseBuild.Piece p)
+        {
+            if (site == null || !site.Arena.Ok) return false;
+            int F = site.Arena.Floor;
+            if (p.Cell.y >= F) return false;
+            if (p.Cell.y == F - 1 && (p.Stage == CCPieceStage.Columns || p.Stage == CCPieceStage.Beams || p.Stage == CCPieceStage.Slab) && SlabMissing(site, p.Cell))
+                return false;
+            if (p.Cell.y == F - 1 && FacadeGlass(site, p)) return false;                           // v135: рама фасада под краем крыши — тоже краном
+            return true;
+        }
+
+        /// <summary>v133: на какой высоте стоят коты у клетки: её пол, но не ниже пола котов (под ними — внутренности дома).</summary>
+        private static float StandFloor(CCHouseBuild site, Vector3Int cell)
+        {
+            float f = site.CellFloor(cell).y;
+            if (site.Arena.Ok && f < site.Arena.Rest.y - 0.5f) f = site.Arena.Rest.y;
+            return f;
+        }
+
+        /// <summary>Куда стянуться ждущим: следующая деталь крана на текущем этаже (её пол), иначе последняя поставленная, иначе точка сбора.</summary>
+        private Vector3 NextWorkPoint(CCBrigade b, CCWorkCrane crane, out float clear)
+        {
+            clear = 2.6f;
             CCHouseBuild site = b.Site;
             if (site != null && site.IsServerInitialized)
             {
@@ -314,7 +382,8 @@ namespace CatCooks.Crews
                 if (i >= 0)
                 {
                     CCHouseBuild.Piece p = site.Pieces[i];
-                    return AtY(p.Bounds.center, site.CellFloor(p.Cell).y);
+                    if (AtCatLevel(site, p)) clear = site.HalfPitch + 1.2f;                 // v133: деталь — в дыре пола: ждать за её краем
+                    return AtY(p.Bounds.center, StandFloor(site, p.Cell));                  // v133: не внутри дома под крышей
                 }
                 if (_focus.TryGetValue(crane, out ff)) return ff;
             }
@@ -427,6 +496,7 @@ namespace CatCooks.Crews
             foreach (CCBrigade b in Brigades)
             {
                 if (b == null) continue;
+                if (b.Role == CCCrewRole.Masons) { AssignMasons(b, now); continue; }            // v140
                 if (b.Role != CCCrewRole.Builders) { Assign(b, now); continue; }                // подносчики — перекур
                 foreach (CCCrewCat c in b.Cats)
                 {
@@ -474,7 +544,8 @@ namespace CatCooks.Crews
             CCHouseBuild site = null;
             foreach (CCCrewCat c in free) if (brOf[c].Site != null) { site = brOf[c].Site; break; }
             if (site == null || !site.IsServerInitialized || site.Finished) return null;
-            if (JobsOn(crane) == 0 && !crane.InstallFree) { crane.ServerHold(4f); return null; }
+            if (_pre.ContainsKey(crane)) return AdoptPrefetch(crane, free, brOf);                    // v139: кран уже привёз следующую
+            if (!FixedCrews && JobsOn(crane) == 0 && !crane.InstallFree) { crane.ServerHold(4f); return null; }   // v140: бригада с ролями — кран занят? заказ встанет в очередь
             if (_nextTry.TryGetValue(crane, out float nt) && Time.time < nt) return null;    // не чаще раза в секунду (поиск мест не дешёвый)
             _nextTry[crane] = Time.time + 1f;
             Vector3 from = Focus(crane);
@@ -510,7 +581,7 @@ namespace CatCooks.Crews
                     continue;
                 }
                 if (!site.ServerClaim(piece, job)) continue;
-                if (JobsOn(crane) == 0 && crane.InstallFree && crane.ServerBeginInstall(site, piece)) job.Begun = true;   // v124: сразу за деталью
+                if (!FixedCrews && JobsOn(crane) == 0 && crane.InstallFree && crane.ServerBeginInstall(site, piece)) job.Begun = true;   // v124: сразу за деталью (v133: бригады с ролями — когда пара подойдёт)
                 crane.ServerHold(6f);
                 return job;
             }
@@ -524,6 +595,19 @@ namespace CatCooks.Crews
             if (_np == null) _np = new NavMeshPath();
             if (!NavMesh.SamplePosition(c.Position, out NavMeshHit fh, 1.5f, NavMesh.AllAreas)) return false;
             return NavMesh.CalculatePath(fh.position, p, NavMesh.AllAreas, _np) && _np.status == NavMeshPathStatus.PathComplete;
+        }
+
+        /// <summary>v138: точка уже занята местом другого кота в задании (монтажники, сварщик) — ближе 0.9 м.</summary>
+        private bool SpotTaken(Vector3 p, CCCrewCat self)
+        {
+            foreach (Job q in _jobs)
+                foreach (Reach r in new[] { q.RL, q.RH })
+                {
+                    if (r == null || r.Cat == null || r.Cat == self) continue;
+                    Vector3 d = r.Spot - p; d.y = 0f;
+                    if (d.sqrMagnitude < 0.9f * 0.9f && Mathf.Abs(r.Spot.y - p.y) < 1f) return true;
+                }
+            return false;
         }
 
         /// <summary>Где встать у конца детали: на верху соседней плиты или на полу, не дальше 2.5 м, куда кот точно дойдёт, не в точку напарника.</summary>
@@ -542,6 +626,7 @@ namespace CatCooks.Crews
                         if (!NavMesh.SamplePosition(pt, out NavMeshHit h, 0.5f, NavMesh.AllAreas)) continue;
                         if (Mathf.Abs(h.position.y - hy) > 0.7f) continue;
                         if ((h.position - avoid).sqrMagnitude < 0.8f * 0.8f) continue;
+                        if (SpotTaken(h.position, c)) continue;                                   // v138: место уже чьё-то
                         if (!PathOK(c, h.position)) continue;
                         stand = h.position; return true;
                     }
@@ -580,14 +665,15 @@ namespace CatCooks.Crews
         }
 
         /// <summary>Кот на своём месте: дошёл и стоит не дальше 2 м от точки (или на стремянке/наверху/на балке).</summary>
-        private static bool AtPlace(CCCrewCat c, Reach r)
+        private bool AtPlace(CCCrewCat c, Reach r)
         {
             if (c == null) return false;
             if (r == null) return true;
             if (!r.Done) return false;
             if (r.Top || r.Gear != null || c.OnBeam || c.OnRope || c.Attached) return true;
             Vector3 d = c.Position - r.Spot; d.y = 0f;
-            return d.sqrMagnitude < 2f * 2f;
+            float tol = FixedCrews ? 1.6f : 2f;                                                   // v135: у стыка, а не «где-то рядом»
+            return d.sqrMagnitude < tol * tol;
         }
 
         /// <summary>Кот пары не на месте — поменять на ближайшего свободного, который туда точно дойдёт (не больше 3 замен на деталь).</summary>
@@ -602,6 +688,19 @@ namespace CatCooks.Crews
             float[] hs = StandHeights(p, floor);
             Vector3 end = r != null ? r.Spot : p.Bounds.center;
             Vector3 avoid = lead ? (j.RH != null ? j.RH.Spot : new Vector3(1e6f, 1e6f, 1e6f)) : (j.RL != null ? j.RL.Spot : new Vector3(1e6f, 1e6f, 1e6f));
+            if (FixedCrews && ModuleOnly && old != null)
+            {
+                // v133: в бригаде с ролями не меняем кота на сигнальщика/сварщика — тот же кот идёт в проверенную точку рядом с местом
+                if (!FindStand(old, end, hs, avoid, out Vector3 again)) return;
+                j.Swaps++;
+                if (r != null) EndReach(r);
+                Reach rr = new Reach { Cat = old, Spot = again, Base = again, Face = p.Bounds.center, Step = 10, FloorY = floor };
+                if (lead) j.RL = rr; else j.RH = rr;
+                j.P = Phase.InstSpots; j.HasJ = false; j.RA = j.RB = null;
+                old.Status = "переходит на место";
+                if (Log) Debug.Log($"[Прораб] {p.Label}: {old.name} не на месте ({Vector3.Distance(old.Position, end):0.0} м) — идёт в {again}", this);
+                return;
+            }
             CCCrewCat best = null; Vector3 bestStand = end; float bd = 40f * 40f;
             foreach (var kv in _cats)
             {
@@ -721,14 +820,89 @@ namespace CatCooks.Crews
 
         internal static CCTool RoleTool(int index) => index == 0 ? CCTool.Sledge : index == 1 ? CCTool.Drill : index == 3 ? CCTool.Welder : CCTool.None;
 
+        // ───────── v139: кран заранее едет за следующей деталью ─────────
+
+        private sealed class PreFetch { public CCHouseBuild Site; public int Piece; public object Token; public float At; }
+        private readonly Dictionary<CCWorkCrane, PreFetch> _pre = new Dictionary<CCWorkCrane, PreFetch>();
+
+        /// <summary>Все задания этого крана уже отцеплены (бригада крепит/варит, крюк свободен).</summary>
+        private bool AllReleased(CCWorkCrane cr)
+        {
+            bool any = false;
+            foreach (Job q in _jobs)
+            {
+                if (q.Kind != Kind.Install || q.Crane != cr) continue;
+                any = true;
+                if (!q.Released) return false;
+            }
+            return any;
+        }
+
+        private void DropPrefetch(CCWorkCrane cr, string why)
+        {
+            if (!_pre.TryGetValue(cr, out PreFetch pf)) return;
+            _pre.Remove(cr);
+            if (pf.Site != null && pf.Piece >= 0) pf.Site.ServerRelease(pf.Piece, pf.Token);
+            if (cr != null && cr.InstallPiece == pf.Piece && cr.InstallSite == pf.Site) cr.ServerInstallAbort();
+            if (Log) Debug.Log($"[Прораб] кран «{(cr != null ? cr.name : "—")}»: заранее взятая деталь отменена — {why}", this);
+        }
+
+        /// <summary>Бригада ещё крепит прошлую деталь — кран уже везёт следующую (по порядку, на текущем этаже) и ждёт над местом.</summary>
+        private void StartPrefetch(CCWorkCrane cr, CCBrigade b)
+        {
+            CCHouseBuild site = b.Site;
+            if (site == null || !site.IsServerInitialized || site.Finished) return;
+            Vector3 from = Focus(cr);
+            int piece = site.ServerPickNearest(from, p => Craneable(site, p) && !Skipped(site, p.Index) && !NoStand(site, p.Index) &&
+                                                       LevelOk(site, p) && !Blocked(b, site, p.Index) && CraneGets(cr, site, p));
+            if (piece < 0) return;
+            object token = cr;
+            if (!site.ServerClaim(piece, token)) return;
+            if (!cr.ServerBeginInstall(site, piece)) { site.ServerRelease(piece, token); return; }
+            _pre[cr] = new PreFetch { Site = site, Piece = piece, Token = token, At = Time.time };
+            Debug.Log($"[Прораб] кран «{cr.name}»: бригада ещё крепит — заранее везу {site.Pieces[piece].Label}", this);
+        }
+
+        /// <summary>Пара освободилась: забрать заранее привезённую деталь (кран уже над местом). null — не вышло.</summary>
+        private Job AdoptPrefetch(CCWorkCrane crane, List<CCCrewCat> free, Dictionary<CCCrewCat, CCBrigade> brOf)
+        {
+            if (!_pre.TryGetValue(crane, out PreFetch pf)) return null;
+            if (pf.Site == null || crane.InstallPiece != pf.Piece || crane.InstallSite != pf.Site) { DropPrefetch(crane, "кран уже не держит её"); return null; }
+            CCHouseBuild.Piece pc = pf.Site.Pieces[pf.Piece];
+            for (int a = 0; a < free.Count; a++)
+                for (int h = 0; h < free.Count; h++)
+                {
+                    if (a == h) continue;
+                    var t = new Job { Kind = Kind.Install, B = brOf[free[a]], Site = pf.Site, Piece = pf.Piece, Lead = free[a], Help = free[h], Crane = crane, Cargo = pc.Cargo };
+                    if (!PlanStands(t, out SpotPlan sa, out SpotPlan sb)) continue;
+                    t.HasPlan = true; t.PA = sa; t.PB = sb;
+                    pf.Site.ServerRelease(pf.Piece, pf.Token);
+                    if (!pf.Site.ServerClaim(pf.Piece, t)) { DropPrefetch(crane, "деталь занята"); return null; }
+                    _pre.Remove(crane);
+                    t.Begun = true;                                                                   // кран уже везёт / ждёт над местом
+                    return t;
+                }
+            _noStand[(pf.Site, pf.Piece)] = Time.time + 30f;
+            DropPrefetch(crane, "пара не может встать к ней");
+            return null;
+        }
+
         private void AssignFixed(float now)
         {
-            foreach (CCBrigade b in Brigades) if (b != null && b.Role != CCCrewRole.Builders) Assign(b, now);
+            foreach (CCBrigade b in Brigades)
+            {
+                if (b == null || b.Role == CCCrewRole.Builders) continue;
+                if (b.Role == CCCrewRole.Masons) AssignMasons(b, now); else Assign(b, now);   // v140: каменщики
+            }
             foreach (CCWorkCrane cr in CCWorkCrane.All)
             {
                 if (cr == null || !cr.IsServerInitialized) continue;
                 CCBrigade b = CrewOf(cr);
                 if (b == null) continue;
+                // v139: заранее взятая деталь, которую кран бросил сам (пустой поддон, долго висел) — снять
+                if (_pre.TryGetValue(cr, out PreFetch old) && (cr.InstallPiece != old.Piece || cr.InstallSite != old.Site)) DropPrefetch(cr, "кран её больше не держит");
+                // v139: кран свободен, а бригада докручивает/варит прошлую деталь — пусть едет за следующей
+                // v140: вместо «заранее» — очередь заказов крана (CCCrewBoss.Queue): кран между заказами монтажников возит каменщикам
                 CCCrewCat A = b.Cats.Count > 0 ? b.Cats[0] : null, B = b.Cats.Count > 1 ? b.Cats[1] : null;
                 CCCrewCat sig = b.Cats.Count > 2 ? b.Cats[2] : null, wel = b.Cats.Count > 3 ? b.Cats[3] : null;
                 bool fa = FreeCat(A, now), fb = FreeCat(B, now);
@@ -940,10 +1114,11 @@ namespace CatCooks.Crews
             if (act != null && (prefer == Sup.Signal || (prefer == Sup.None && !SignalBusy(crane, c))))
             {
                 CCHouseBuild.Piece ap = act.Site.Pieces[act.Piece];
-                float fl = act.Site.CellFloor(ap.Cell).y;
+                float fl = StandFloor(act.Site, ap.Cell);                                       // v133: на полу котов, не внутри дома
                 Vector3 away = Vector3.ProjectOnPlane(ap.Bounds.center - crane.Tower, Vector3.up);
                 away = away.sqrMagnitude > 0.01f ? away.normalized : Vector3.forward;
-                Vector3 want = AtY(ap.Bounds.center, fl) - away * 3.2f;                        // между краном и деталью — крановщику видно
+                float back = AtCatLevel(act.Site, ap) ? act.Site.HalfPitch + 1.5f : 3.2f;      // v133: деталь в дыре — встать за её краем
+                Vector3 want = AtY(ap.Bounds.center, fl) - away * back;                         // между краном и деталью — крановщику видно
                 Vector3 spot = FreeSpot(want, fl, c, ap.Bounds.center);
                 StartSup(c, s, Sup.Signal, crane, spot, ap.Bounds.center, now, 6f);
                 _signal[crane] = c;
@@ -959,10 +1134,10 @@ namespace CatCooks.Crews
                 return;
             }
             // 3) у следующего места работы крана — каждый на своём месте, не кучей (v117)
-            Vector3 f = NextWorkPoint(b, crane);
+            Vector3 f = NextWorkPoint(b, crane, out float clear);
             int slot = HangSlot(crane, c);
             float ang = slot * 57f + (crane.GetInstanceID() & 63);
-            float rad = 2.6f + (slot % 4) * 1.4f;                                              // v127: шире — по всему участку, не кучкой
+            float rad = clear + (slot % 4) * 1.4f;                                             // v127: шире — по всему участку, не кучкой
             Vector3 w = f + Quaternion.Euler(0f, ang, 0f) * Vector3.forward * rad;
             Vector3 hs = FreeSpot(w, f.y, c, f);
             StartSup(c, s, Sup.Hang, crane, hs, f + Vector3.up, now, UnityEngine.Random.Range(6f, 10f));
@@ -978,6 +1153,7 @@ namespace CatCooks.Crews
 
         private void StartSup(CCCrewCat c, CatState s, Sup kind, CCWorkCrane crane, Vector3 spot, Vector3 face, float now, float stay)
         {
+            c.ServerSetRank(kind == Sup.Hang ? 2 : 1);                                              // v137: ждущие уступают всем
             s.Sup = kind; s.SupCrane = crane; s.SupSpot = spot; s.SupFace = face; s.SupFrom = now;
             float walk = Vector3.Distance(c.Position, spot) / Mathf.Max(0.5f, c.WalkSpeed);
             s.SupUntil = now + walk * 1.5f + 2f + stay;
@@ -1025,8 +1201,10 @@ namespace CatCooks.Crews
                 default:
                 {
                     // v124: ждут не столбом — размечают, меряют, смотрят на кран, переговариваются
-                    CCCrewActivity[] acts = { CCCrewActivity.Measure, CCCrewActivity.Inspect, CCCrewActivity.Kneel, CCCrewActivity.Signal, CCCrewActivity.Measure };
-                    int k = Mathf.Abs((int)(now / 2.5f) + c.GetInstanceID()) % acts.Length;
+                    CCCrewActivity[] acts = FixedCrews
+                        ? new[] { CCCrewActivity.WaitPartner, CCCrewActivity.Measure, CCCrewActivity.WaitPartner, CCCrewActivity.Kneel }   // v134: крану машет только сигнальщик
+                        : new[] { CCCrewActivity.Measure, CCCrewActivity.Inspect, CCCrewActivity.Kneel, CCCrewActivity.Signal, CCCrewActivity.Measure };
+                    int k = Mathf.Abs((int)(now / (FixedCrews ? 5f : 2.5f)) + c.GetInstanceID()) % acts.Length;   // v134: реже меняют позу
                     if (acts[k] == CCCrewActivity.Measure) c.ServerSetTool(CCTool.Tape); else c.ServerSetTool(c.BigTool);
                     if (acts[k] == CCCrewActivity.Signal) c.FaceTo(crane.Tower);
                     c.ServerSetActivity(acts[k]);
@@ -1061,7 +1239,7 @@ namespace CatCooks.Crews
                 CCHouseBuild.Piece p = site.Pieces[i];
                 if (!p.Built || !Structural(p) || !crane.Reaches(Top(p))) continue;
                 // v124: поставленное краном, либо готовое на этаже работ (не ниже пола котов)
-                bool here = _level.TryGetValue(site, out LevelInfo lvi) && p.Cell.y == lvi.Y && (!site.Arena.Ok || p.Bounds.max.y >= site.Arena.Rest.y - 0.4f);
+                bool here = _level.TryGetValue(site, out LevelInfo lvi) && p.Cell.y == lvi.Y && !BelowCats(site, p);
                 if (!_recent.Contains((site, i)) && !here) continue;
                 _passes.TryGetValue((site, i), out int passes);
                 if (passes >= 2) continue;
@@ -1074,7 +1252,7 @@ namespace CatCooks.Crews
             }
             if (piece < 0) return false;
             CCHouseBuild.Piece q = site.Pieces[piece];
-            float fl = site.CellFloor(q.Cell).y;
+            float fl = StandFloor(site, q.Cell);                                                // v133: на полу котов, не внутри дома
             Vector3 cc = site.CellFloor(q.Cell);
             Vector3 inward = Vector3.ProjectOnPlane(cc - q.Bounds.center, Vector3.up);
             inward = inward.sqrMagnitude > 0.01f ? inward.normalized : Vector3.forward;

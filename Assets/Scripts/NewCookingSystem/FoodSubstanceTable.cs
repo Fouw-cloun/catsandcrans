@@ -254,7 +254,8 @@ namespace CatCooks.Food
             if (t == null) return null;
             int key = ((int)p.Id << 8) | (int)s;
             if (_cache.TryGetValue(key, out FoodSubstance hit)) return hit;
-            FoodSubstance found = t.Find(p, s);
+            FoodSubstance found = MorsArt.PulpProfile(p, s) ?? t.Find(p, s);
+            found = CutletPrepArt.Style(p, s, found);
             _cache[key] = found;
             if (t.Log && found != null) Debug.Log($"[Вещества] «{p.Title}» ({FoodStateInfo.NameOf(s)}) → профиль «{found.Title}»");
             return found;

@@ -128,7 +128,8 @@ namespace CatCooks.Food
         private Transform _model;
         private Mesh _mesh;
         private BoxCollider _box;
-        private int _builtKey = -1;
+        private (int portions, byte shape, byte wonk, byte topCoat, byte bottomCoat,
+                 byte loose, byte topFry, byte bottomFry) _builtState;
         private float _shapeAcc, _sendAt;
         private bool _shaping;
         private float _prevAngle, _toolAngle, _toolBlend, _patT = -1f, _flipT = -1f;
@@ -1489,11 +1490,14 @@ namespace CatCooks.Food
 
         // ───────────────────────── ВИД ─────────────────────────
 
+        private readonly PattyAppearance _appearance = new PattyAppearance();
+
         private void Rebuild()
         {
-            int key = _wonk.Value * 7919 + (((((_shape.Value * 64 + Mathf.Clamp(Portions, 0, 63)) * 17 + _coatTop.Value / 16) * 17 + _coatBot.Value / 16) * 64 + Mathf.Min(63, (int)_loose.Value)) * 33 + _fryTop.Value / 8) * 33 + _fryBot.Value / 8;
-            if (key == _builtKey) return;
-            _builtKey = key;
+            var state = (Portions, _shape.Value, _wonk.Value, _coatTop.Value, _coatBot.Value,
+                _loose.Value, _fryTop.Value, _fryBot.Value);
+            if (_model != null && _builtState.Equals(state)) return;
+            _builtState = state;
             if (_model == null)
             {
                 var go = new GameObject("CutletModel (auto)") { hideFlags = HideFlags.DontSave };
@@ -1502,11 +1506,13 @@ namespace CatCooks.Food
                 _mesh = new Mesh { name = "Cutlet", hideFlags = HideFlags.DontSave };
                 go.AddComponent<MeshFilter>().sharedMesh = _mesh;
                 MeshRenderer mr = go.AddComponent<MeshRenderer>();
-                mr.sharedMaterial = _material != null ? _material : Fallback();
+                mr.sharedMaterial = PattyAppearance.Material ?? (_material != null ? _material : Fallback());
             }
             float scale = Mathf.Max(0.25f, MeatCutSettings.WorldScale) / 4f;
             float mass = Mathf.Pow(Mathf.Max(1, Portions) / (float)_minPortions, 1f / 3f);
-            BuildMesh(_mesh, _pattyRadius * _sizeK * scale * mass, Shape01, CoatTop01, CoatBot01, _loose.Value, FryTop, FryBot, GetInstanceID(), Wonk01);
+            float radius = _pattyRadius * _sizeK * scale * mass;
+            if (!_appearance.Draw(_mesh,radius,Shape01,CoatTop01,CoatBot01,_loose.Value,FryTop,FryBot,Wonk01))
+                BuildMesh(_mesh,radius,Shape01,CoatTop01,CoatBot01,_loose.Value,FryTop,FryBot,GetInstanceID(),Wonk01);
             if (_box != null)
             {
                 Bounds b = _mesh.bounds;

@@ -152,6 +152,7 @@ namespace CatCooks.Level
                 case CityModuleHouse.WallKind.None: return new Color(0.16f, 0.16f, 0.16f);
                 case CityModuleHouse.WallKind.Glass: return new Color(0.55f, 0.88f, 1f);
                 case CityModuleHouse.WallKind.Brick: return new Color(0.85f, 0.42f, 0.28f);
+                case CityModuleHouse.WallKind.Masonry: return new Color(0.95f, 0.62f, 0.25f);   // v141: кладка
                 default: return new Color(0.55f, 0.18f, 0.16f);
             }
         }
@@ -264,7 +265,7 @@ namespace CatCooks.Level
             GUILayout.Label("Стена — щелчок по полоске между квадратами («Нет» — убрать стену)", EditorStyles.miniBoldLabel);
             using (new EditorGUILayout.HorizontalScope())
             {
-                for (int w = 0; w < 5; w++)
+                for (int w = 0; w < 6; w++)                                                   // v141: + «Кладка»
                 {
                     CityModuleHouse.WallKind wk = (CityModuleHouse.WallKind)w;
                     if (ColorButton(CityModuleHouse.WallName(wk), WallColor(wk), h.WallBrush == wk)) { Undo.RecordObject(h, "Стена"); h.WallBrush = wk; }
@@ -496,6 +497,22 @@ namespace CatCooks.Level
         private static void GhostEdge(CityModuleHouse h, CityModuleHouse.Cell a, int bitA, CityModuleHouse.Cell b, int bitB, bool on)
         {
             Undo.RecordObject(h, on ? "Призрак элемента" : "Снять призрак элемента");
+            // v141: стена-призрак там, где стены нет / другого вида — сразу выбранного вида («Кладка», «Стекло»…), коты её построят
+            if (on && bitA >= CityModuleHouse.GhostWallBit)
+            {
+                CityModuleHouse.WallKind wb = h.WallBrush;
+                bool visible = wb != CityModuleHouse.WallKind.None && wb != CityModuleHouse.WallKind.Auto;
+                int sa = bitA - CityModuleHouse.GhostWallBit, sb = bitB - CityModuleHouse.GhostWallBit;
+                if (visible)
+                {
+                    bool hasA = a != null && h.ResolveWall(a, sa) != CityModuleHouse.WallKind.None && h.ResolveWall(a, sa) != CityModuleHouse.WallKind.Auto;
+                    bool hasB = b != null && h.ResolveWall(b, sb) != CityModuleHouse.WallKind.None && h.ResolveWall(b, sb) != CityModuleHouse.WallKind.Auto;
+                    if (hasA && !a.Locked) a.SetWall(sa, wb);
+                    else if (hasB && !b.Locked) b.SetWall(sb, wb);
+                    else if (a != null && !a.Locked) { a.SetWall(sa, wb); if (b != null && !b.Locked) b.SetWall(sb, CityModuleHouse.WallKind.Auto); }
+                    else if (b != null && !b.Locked) b.SetWall(sb, wb);
+                }
+            }
             if (a != null && !a.Locked) { a.SetGhostBit(bitA, on); if (on && bitA < 4) a.SetBeam(bitA, false); }
             if (b != null && !b.Locked) { b.SetGhostBit(bitB, on); if (on && bitB < 4) b.SetBeam(bitB, false); }
             EditorUtility.SetDirty(h);
@@ -997,8 +1014,8 @@ namespace CatCooks.Level
             }
             else if (h.Tool == 2)
             {
-                string[] walls = { "Авто", "Нет", "Стекло", "Кирпич", "Глухая" };
-                int w = GUILayout.SelectionGrid((int)h.WallBrush, walls, compact ? 3 : 5);
+                string[] walls = { "Авто", "Нет", "Стекло", "Кирпич", "Глухая", "Кладка" };
+                int w = GUILayout.SelectionGrid((int)h.WallBrush, walls, compact ? 3 : 6);
                 if (w != (int)h.WallBrush) { Undo.RecordObject(h, "Стена"); h.WallBrush = (CityModuleHouse.WallKind)w; }
             }
             if (!compact) EditorGUILayout.HelpBox(ToolHelp(h.Tool), MessageType.None);
@@ -1457,6 +1474,7 @@ namespace CatCooks.Level
                 if((shaft || k==CityModuleHouse.CellKind.Lift) && s==2)continue;
                 CityModuleHouse.WallKind w = h.ResolveWall(c, s);
                 if (w == CityModuleHouse.WallKind.None || w == CityModuleHouse.WallKind.Auto) continue;
+                if (w == CityModuleHouse.WallKind.Masonry) { CityMasonryWall.Build(h, cg.transform, s, "Wall_" + SideName(s)); continue; }   // v141: кладка — кодом, без модели
                 bool glass = w == CityModuleHouse.WallKind.Glass;
                 GameObject src = glass ? h.GlassModule : h.BrickModule;
                 if (src == null) continue;

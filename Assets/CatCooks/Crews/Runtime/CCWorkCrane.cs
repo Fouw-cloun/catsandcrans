@@ -386,6 +386,48 @@ namespace CatCooks.Crews
 
         /// <summary>Свободен для монтажа (не возит материал и не монтирует).</summary>
         public bool InstallFree => IsServerInitialized && _st == St.Idle && !_installing;
+        /// <summary>v140: кран чем-то занят (везёт груз, монтирует, возвращается).</summary>
+        public bool Busy => _st != St.Idle || _installing;
+
+        /// <summary>v140: можно ли привезти груз этого вида к точке (есть поддон с ним и стрела достаёт до точки).</summary>
+        public bool CanDeliver(CCCargo c, Vector3 at)
+        {
+            if (!IsServerInitialized || c == CCCargo.None) return false;
+            if (!Aim(at, out _, out _, out bool reach) || !reach) return false;
+            foreach (CCMaterialStock x in Pallets)
+                if (x != null && x.IsServerInitialized && x.Cargo == c && Reaches(x.transform.position, 0.5f)) return true;
+            return false;
+        }
+
+        /// <summary>v140: сейчас опускает груз в эту кучу (коты могут принять с крюка).</summary>
+        public bool LowersTo(CCMaterialStock s) => s != null && !_installing && _to == s && (_st == St.ToPad || _st == St.LowerPad || _st == St.Unhooking);
+
+        /// <summary>v140: заказ из очереди — привезти units единиц с поддона внизу в кучу to (кирпич, раствор) у места работы.</summary>
+        public bool ServerBeginDeliver(CCMaterialStock to, int units)
+        {
+            if (!InstallFree || to == null || !to.IsServerInitialized) return false;
+            if (!Aim(to.transform.position, out _, out _, out bool reach) || !reach) return false;
+            CCMaterialStock pal = null;
+            foreach (CCMaterialStock x in Pallets)
+                if (x != null && x.IsServerInitialized && x.Cargo == to.Cargo && x.Available > 0 && Reaches(x.transform.position, 0.5f)) { pal = x; break; }
+            if (pal == null) return false;
+            int n = Mathf.Min(Mathf.Max(1, units), Mathf.Min(Mathf.Max(1, LoadUnits), Mathf.Min(to.Room, pal.Available)));
+            if (n <= 0) return false;
+            int took = 0, put = 0;
+            for (int i = 0; i < n; i++) if (pal.ServerReserveTake()) took++;
+            for (int i = 0; i < took; i++) if (to.ServerReservePut()) put++;
+            for (int i = put; i < took; i++) pal.ServerCancelTake();
+            if (put == 0) return false;
+            _from = pal; _to = to; _n = put;
+            _st = St.ToPallet;
+            if (Rigger != null && !Rigger.Busy) { Rigger.GoTo(_from.ApproachPoint(Rigger.Position, 0)); Rigger.Status = "цепляет: " + CCCrew.Name(to.Cargo); }
+            if (Log) Debug.Log($"[Кран] «{name}»: везёт {CCCrew.Name(to.Cargo)} ×{put} к месту работы", this);
+            return true;
+        }
+
+        /// <summary>v139: какую деталь сейчас монтирует (−1 — никакую) и на какой стройке.</summary>
+        public int InstallPiece => _installing ? _instIdx : -1;
+        public CCHouseBuild InstallSite => _installing ? _instSite : null;
 
         /// <summary>Подержать кран свободным (прораб собирается дать монтаж) — материал не начинать.</summary>
         public void ServerHold(float seconds) { _holdUntil = Mathf.Max(_holdUntil, Time.time + seconds); }
@@ -582,6 +624,11 @@ namespace CatCooks.Crews
             _cable.SetPosition(0, top);
             _cable.SetPosition(1, _hookT.position + Vector3.up * 0.5f);
             if (_shownPiece != _instPiece.Value) ShowClone();
+            if (_clone != null && _shownPiece >= 0)                                               // v136: деталь уже стоит — копию с крюка убрать сразу (без двойной детали)
+            {
+                CCHouseBuild cs = SiteForClone();
+                if (cs != null && _shownPiece < cs.Pieces.Count && cs.Pieces[_shownPiece].Built) { Destroy(_clone.gameObject); _clone = null; }
+            }
             if (_clone != null) _clone.position = _hookT.position + Vector3.down * _cloneDrop;
             if (_shownCargo != _cargo.Value || _shownUnits != _units.Value) ShowLoad();
         }

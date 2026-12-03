@@ -87,6 +87,8 @@ namespace CatCooks.Food
             var salt = CCStyleStandSlot.FindByTitle(db, "Соль");
             if (butter != null) Plate(butter, 3, steel);
             if (salt != null) Plate(salt, 4, steel);
+            CutletPrepRow.Build(this, 0, steel, 2);
+            MorsSampleRow.Build(this, 0, steel);
         }
 #endif
 
@@ -213,7 +215,9 @@ namespace CatCooks.Food
                 try { Plate(list[i], i, steel); }
                 catch (System.Exception e) { Debug.LogError($"[Стенд] мастерок «{list[i].Title}» не построился: {e}", this); }
             }
+            MorsSampleRow.Build(this, list.Count + 3, steel);
             PlatePotato("Картофель толчёный", PotatoStage.Crushed, list.Count + 3, steel);
+            CutletPrepRow.Build(this, list.Count + 3, steel, 2);
             PlatePotato("Пюре с комочками", PotatoStage.Lumpy, list.Count + 4, steel);
             PlatePotato("Пюре гладкое", PotatoStage.Smooth, list.Count + 5, steel);
             try { PlateSponge(list.Count, steel); }                           // v23.40: кусок бисквита на мастерке
@@ -1069,23 +1073,28 @@ namespace CatCooks.Food
                 FoodSubstanceMesh.Dims dims = ScoopSubstanceView.Dims(sub, PlateSize * 0.72f, PlatePortions * 0.004f * k * k * k);
                 Color col = sub.ColorFor(FoodColors.Of(d, FoodState.None));
                 int seed = i * 37 + 11;
-                if (sub.Look == SubstanceLook.Powder) FoodSubstanceMesh.Powder(mesh, dims, sub.Wonky, col, seed, sub.Sugar);
-                else if (sub.Look == SubstanceLook.Crystals) FoodSubstanceMesh.Crystals(mesh, dims, sub.CrystalSize, sub.CrystalDensity, col, seed, sub.Salt);
-                else if (sub.Look == SubstanceLook.Spread)
+                Material prepPaint = FoodSubstanceMesh.SpoilK <= 0f ? CutletPrepArt.Fit(sub, mesh, dims) : null;
+                bool fruitHeap = prepPaint == null && FoodSubstanceMesh.SpoilK <= 0f && MorsArt.FillHeap(sub, mesh, dims);
+                if (prepPaint == null && !fruitHeap)
                 {
-                    float grow = Mathf.Clamp01((dims.RectN - 2.6f) / 1.4f);           // v23.6: с капельками по краю
-                    float cover = Mathf.Lerp(sub.BladeCover, 1f, grow);
-                    FoodSubstanceMesh.DripEdge = 1f / (0.94f * 0.72f * Mathf.Max(0.2f, cover)) + 0.03f;
-                    FoodSubstanceMesh.SpreadDrips = 3;
-                    FoodSubstanceMesh.Spread(mesh, dims, sub.Curl * 0.8f, col, seed);
-                    FoodSubstanceMesh.SpreadDrips = 0;
+                    if (sub.Look == SubstanceLook.Powder) FoodSubstanceMesh.Powder(mesh, dims, sub.Wonky, col, seed, sub.Sugar);
+                    else if (sub.Look == SubstanceLook.Crystals) FoodSubstanceMesh.Crystals(mesh, dims, sub.CrystalSize, sub.CrystalDensity, col, seed, sub.Salt);
+                    else if (sub.Look == SubstanceLook.Spread)
+                    {
+                        float grow = Mathf.Clamp01((dims.RectN - 2.6f) / 1.4f);           // v23.6: с капельками по краю
+                        float cover = Mathf.Lerp(sub.BladeCover, 1f, grow);
+                        FoodSubstanceMesh.DripEdge = 1f / (0.94f * 0.72f * Mathf.Max(0.2f, cover)) + 0.03f;
+                        FoodSubstanceMesh.SpreadDrips = 3;
+                        FoodSubstanceMesh.Spread(mesh, dims, sub.Curl * 0.8f, col, seed);
+                        FoodSubstanceMesh.SpreadDrips = 0;
+                    }
+                    else if (sub.Look == SubstanceLook.IceCream) FoodSubstanceMesh.IceCream(mesh, dims, col, seed);
+                    else if (sub.Look == SubstanceLook.Meringue) FoodSubstanceMesh.MeringueKiss(mesh, dims, col, seed);
+                    else FoodSubstanceMesh.ButterSmear(mesh, dims, sub.Curl, col, seed, sub.IsDairyButter);
                 }
-                else if (sub.Look == SubstanceLook.IceCream) FoodSubstanceMesh.IceCream(mesh, dims, col, seed);
-                else if (sub.Look == SubstanceLook.Meringue) FoodSubstanceMesh.MeringueKiss(mesh, dims, col, seed);
-                else FoodSubstanceMesh.ButterSmear(mesh, dims, sub.Curl, col, seed, sub.IsDairyButter);
                 go.AddComponent<MeshFilter>().sharedMesh = mesh;
                 MeshRenderer mr = go.AddComponent<MeshRenderer>();
-                Material m = sub.GetMaterial();
+                Material m = prepPaint != null ? prepPaint : fruitHeap ? MorsArt.Paint(MorsArt.Identify(sub.Title)) : sub.GetMaterial();
                 if (m != null) mr.sharedMaterial = m;
 
             }

@@ -23,7 +23,7 @@ namespace CatCooks.Food
     /// Рецепты: все CookRecipeDef из Resources/CookRecipes. Нет ни одного — книга
     /// сама собирает «Мороженое» по названиям продуктов.
     /// </summary>
-    public static class CookRecipeBook
+    public static partial class CookRecipeBook
     {
         // v23.2 (FPS): база продуктов — из кэша. Раньше FindAnyObjectByType звался в КАЖДОЙ проверке рецепта,
         // а миксер проверяет все рецепты каждый кадр — десятки поисков по всей сцене за кадр.
@@ -83,6 +83,8 @@ namespace CatCooks.Food
             BuildCutletDefaults(_recipes);
             // v54: Морс клюквенный: давить в рюмке → сок + жмых → отвар в бетономешалке → сок и сахар, кипятить.
             BuildMorsDefaults(_recipes);
+            // Шашлык (набор 1): маринад для свиной шеи — CookRecipeBook.Shashlik.cs.
+            BuildShashlikDefaults(_recipes);
             if (Log) Debug.Log($"[Рецепты] в книге: {_recipes.Count}" + (_recipes.Count > 0 ? " (" + string.Join(", ", _recipes.ConvertAll(r => r.Title)) + ")" : ""));
         }
 

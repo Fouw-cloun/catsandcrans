@@ -14,7 +14,7 @@ namespace CatCooks.Level
     public class CityModuleHouse : MonoBehaviour
     {
         public enum CellKind { Room = 0, Deck = 1, Frame = 2, Columns = 3, Slab = 4, Lift = 5, Riser = 6, PipeBranch = 7, PipeRise = 8 }
-        public enum WallKind { Auto = 0, None = 1, Glass = 2, Brick = 3, BrickBlank = 4 }
+        public enum WallKind { Auto = 0, None = 1, Glass = 2, Brick = 3, BrickBlank = 4, Masonry = 5 }   // v141: Masonry — кладка, рисуется кодом, кладут коты
         public enum GlassMode { Clear = 0, CityWindows = 1 }
 
         [Serializable]
@@ -357,6 +357,7 @@ namespace CatCooks.Level
                 case WallKind.None: return "Нет";
                 case WallKind.Glass: return "Стекло";
                 case WallKind.Brick: return "Кирпич";
+                case WallKind.Masonry: return "Кладка";
                 default: return "Глухая";
             }
         }

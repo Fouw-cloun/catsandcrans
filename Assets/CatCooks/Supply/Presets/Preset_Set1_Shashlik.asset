@@ -1,0 +1,53 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a84abaeba55425d47ae73643551a223e, type: 3}
+  m_Name: Preset_Set1_Shashlik
+  m_EditorClassIdentifier: Assembly-CSharp::CatCooks.Food.Supply.SupplyPreset
+  Title: "\u0428\u0430\u0448\u043B\u044B\u043A \u043D\u0430 \u0430\u0440\u043C\u0430\u0442\u0443\u0440\u0435"
+  Course: 0
+  IsDessert: 0
+  InMenu: 1
+  Portions: 40
+  BaseServings: 40
+  ReservePercent: 10
+  LimitedStock: 1
+  Lines:
+  - Product: {fileID: 11400000, guid: fa24e5658c9955e46933f5e7ac22de4e, type: 2}
+    Amount: 80
+    Unit: 1
+    Note: "\u043C\u0430\u0440\u0438\u043D\u0430\u0434: 2 \u043F\u043E\u0440\u0446.
+      \u0448\u0435\u0438 \u043D\u0430 \u0448\u0430\u043C\u043F\u0443\u0440 (4 \u043A\u0443\u0441\u043A\u0430)"
+  - Product: {fileID: 11400000, guid: 507aa0effe0ea4545af40432ea46cd28, type: 2}
+    Amount: 7
+    Unit: 0
+    Note: "\u043C\u0430\u0440\u0438\u043D\u0430\u0434: \u043A\u043E\u043B\u044C\u0446\u0430
+      \xBD \u043D\u0430 \u043F\u043E\u0440\u0446\u0438\u044E \u043C\u044F\u0441\u0430
+      (6 \u043A\u043E\u043B\u0435\u0446 \u0438\u0437 \u043B\u0443\u043A\u043E\u0432\u0438\u0446\u044B)"
+  - Product: {fileID: 11400000, guid: d9e81263c034d8446acd619af7a4216e, type: 2}
+    Amount: 1.2121211
+    Unit: 0
+    Note: "\u043C\u0430\u0440\u0438\u043D\u0430\u0434: \u0434\u043E\u043B\u044C\u043A\u0430
+      \u043D\u0430 10 \u043C\u044F\u0441\u0430, \u043D\u0435 \u043C\u0435\u043D\u044C\u0448\u0435
+      1 \u043D\u0430 \u0432\u0435\u0434\u0440\u043E (\u0434\u0435\u0442\u0430\u043B\u044C
+      \u0441 \u0447\u0435\u0440\u0442\u0435\u0436\u0430)"
+  - Product: {fileID: 11400000, guid: 0231f5b8db8dfe94d8bcdbbce6dbe7a8, type: 2}
+    Amount: 7.272727
+    Unit: 1
+    Note: "\u043C\u0430\u0440\u0438\u043D\u0430\u0434: \u0434\u043E\u0437\u0430 \u043D\u0430
+      10 \u043C\u044F\u0441\u0430, \u043D\u0435 \u043C\u0435\u043D\u044C\u0448\u0435
+      1 \u043D\u0430 \u0432\u0435\u0434\u0440\u043E"
+  - Product: {fileID: 11400000, guid: ef87a794de807b644969aeeab0c2d685, type: 2}
+    Amount: 7.272727
+    Unit: 1
+    Note: "\u043C\u0430\u0440\u0438\u043D\u0430\u0434: \u0434\u043E\u0437\u0430 \u043D\u0430
+      20 \u043C\u044F\u0441\u0430, \u043D\u0435 \u043C\u0435\u043D\u044C\u0448\u0435
+      1 \u043D\u0430 \u0432\u0435\u0434\u0440\u043E"

@@ -3,13 +3,18 @@ using UnityEngine;
 namespace CatCooks.Crews
 {
     /// <summary>Чем строят: груз, который коты носят со склада к детали.</summary>
-    public enum CCCargo : byte { None = 0, Steel = 1, Slab = 2, Brick = 3, Glass = 4, Pipes = 5 }
+    public enum CCCargo : byte
+    {
+        None = 0, Steel = 1, Slab = 2, Brick = 3, Glass = 4, Pipes = 5, Mortar = 6,   // v140: раствор (банка/вёдра)
+        // v150: новые бригады (бетонщики, электрики, сантехники, леса, начальство, подсобники)
+        Sand = 7, Concrete = 8, Pole = 9, Spool = 10, Blueprint = 11, Bag = 12, Scaffold = 13, Board = 14, Water = 15, Box = 16
+    }
 
     /// <summary>Стадия детали внутри клетки дома — порядок стройки.</summary>
     public enum CCPieceStage : byte { Columns = 0, Beams = 1, Floor = 2, Slab = 3, Walls = 4, Services = 5 }
 
     /// <summary>Чем бригада занята.</summary>
-    public enum CCCrewRole : byte { Builders = 0, Haulers = 1 }
+    public enum CCCrewRole : byte { Builders = 0, Haulers = 1, Masons = 2 }   // v140: каменщики
 
     /// <summary>
     /// Что кот делает прямо сейчас — по этому играет анимация (пока «формально»: ходьба + процедурные покачивания).
@@ -31,7 +36,10 @@ namespace CatCooks.Crews
         // v113: идёт по балке (балансирует)
         BeamWalk = 42,
         // v115: альпинист — спуск и подъём по верёвке вдоль фасада
-        Rappel = 43, RopeClimb = 44
+        Rappel = 43, RopeClimb = 44,
+        // v150: новые бригады
+        Shovel = 45, Sweep = 46, Point = 47, Pull = 48, Pour = 49, Stir = 50, Plan = 51, Vibrate = 52, Float = 53,
+        Jackhammer = 54, Talk = 55, Push = 56
     }
 
     /// <summary>Инструмент кота (v110). Малые — «на поясе» у каждого, большие — берут в ящике с инструментами.</summary>
@@ -47,7 +55,14 @@ namespace CatCooks.Crews
         [InspectorName("Гвоздезабивной пистолет")] NailGun = 7,
         [InspectorName("Дрель/шуруповёрт")] Drill = 8,
         [InspectorName("Лом/монтировка")] Crowbar = 9,
-        [InspectorName("Болгарка")] Grinder = 10
+        [InspectorName("Болгарка")] Grinder = 10,
+        // v150
+        [InspectorName("Лопата")] Shovel = 11,
+        [InspectorName("Метла")] Broom = 12,
+        [InspectorName("Рукав бетононасоса")] Hose = 13,
+        [InspectorName("Вибратор (глубинный)")] Vibrator = 14,
+        [InspectorName("Гладилка (кельма)")] Float = 15,
+        [InspectorName("Отбойный молоток")] Jackhammer = 16
     }
 
     /// <summary>Вид детали для настроек стройки (CCBuildStyle): у колонн, балок, плит, стен — свои правила.</summary>
@@ -125,12 +140,39 @@ namespace CatCooks.Crews
                 case CCTool.Drill: return "дрель";
                 case CCTool.Crowbar: return "лом";
                 case CCTool.Grinder: return "болгарка";
+                case CCTool.Shovel: return "лопата";
+                case CCTool.Broom: return "метла";
+                case CCTool.Hose: return "рукав насоса";
+                case CCTool.Vibrator: return "вибратор";
+                case CCTool.Float: return "гладилка";
+                case CCTool.Jackhammer: return "отбойник";
                 default: return "руки";
             }
         }
 
         /// <summary>Расстояние между котами, несущими вдвоём: длинную деталь держат за концы.</summary>
         public static float PairGap(CCCargo c) => Mathf.Clamp(PropSize(c).z * 0.7f, 1.5f, 4.5f);
+
+        /// <summary>v150: как кот держит груз один: над головой (поддон, рама), у груди (чертёж, ящик), сбоку в лапе (ведро, мешок).</summary>
+        public enum HoldWay : byte { OverHead = 0, Chest = 1, Side = 2 }
+
+        public static HoldWay Hold(CCCargo c)
+        {
+            switch (c)
+            {
+                case CCCargo.Sand:
+                case CCCargo.Concrete:
+                case CCCargo.Water:
+                case CCCargo.Bag: return HoldWay.Side;
+                case CCCargo.Blueprint:
+                case CCCargo.Box:
+                case CCCargo.Spool: return HoldWay.Chest;
+                default: return HoldWay.OverHead;
+            }
+        }
+
+        /// <summary>v150: ведро (цилиндр с ручкой).</summary>
+        public static bool IsBucket(CCCargo c) => c == CCCargo.Mortar || c == CCCargo.Sand || c == CCCargo.Concrete || c == CCCargo.Water;
 
         public static string Name(CCCargo c)
         {
@@ -141,6 +183,17 @@ namespace CatCooks.Crews
                 case CCCargo.Brick: return "кирпич";
                 case CCCargo.Glass: return "стекло";
                 case CCCargo.Pipes: return "трубы";
+                case CCCargo.Mortar: return "раствор";
+                case CCCargo.Sand: return "песок";
+                case CCCargo.Concrete: return "бетон";
+                case CCCargo.Pole: return "столб";
+                case CCCargo.Spool: return "катушка провода";
+                case CCCargo.Blueprint: return "чертёж";
+                case CCCargo.Bag: return "мешок мусора";
+                case CCCargo.Scaffold: return "рама лесов";
+                case CCCargo.Board: return "доска опалубки";
+                case CCCargo.Water: return "вода";
+                case CCCargo.Box: return "ящик";
                 default: return "—";
             }
         }
@@ -154,6 +207,17 @@ namespace CatCooks.Crews
                 case CCCargo.Brick: return new Color(0.72f, 0.28f, 0.20f);
                 case CCCargo.Glass: return new Color(0.55f, 0.82f, 0.95f);
                 case CCCargo.Pipes: return new Color(0.30f, 0.65f, 0.40f);
+                case CCCargo.Mortar: return new Color(0.55f, 0.55f, 0.52f);
+                case CCCargo.Sand: return new Color(0.86f, 0.74f, 0.48f);
+                case CCCargo.Concrete: return new Color(0.48f, 0.48f, 0.47f);
+                case CCCargo.Pole: return new Color(0.45f, 0.33f, 0.2f);
+                case CCCargo.Spool: return new Color(0.75f, 0.5f, 0.25f);
+                case CCCargo.Blueprint: return new Color(0.25f, 0.45f, 0.85f);
+                case CCCargo.Bag: return new Color(0.12f, 0.12f, 0.14f);
+                case CCCargo.Scaffold: return new Color(0.9f, 0.55f, 0.12f);
+                case CCCargo.Board: return new Color(0.78f, 0.6f, 0.36f);
+                case CCCargo.Water: return new Color(0.25f, 0.55f, 0.9f);
+                case CCCargo.Box: return new Color(0.7f, 0.52f, 0.3f);
                 default: return Color.white;
             }
         }
@@ -169,6 +233,17 @@ namespace CatCooks.Crews
                 case CCCargo.Brick: return new Vector3(0.5f, 0.3f, 0.35f);
                 case CCCargo.Glass: return new Vector3(1.1f, 0.9f, 0.05f);
                 case CCCargo.Pipes: return new Vector3(0.25f, 0.25f, 1.4f);
+                case CCCargo.Mortar: return new Vector3(0.5f, 0.45f, 0.5f);                  // ведро/банка раствора
+                case CCCargo.Sand:
+                case CCCargo.Concrete:
+                case CCCargo.Water: return new Vector3(0.32f, 0.34f, 0.32f);                 // v150: ведро
+                case CCCargo.Pole: return new Vector3(0.22f, 0.22f, 5.5f);                    // столб: несут вдвоём на плечах
+                case CCCargo.Spool: return new Vector3(0.7f, 0.7f, 0.45f);
+                case CCCargo.Blueprint: return new Vector3(0.55f, 0.02f, 0.4f);               // развёрнутый лист — у груди
+                case CCCargo.Bag: return new Vector3(0.45f, 0.55f, 0.4f);
+                case CCCargo.Scaffold: return new Vector3(1.0f, 0.06f, 1.9f);                 // рама лесов — плашмя над головой
+                case CCCargo.Board: return new Vector3(0.3f, 0.05f, 3.0f);
+                case CCCargo.Box: return new Vector3(0.45f, 0.35f, 0.35f);
                 default: return Vector3.one * 0.3f;
             }
         }
@@ -234,6 +309,18 @@ namespace CatCooks.Crews
                 case CCCrewActivity.BeamWalk: return "идёт по балке";
                 case CCCrewActivity.Rappel: return "спускается на верёвке";
                 case CCCrewActivity.RopeClimb: return "поднимается по верёвке";
+                case CCCrewActivity.Shovel: return "работает лопатой";
+                case CCCrewActivity.Sweep: return "метёт";
+                case CCCrewActivity.Point: return "показывает пальцем";
+                case CCCrewActivity.Pull: return "тянет";
+                case CCCrewActivity.Pour: return "льёт";
+                case CCCrewActivity.Stir: return "мешает";
+                case CCCrewActivity.Plan: return "смотрит в чертёж";
+                case CCCrewActivity.Vibrate: return "вибрирует бетон";
+                case CCCrewActivity.Float: return "затирает бетон";
+                case CCCrewActivity.Jackhammer: return "долбит отбойником";
+                case CCCrewActivity.Talk: return "обсуждает";
+                case CCCrewActivity.Push: return "толкает";
                 default: return "стоит";
             }
         }
@@ -288,13 +375,15 @@ namespace CatCooks.Crews
         public static GameObject MakeProp(CCCargo c, Transform parent, string name)
         {
             if (CCPartProps.TryMake(c, parent, name, out GameObject full)) return full;
+            if (c >= CCCargo.Sand) return MakeProp150(c, parent, name);
 
-            var go = GameObject.CreatePrimitive(c == CCCargo.Pipes ? PrimitiveType.Cylinder : PrimitiveType.Cube);
+            var go = GameObject.CreatePrimitive(c == CCCargo.Pipes || c == CCCargo.Mortar ? PrimitiveType.Cylinder : PrimitiveType.Cube);
             go.name = name;
             Object.Destroy(go.GetComponent<Collider>());
             go.transform.SetParent(parent, false);
             Vector3 s = PropSize(c);
             if (c == CCCargo.Pipes) { go.transform.localRotation = Quaternion.Euler(90f, 0f, 0f); s = new Vector3(s.x, s.z * 0.5f, s.y); }
+            else if (c == CCCargo.Mortar) s = new Vector3(s.x, s.y * 0.5f, s.z);          // цилиндр высотой 2 — половина
             go.transform.localScale = s;
             var r = go.GetComponent<Renderer>();
             var m = new Material(r.sharedMaterial) { color = Tint(c) };
@@ -302,6 +391,62 @@ namespace CatCooks.Crews
             r.sharedMaterial = m;
             r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             return go;
+        }
+
+        /// <summary>v150: муляжи грузов новых бригад (из блоков, материалы общие).</summary>
+        private static GameObject MakeProp150(CCCargo c, Transform parent, string name)
+        {
+            var root = new GameObject(name).transform;
+            root.SetParent(parent, false);
+            Color t = Tint(c), dark = new Color(0.15f, 0.15f, 0.17f), steel = new Color(0.6f, 0.62f, 0.65f), white = new Color(0.95f, 0.95f, 0.92f);
+            Vector3 s = PropSize(c);
+            switch (c)
+            {
+                case CCCargo.Sand:
+                case CCCargo.Concrete:
+                case CCCargo.Water:
+                    CCToolKit.Block(root, PrimitiveType.Cylinder, Vector3.zero, new Vector3(s.x, s.y * 0.5f, s.z), new Color(0.85f, 0.85f, 0.82f));
+                    CCToolKit.Block(root, PrimitiveType.Cylinder, new Vector3(0f, s.y * 0.42f, 0f), new Vector3(s.x * 0.9f, 0.01f, s.z * 0.9f), t);
+                    CCToolKit.Block(root, PrimitiveType.Cube, new Vector3(0f, s.y * 0.62f, 0f), new Vector3(s.x * 0.95f, 0.015f, 0.015f), dark);
+                    break;
+                case CCCargo.Pole:
+                    CCToolKit.Block(root, PrimitiveType.Cylinder, Vector3.zero, new Vector3(s.x, s.z * 0.5f, s.y), t, new Vector3(90f, 0f, 0f));
+                    CCToolKit.Block(root, PrimitiveType.Cube, new Vector3(0f, 0f, s.z * 0.45f), new Vector3(0.9f, 0.06f, 0.06f), t);
+                    break;
+                case CCCargo.Spool:
+                    CCToolKit.Block(root, PrimitiveType.Cylinder, Vector3.zero, new Vector3(s.x, s.z * 0.06f, s.y), t, new Vector3(0f, 0f, 90f));
+                    CCToolKit.Block(root, PrimitiveType.Cylinder, new Vector3(-s.z * 0.45f, 0f, 0f), new Vector3(s.x * 1.1f, 0.02f, s.y * 1.1f), new Color(0.55f, 0.38f, 0.2f), new Vector3(0f, 0f, 90f));
+                    CCToolKit.Block(root, PrimitiveType.Cylinder, new Vector3(s.z * 0.45f, 0f, 0f), new Vector3(s.x * 1.1f, 0.02f, s.y * 1.1f), new Color(0.55f, 0.38f, 0.2f), new Vector3(0f, 0f, 90f));
+                    CCToolKit.Block(root, PrimitiveType.Cylinder, Vector3.zero, new Vector3(s.x * 0.85f, s.z * 0.42f, s.y * 0.85f), dark, new Vector3(0f, 0f, 90f));
+                    break;
+                case CCCargo.Blueprint:
+                    CCToolKit.Block(root, PrimitiveType.Cube, Vector3.zero, new Vector3(s.x, 0.01f, s.z), t, new Vector3(-55f, 0f, 0f));
+                    CCToolKit.Block(root, PrimitiveType.Cube, new Vector3(0f, 0.003f, 0f), new Vector3(s.x * 0.8f, 0.012f, 0.01f), white, new Vector3(-55f, 0f, 0f));
+                    CCToolKit.Block(root, PrimitiveType.Cylinder, new Vector3(0f, s.z * 0.41f, s.z * 0.29f), new Vector3(0.04f, s.x * 0.5f, 0.04f), white, new Vector3(0f, 0f, 90f));
+                    break;
+                case CCCargo.Bag:
+                    CCToolKit.Block(root, PrimitiveType.Sphere, Vector3.zero, new Vector3(s.x, s.y, s.z), t);
+                    CCToolKit.Block(root, PrimitiveType.Cube, new Vector3(0f, s.y * 0.5f, 0f), new Vector3(0.06f, 0.1f, 0.06f), t);
+                    break;
+                case CCCargo.Scaffold:
+                    for (int k = -1; k <= 1; k += 2)
+                        CCToolKit.Block(root, PrimitiveType.Cube, new Vector3(k * s.x * 0.5f, 0f, 0f), new Vector3(0.05f, 0.05f, s.z), t);
+                    for (int k = -1; k <= 1; k += 2)
+                        CCToolKit.Block(root, PrimitiveType.Cube, new Vector3(0f, 0f, k * s.z * 0.45f), new Vector3(s.x, 0.04f, 0.04f), t);
+                    CCToolKit.Block(root, PrimitiveType.Cube, Vector3.zero, new Vector3(0.03f, 0.03f, s.z * 1.02f), steel, new Vector3(0f, 28f, 0f));
+                    break;
+                case CCCargo.Board:
+                    CCToolKit.Block(root, PrimitiveType.Cube, Vector3.zero, s, t);
+                    CCToolKit.Block(root, PrimitiveType.Cube, new Vector3(0f, 0f, s.z * 0.3f), new Vector3(s.x * 1.02f, s.y * 1.1f, 0.05f), new Color(0.55f, 0.4f, 0.22f));
+                    CCToolKit.Block(root, PrimitiveType.Cube, new Vector3(0f, 0f, -s.z * 0.3f), new Vector3(s.x * 1.02f, s.y * 1.1f, 0.05f), new Color(0.55f, 0.4f, 0.22f));
+                    break;
+                default:                                                                        // ящик
+                    CCToolKit.Block(root, PrimitiveType.Cube, Vector3.zero, s, t);
+                    CCToolKit.Block(root, PrimitiveType.Cube, new Vector3(0f, s.y * 0.5f, 0f), new Vector3(s.x * 1.01f, 0.01f, 0.06f), new Color(0.85f, 0.2f, 0.15f));
+                    break;
+            }
+            foreach (Renderer r in root.GetComponentsInChildren<Renderer>()) r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            return root.gameObject;
         }
     }
 }

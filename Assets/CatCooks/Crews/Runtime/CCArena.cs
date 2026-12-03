@@ -91,6 +91,52 @@ namespace CatCooks.Crews
             return Physics.Raycast(p + Vector3.up * 1.5f, Vector3.down, out RaycastHit hit, 7.5f, ~0, QueryTriggerInteraction.Ignore) ? hit.point : p;
         }
 
+        /// <summary>v133: клетка сетки под точкой мира (x, z) — по осям дома.</summary>
+        private static Vector2Int CellAt(CityModuleHouse h, Vector3 world)
+        {
+            Vector3 l = h.transform.InverseTransformPoint(world);
+            float P = Mathf.Max(0.01f, h.Pitch);
+            return new Vector2Int(Mathf.RoundToInt(l.x / P), Mathf.RoundToInt(l.z / P));
+        }
+
+        /// <summary>v133: открытая крыша: под точкой готовая плита этажа floor − 1, а на этаже floor клетки нет (ни комнаты, ни каркаса над головой).</summary>
+        public static bool OpenRoof(CityModuleHouse h, int floor, Vector3 world)
+        {
+            if (h == null) return false;
+            Vector2Int c = CellAt(h, world);
+            return OpenCell(h, floor, c.x, c.y);
+        }
+
+        private static bool OpenCell(CityModuleHouse h, int floor, int x, int z)
+        {
+            var below = h.Find(x, floor - 1, z);
+            return below != null && Solid(below) && h.Find(x, floor, z) == null;
+        }
+
+        /// <summary>v133: точка на открытой крыше, ближайшая к near (лучше — клетка, у которой и соседи открыты: не у края дыры).</summary>
+        public static bool NearestOpenRoof(CityModuleHouse h, int floor, Vector3 near, out Vector3 at)
+        {
+            at = near;
+            if (h == null) return false;
+            h.Reindex();
+            float best = float.MaxValue; bool found = false;
+            foreach (var c in h.Cells)
+            {
+                if (c == null || c.Y != floor - 1 || !OpenCell(h, floor, c.X, c.Z)) continue;
+                Vector3 w = World(h, new Vector2Int(c.X, c.Z), floor);
+                Vector3 d = w - near; d.y = 0f;
+                float score = d.magnitude;
+                int open = 0;
+                if (OpenCell(h, floor, c.X + 1, c.Z)) open++;
+                if (OpenCell(h, floor, c.X - 1, c.Z)) open++;
+                if (OpenCell(h, floor, c.X, c.Z + 1)) open++;
+                if (OpenCell(h, floor, c.X, c.Z - 1)) open++;
+                score += (4 - open) * h.Pitch * 0.6f;                         // у края дыры / под стеной соседней комнаты — хуже
+                if (score < best) { best = score; at = w; found = true; }
+            }
+            return found;
+        }
+
         /// <summary>Место кота по кругу у бытовки.</summary>
         public static Vector3 CatSpot(Vector3 center, int i, int n)
         {

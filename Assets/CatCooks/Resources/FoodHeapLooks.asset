@@ -67,4 +67,19 @@ MonoBehaviour:
   - Product: {fileID: 11400000, guid: 7e7c004b4e345484f905c6717c57eee9, type: 2}
     State: 0
     Look: 7
+  - Product: {fileID: 11400000, guid: fa24e5658c9955e46933f5e7ac22de4e, type: 2}
+    State: 0
+    Look: 2
+  - Product: {fileID: 11400000, guid: 727fff16b7a7aa94cb96ea20f0588a3b, type: 2}
+    State: 0
+    Look: 2
+  - Product: {fileID: 11400000, guid: e392c37cf0aee4a40a0d32a8e114386d, type: 2}
+    State: 0
+    Look: 2
+  - Product: {fileID: 11400000, guid: 894c04d3da5c58346b868d2e7b08f013, type: 2}
+    State: 0
+    Look: 2
+  - Product: {fileID: 11400000, guid: d9e81263c034d8446acd619af7a4216e, type: 2}
+    State: 0
+    Look: 2
   States: []

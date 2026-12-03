@@ -29,6 +29,9 @@ namespace CatCooks.Food
             public float T0 = -1f, T1 = -1f; public Color C; public bool Cap;
         }
 
+        private MeshFilter _fruitTop;
+        private MaterialPropertyBlock _fruitBlock;
+        private MorsLook _solidArtwork;
         private Cookware _cw;
         private CookwareCavity _cav;
         private Layer _solid, _liquid;
@@ -75,6 +78,8 @@ namespace CatCooks.Food
             if (_hideStock) { Hide(_heapA); Hide(_liqA); }
 
             int nS = 0, nL = 0;
+            PrepLook prepSolid = PrepLook.None, prepFluid = PrepLook.None;
+            MorsLook onlySolid = MorsLook.None, onlyLiquid = MorsLook.None;
             Vector3 cS = Vector3.zero, cL = Vector3.zero;
             FoodDatabase db = FoodDatabase.Instance;
             for (int i = 0; i < _cw.ViewCount; i++)
@@ -84,6 +89,12 @@ namespace CatCooks.Food
                 ProductDef d = db != null ? db.Get(v.Product) : null;
                 Color c = d != null ? d.BaseColor : new Color(0.6f, 0.2f, 0.2f);
                 bool liquid = d != null && FoodHeapLook.IsLiquid(d, v.State);
+                var kind = d == null || FoodStateInfo.IsSpoiled(v.State) || v.State == FoodState.Frozen ? MorsLook.None : MorsArt.Identify(d.Title);
+                if (liquid) onlyLiquid = nL == 0 || onlyLiquid == kind ? kind : MorsLook.None;
+                else onlySolid = nS == 0 || onlySolid == kind ? kind : MorsLook.None;
+                var prep = CutletPrepArt.Fresh(d,v.State);
+                if (liquid) prepFluid = nL == 0 || prepFluid == prep ? prep : PrepLook.None;
+                else prepSolid = nS == 0 || prepSolid == prep ? prep : PrepLook.None;
                 if (liquid) { cL += new Vector3(c.r, c.g, c.b) * v.Count; nL += v.Count; }
                 else { cS += new Vector3(c.r, c.g, c.b) * v.Count; nS += v.Count; }
             }
@@ -93,6 +104,50 @@ namespace CatCooks.Food
 
             Show(ref _solid, "ConeFill Solid (auto)", true, nS > 0, 0f, tS, nS > 0 ? Col(cS / nS) : default, nL == 0);
             Show(ref _liquid, "ConeFill Liquid (auto)", false, nL > 0, tS, tAll, nL > 0 ? Col(cL / nL) : default, true);
+            FruitLayers(onlySolid, onlyLiquid, tS, nL == 0);
+            if (CutletPrepArt.Liquid(prepFluid) && _liquid != null) _liquid.R.sharedMaterial = CutletPrepArt.Paint(prepFluid) ?? _liquid.Mat;
+            if (prepSolid != PrepLook.None && !CutletPrepArt.Liquid(prepSolid) && _solid != null)
+                _solid.R.sharedMaterial = CutletPrepArt.Paint(prepSolid) ?? _solid.Mat;
+        }
+
+        private void FruitLayers(MorsLook solid, MorsLook liquid, float level, bool uncovered)
+        {
+            if (_liquid != null)
+                _liquid.R.sharedMaterial = (MorsArt.IsDrink(liquid) ? MorsArt.Paint(liquid) : null) ?? _liquid.Mat;
+            bool pulp = (solid == MorsLook.Crushed || solid == MorsLook.Pomace) && MorsArt.Paint(solid) != null;
+            if (_solid != null && _solidArtwork != solid)
+            {
+                _solidArtwork = solid;
+                _solid.R.sharedMaterial = pulp ? MorsArt.Paint(solid) : _solid.Mat;
+                if (pulp)
+                {
+                    if (_fruitBlock == null) _fruitBlock = new MaterialPropertyBlock();
+                    _fruitBlock.SetFloat("_ConeTile",solid == MorsLook.Pomace ? 2f : 3f);
+                    _solid.R.SetPropertyBlock(_fruitBlock);
+                }
+                else _solid.R.SetPropertyBlock(null);
+            }
+            bool show = uncovered && pulp && level > 0 && level < .995f;
+            if (_fruitTop != null) _fruitTop.gameObject.SetActive(show);
+            if (!show) return;
+            if (_fruitTop == null)
+            {
+                var obj=new GameObject("Ягодная мякоть");
+                obj.transform.SetParent(transform,false);
+                _fruitTop=obj.AddComponent<MeshFilter>();
+                obj.AddComponent<MeshRenderer>();
+            }
+            _fruitTop.sharedMesh=MorsArt.Shape(solid);
+            _fruitTop.GetComponent<MeshRenderer>().sharedMaterial=MorsArt.Paint(solid);
+            Transform top = _fruitTop.transform;
+            top.SetPositionAndRotation(_cav.PointAt(level,0,0),_cav.FrameWorld);
+            Vector2 half = _cav.HalfAt(level)*(_inset*.97f);
+            float headroom = Vector3.Distance(top.position,_cav.PointAt(1f,0,0));
+            top.localScale=Vector3.one;
+            Vector3 scale=top.lossyScale;
+            top.localScale=new Vector3(half.x/Mathf.Max(.0001f,Mathf.Abs(scale.x)),
+                Mathf.Min(headroom*.78f, Mathf.Min(half.x,half.y)*.32f)/Mathf.Max(.0001f,Mathf.Abs(scale.y)),
+                half.y/Mathf.Max(.0001f,Mathf.Abs(scale.z)));
         }
 
         private static Color Col(Vector3 v) => new Color(v.x, v.y, v.z, 1f);

@@ -274,14 +274,20 @@ namespace CatCooks.Food
                 go.transform.SetParent(transform, false);
                 _stream = go.AddComponent<LineRenderer>();
                 _stream.useWorldSpace = true;
-                _stream.positionCount = 2;
+                _stream.positionCount = 4;
+                _stream.generateLightingData = true;
                 _stream.widthMultiplier = 0.07f;
-                Shader sh = Shader.Find("Universal Render Pipeline/Unlit");
-                if (sh == null) sh = Shader.Find("Sprites/Default");
-                var m = new Material(sh);
-                if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", _juiceColor);
-                m.color = _juiceColor;
-                _stream.sharedMaterial = m;
+                Material juice = MorsArt.StreamMaterial;
+                if (juice != null) _stream.sharedMaterial = juice;
+                else
+                {
+                    Shader sh = Shader.Find("Universal Render Pipeline/Unlit");
+                    if (sh == null) sh = Shader.Find("Sprites/Default");
+                    var m = new Material(sh);
+                    if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", _juiceColor);
+                    m.color = _juiceColor;
+                    _stream.sharedMaterial = m;
+                }
                 _stream.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             }
             _stream.enabled = true;
@@ -289,7 +295,17 @@ namespace CatCooks.Food
             Cookware below = TaraBelow(o);
             Vector3 end = below != null ? below.MouthPoint : Floor(o);
             _stream.SetPosition(0, o);
-            _stream.SetPosition(1, new Vector3(o.x, end.y, o.z));
+            if (below != null)
+            {
+                var liquid = below.GetComponentInChildren<CookwareLiquidVisual>();
+                if (liquid != null && liquid.TryGetSurfaceY(new Vector3(o.x,end.y,o.z),out float level))
+                    end.y = level;
+            }
+            Vector3 landing=new Vector3(o.x,end.y,o.z);
+            float taper=Mathf.Min(.011f,Vector3.Distance(o,landing)*.025f);
+            _stream.SetPosition(1,Vector3.Lerp(o,landing,.38f)+transform.right*(Mathf.Sin(Time.time*6f)*taper));
+            _stream.SetPosition(2,Vector3.Lerp(o,landing,.76f)+transform.right*(Mathf.Sin(Time.time*6f-.65f)*taper));
+            _stream.SetPosition(3,landing);
             if (Random.value < Time.deltaTime * 6f) LiquidFx.Splash(new Vector3(o.x, end.y + 0.03f, o.z), Vector3.up, _juiceColor, 6, 0.03f, 1.2f);
         }
 

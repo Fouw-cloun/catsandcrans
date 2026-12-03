@@ -35,7 +35,8 @@ namespace CatCooks.Food
         private bool ApplyBarrelFrame()
         {
             Transform surface = _mf.transform;
-            if (_potatoBarrel == null || _potato.Stage == PotatoStage.None)
+            bool morsFrame = _sub != null && !_spoiled && MorsArt.IsHeap(MorsArt.Identify(_sub.Title));
+            if (_potatoBarrel == null || !CutletPrepArt.Owns(_sub) && (_potato.Stage == PotatoStage.None && !morsFrame))
             {
                 if (_barrelFrameApplied) surface.localPosition = Vector3.zero;
                 _barrelFrameApplied = false;
@@ -206,8 +207,8 @@ namespace CatCooks.Food
                 float ridge = Mathf.Exp(-lip*lip*24f);
                 profile = Mathf.Pow(inside, 0.65f)*(0.79f + 0.22f*v + 0.29f*ridge);
             }
-            float relief = Mathf.Min(_short*0.28f,_h*0.69f);
-            float detail = _rough*(chip*0.75f+low*0.26f) +
+            float relief = Mathf.Min(_short*0.39f,_h*0.84f);
+            float detail = _rough*(chip*0.92f+low*0.31f) +
                 (1f-_rough)*(_knots*knob*1.08f+(fold-0.36f)*(0.86f-0.35f*_knots));
             float y = Mathf.Max(0.002f*_h,_h*profile+relief*Mathf.Sqrt(inside)*detail);
             float flare = _shape == Shape.Fill ? Mathf.Lerp(1f,_flareTop,Mathf.Clamp01(y/Mathf.Max(0.001f,_maxHeight))) : 1f;

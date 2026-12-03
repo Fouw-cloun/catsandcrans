@@ -137,30 +137,16 @@ Shader "CatCooks/Liquid Stream"
                 float3 Vd = normalize(GetWorldSpaceViewDir(i.positionWS));
                 half ndv = saturate(abs(dot(N, Vd)));
 
-                // ── прожилки: шум, растянутый вдоль и бегущий вниз ──
-                float cellsAround = max(2, round(_StreakScale.x * 2));
-                float2 fp = float2(around * cellsAround, along * _StreakScale.y - t * _FlowSpeed);
-                float s1 = vnoiseWrap(fp, cellsAround);
-                float s2 = vnoiseWrap(fp * float2(2, 1.7) + float2(0, 3.1), cellsAround * 2);
-                float streak = saturate((s1 * 0.65 + s2 * 0.35 - 0.5) * 1.7 + 0.5);   // контраст: чёткие прожилки
-
-                // ── ступеньки тона ──
-                half3 col = _Mid.rgb;
-                // тёмный край (силуэт струи) — как контур, но цветной
-                half edge = 1 - ndv;
-                col = lerp(col, _Deep.rgb, step(1 - _EdgeDark * 0.7, edge + (streak - 0.5) * 0.25));
-                // светлая сердцевина — где смотрим «в лоб»
-                col = lerp(col, _Light.rgb, step(1 - _CoreLight * 0.6, ndv + (streak - 0.5) * 0.3) * 0.9);
-                // прожилки
-                half thrL = lerp(0.82, 0.5, _StreakAmount);
-                col = lerp(col, _Light.rgb, step(thrL, streak));
-                half thrF = lerp(0.95, 0.68, _StreakAmount);
-                col = lerp(col, _FoamColor.rgb, step(thrF, streak));
-                // v10: полосы пены — рваные «ступеньки», бегут вниз по струе (стиль водопада)
-                float bn = vnoiseWrap(float2(around * cellsAround, along * 2.3 - t * _FlowSpeed * 0.4), cellsAround);
-                half band = step(0.78, frac(along * _BandFreq - t * _FlowSpeed * 0.9 + bn * 0.7));
-                col = lerp(col, lerp(_Light.rgb, _FoamColor.rgb, 0.6), band * _Bands);
-
+                float cycle=along*1.32-t*_FlowSpeed*.24;
+                float crest=.19+.07*sin(6.283*cycle)+.045*sin(along*4.3);
+                float dist=abs(frac(around-crest+.5)-.5);
+                float envelope=smoothstep(.12,.34,frac(cycle))*(1-smoothstep(.72,.93,frac(cycle)));
+                float stroke=(1-smoothstep(.027,.047+fwidth(dist),dist))*envelope;
+                half streak=.5+.5*cos((around+.044*sin(cycle*6.283))*6.283);
+                half edge=1-ndv;
+                half3 col=lerp(_Deep.rgb,_Mid.rgb,smoothstep(.15,.23,ndv));
+                col=lerp(col,_Light.rgb,smoothstep(.67,.74,streak)*(.27+.25*_StreakAmount));
+                col=lerp(col,_FoamColor.rgb,stroke*.86);
                 // ── пена у кромки и внизу (рваная граница) ──
                 float fn = vnoiseWrap(float2(around * 10, along * 6 - t * _FlowSpeed * 0.6), 10);
                 half lip = step(frac01, _LipFoam * (0.6 + fn * 0.8));

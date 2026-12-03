@@ -119,6 +119,7 @@ Shader "CatCooks/Milk Puddle"
                 return min(a, b) - h * h * k * 0.25;
             }
 
+            #include "KitchenLiquidInk.hlsl"
             half4 frag(V i) : SV_Target
             {
                 float u = i.uv0.x;
@@ -200,16 +201,9 @@ Shader "CatCooks/Milk Puddle"
 
                 // ── блики: окно и «бобы» (мультяшные отражения) ──
                 float2 q = i.uv1;
-                float2 wq = q * 3.0 + float2(0.4, -0.3);
-                half window = step(abs(wq.x - 0.35), 0.18) * step(abs(wq.y + 0.2), 0.08) * step(u, 0.75);
-                float2 bq = q * 9.0;
-                float2 bi = floor(bq), bf = frac(bq) - 0.5;
-                half pick = step(0.86, hash21(bi + 7.7));
-                float2 bs = float2(bf.x * 1.0 + bf.y * 0.55, bf.y * 1.6 - bf.x * 0.4);
-                half bean = (1.0h - smoothstep(0.16, 0.2, length(bs))) * pick * step(u, 0.85);
-                bean *= 0.6h + 0.4h * sin(_Time.y * 1.7 + bi.x * 3.1);           // мерцают
-                half wobble = _Agitation * (vnoise(q * 25.0 + _Time.y * 3.0) - 0.5h) * 0.12h;
-                col = lerp(col, half3(1, 1, 1), saturate((window * _Window + bean * _Sparkle) * (1.0h + wobble)) * _Dry);
+                float2 strokes=CCKitchenInk(q*.86,_Time.y*.55,_Agitation);
+                col*=lerp(.87,1,strokes.x);
+                col=lerp(col,lerp(base,half3(1,1,.91),.81),strokes.y*_Window*_Dry);
 
                 // ── свет: плоско, двумя тонами ──
                 half ndl = saturate(dot(half3(0, 1, 0), light.direction) * 0.5h + 0.5h);

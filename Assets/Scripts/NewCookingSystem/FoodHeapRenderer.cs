@@ -1931,6 +1931,18 @@ namespace CatCooks.Food
             }
         }
 
+        private MaterialPropertyBlock _foldProps;
+        internal void SetCutletFold(float work, float pork, float bread)
+        {
+            if (_mr == null) return;
+            if (_foldProps == null) _foldProps = new MaterialPropertyBlock();
+            _mr.GetPropertyBlock(_foldProps);
+            _foldProps.SetFloat("_Fold",work);
+            _foldProps.SetFloat("_PorkShare",pork);
+            _foldProps.SetFloat("_BreadShare",bread);
+            _mr.SetPropertyBlock(_foldProps);
+        }
+
         private void LeaveSubstance()
         {
             _subOn = false;
@@ -1963,39 +1975,59 @@ namespace CatCooks.Food
             FoodSubstanceMesh.Dims d = SubstanceDims(portions);
             bool tool = OnTool;
             FoodSubstanceMesh.SpoilK = _spoiled ? 1f : 0f;                     // v19: испорчено — видно на любом веществе
-            if (_sub.Look == SubstanceLook.Powder)
-                FoodSubstanceMesh.Powder(_mesh, d, _sub.Wonky, col, seed, _sub.Sugar);   // v23.62: смесь — с крупинками сахара
-            else if (_sub.Look == SubstanceLook.Crystals)
-                FoodSubstanceMesh.Crystals(_mesh, d, _sub.CrystalSize, _sub.CrystalDensity, col, seed, _sub.Salt);
-            else if (_sub.Look == SubstanceLook.Spread)
+            bool morsProduct = MorsArt.IsHeap(MorsArt.Identify(_sub.Title)) && !_spoiled;
+            bool fittedProduct = morsProduct || (CutletPrepArt.Owns(_sub) && !_spoiled);
+            if (fittedProduct && _shape == Shape.Fill && !tool && !_barrelChecked)
             {
-                if (tool)
-                {
-                    if (!_bladeAxisSet) PickBladeAxis();
-                    if (!_handleTried)
-                    {
-                        _handleTried = true;
-                        FishNet.Object.NetworkObject no = GetComponentInParent<FishNet.Object.NetworkObject>();
-                        _handleAng = FoodSubstanceMesh.HandleAngle(no != null ? no.transform : transform.parent, transform.rotation * Quaternion.FromToRotation(Vector3.up, _bladeAxis), transform.position, _mr);
-                    }
-                    FoodSubstanceMesh.SpreadTailAng = _handleAng;                 // v23.25: плоской частью к ручке
-                }
-                FoodSubstanceMesh.Spread(_mesh, d, _shape == Shape.Fill && !tool ? _sub.Curl * 0.5f : _sub.Curl, col, seed);
-                FoodSubstanceMesh.SpreadTailAng = float.NaN;
+                _barrelChecked=true;
+                _potatoBarrel=BarrelTroughInterior.Find(GetComponentInParent<Cookware>());
             }
-            else if (_sub.Look == SubstanceLook.IceCream)
-                FoodSubstanceMesh.IceCream(_mesh, d, col, seed);                  // v23.35: шарики мороженого
-            else if (_sub.Look == SubstanceLook.Meringue)
-                FoodSubstanceMesh.MeringueKiss(_mesh, d, col, seed);              // v23.51: безе-розочка
-            else
+            BarrelTroughInterior shell = fittedProduct && !tool && _shape == Shape.Fill ? _potatoBarrel : null;
+            if (shell != null)
             {
-                float curl = _shape == Shape.Fill && !tool ? _sub.Curl * 0.5f : _sub.Curl;
-                float depth = _sub.SmearDepth * (_shape == Shape.Fill && !tool ? _sub.CookwareRelief : 1f);
-                if (tool) FoodSubstanceMesh.ButterSmear(_mesh, d, curl, col, seed, _sub.IsDairyButter);
-                else FoodSubstanceMesh.Butter(_mesh, d, curl, _sub.Smears, depth, col, seed, _sub.IsDairyButter);
+                d.Rx=shell.HalfLength;
+                d.H=shell.Level(portions/Mathf.Max(1,_fillCapacity));
+                d.Rz=shell.WidthAt(d.H);
+                d.Edge=.62f;
+            }
+            Material prepPaint = FoodSubstanceMesh.SpoilK <= 0f ? CutletPrepArt.Fit(_sub, _mesh, d, shell) : null;
+            bool fruitHeap = prepPaint == null && morsProduct && MorsArt.FillHeap(_sub, _mesh, d, shell);
+            if (prepPaint == null && !fruitHeap)
+            {
+                if (_sub.Look == SubstanceLook.Powder)
+                    FoodSubstanceMesh.Powder(_mesh, d, _sub.Wonky, col, seed, _sub.Sugar);   // v23.62: смесь — с крупинками сахара
+                else if (_sub.Look == SubstanceLook.Crystals)
+                    FoodSubstanceMesh.Crystals(_mesh, d, _sub.CrystalSize, _sub.CrystalDensity, col, seed, _sub.Salt);
+                else if (_sub.Look == SubstanceLook.Spread)
+                {
+                    if (tool)
+                    {
+                        if (!_bladeAxisSet) PickBladeAxis();
+                        if (!_handleTried)
+                        {
+                            _handleTried = true;
+                            FishNet.Object.NetworkObject no = GetComponentInParent<FishNet.Object.NetworkObject>();
+                            _handleAng = FoodSubstanceMesh.HandleAngle(no != null ? no.transform : transform.parent, transform.rotation * Quaternion.FromToRotation(Vector3.up, _bladeAxis), transform.position, _mr);
+                        }
+                        FoodSubstanceMesh.SpreadTailAng = _handleAng;                 // v23.25: плоской частью к ручке
+                    }
+                    FoodSubstanceMesh.Spread(_mesh, d, _shape == Shape.Fill && !tool ? _sub.Curl * 0.5f : _sub.Curl, col, seed);
+                    FoodSubstanceMesh.SpreadTailAng = float.NaN;
+                }
+                else if (_sub.Look == SubstanceLook.IceCream)
+                    FoodSubstanceMesh.IceCream(_mesh, d, col, seed);                  // v23.35: шарики мороженого
+                else if (_sub.Look == SubstanceLook.Meringue)
+                    FoodSubstanceMesh.MeringueKiss(_mesh, d, col, seed);              // v23.51: безе-розочка
+                else
+                {
+                    float curl = _shape == Shape.Fill && !tool ? _sub.Curl * 0.5f : _sub.Curl;
+                    float depth = _sub.SmearDepth * (_shape == Shape.Fill && !tool ? _sub.CookwareRelief : 1f);
+                    if (tool) FoodSubstanceMesh.ButterSmear(_mesh, d, curl, col, seed, _sub.IsDairyButter);
+                    else FoodSubstanceMesh.Butter(_mesh, d, curl, _sub.Smears, depth, col, seed, _sub.IsDairyButter);
+                }
             }
             FoodSubstanceMesh.SpoilK = 0f;
-            Material m = _sub.GetMaterial();
+            Material m = prepPaint != null ? prepPaint : fruitHeap ? MorsArt.Paint(MorsArt.Identify(_sub.Title)) : _sub.GetMaterial();
             if (m != null) _mr.sharedMaterial = m;
             _mr.enabled = true;
             Radius = Mathf.Max(d.Rx, d.Rz);

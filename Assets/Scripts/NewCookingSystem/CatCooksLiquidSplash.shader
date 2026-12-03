@@ -89,9 +89,12 @@ Shader "CatCooks/Liquid Splash"
                     float c = cellsWrap(float2(i.uv.x * 9, h * 3 - _Age * 2), 9);
                     // рассыпается сверху вниз по мере возраста: ячейки «съедаются»
                     // видно, где ячейка «толще» порога; порог растёт с возрастом и к верху
-                    clip(c - (_Age * 0.9 + h * 0.35 - 0.1));
+                    float scallop=.5+.5*cos(i.uv.x*37.699+_Age*1.4);
+                    float tips=.54+.42*scallop*scallop+.10*c;
+                    clip(tips-h);
+                    clip(c-(_Age*.78+h*.19-.16));
                     col = lerp(_Mid.rgb, _Light.rgb, step(0.35, h));
-                    col = lerp(col, _FoamColor.rgb, step(0.62, h + c * 0.3));
+                    col = lerp(col, _FoamColor.rgb, saturate(smoothstep(tips-.11,tips-.045,h)+.30*step(.69,h+c*.25)));
                     col = lerp(_Deep.rgb, col, step(0.12, h));
                 }
                 else
@@ -101,7 +104,7 @@ Shader "CatCooks/Liquid Splash"
                     float ang = i.uv.x + r * 0.35 * _Spin + t * 0.05 * _Spin;
                     float c = cellsWrap(float2(ang * 14, r * 5 - t * 0.8), 14);
                     float ringsF = frac(r * 3.2 - t * 0.9 + c * 0.35);
-                    half foam = step(0.62, ringsF) * step(r, 0.92);
+                    half foam = smoothstep(.64,.74,ringsF)*step(r,.93)*smoothstep(.16,.42,c);
                     half core = step(r, 0.28 + c * 0.12);
                     col = lerp(_Light.rgb, _FoamColor.rgb, saturate(foam + core));
                     a *= saturate(foam + core + 0.001) * (1 - smoothstep(0.8, 1.0, r));

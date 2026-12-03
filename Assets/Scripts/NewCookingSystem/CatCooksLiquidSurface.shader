@@ -389,6 +389,7 @@ Shader "CatCooks/Liquid Surface"
                 return curd * 0.8 * _ButterCurd - groove * 0.6 * _ButterMarks;
             }
 
+            #include "KitchenLiquidInk.hlsl"
             half4 frag(V i) : SV_Target
             {
                 half pk = saturate(max(_Paste, i.paste));       // масло: общее (скрипт) или по вершинам
@@ -1062,6 +1063,13 @@ Shader "CatCooks/Liquid Surface"
 
                 half edge = saturate(i.color.a / max(0.02h, _EdgeSoftness));
                 half a = saturate(max(max(max(lerp(_Opacity, 1.0h, cm), _Density), tk), max(ik, fk))) * edge;
+                half fluidInk=(1-max(max(pk,tk),max(ik,fk)))*_Anime;
+                if (fluidInk>.001h)
+                {
+                    float2 ink=CCKitchenInk(i.uv.zw,t*.42,_Agitation);
+                    col*=lerp(1,.85+.15*ink.x,fluidInk);
+                    col=lerp(col,lerp(col,half3(1,.98,.89),.75),ink.y*fluidInk*.70);
+                }
                 col = MixFog(col, i.fog);
                 return half4(col, a);
             }

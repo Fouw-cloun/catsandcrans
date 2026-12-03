@@ -620,7 +620,8 @@ namespace CatCooks.Food
         /// <summary>Прогресс рецепта 0..1 (видят все).</summary>
         // v88: шаг отбойника из CookRecipeBook; этот байт читает только визуал.
         private readonly SyncVar<byte> _potatoVisualPhase = new SyncVar<byte>(0);
-        internal byte PotatoVisualPhase => _potatoVisualPhase.Value;
+        internal byte PotatoVisualPhase => _potatoVisualPhase.Value < 64 ? _potatoVisualPhase.Value : (byte)0;
+        internal int CutletMixStep => _potatoVisualPhase.Value >= 64 ? _potatoVisualPhase.Value - 64 : -1;
 
         internal void PublishPotatoVisualPhase(byte phase)
         {

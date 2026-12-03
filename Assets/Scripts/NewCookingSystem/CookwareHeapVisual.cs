@@ -77,9 +77,12 @@ namespace CatCooks.Food
 
         // v88: состав постоянен внутри шага, меняется только синхронизированный прогресс.
         private int _phaseSeen = -1;
+        private int _cutletSeen = -1;
+        private bool _cutletFolding;
+        private ProductDef _cutletResult;
         private void Update()
         {
-            if (_cookware != null && _phaseSeen != _cookware.PotatoVisualPhase) Refresh();
+            if (_cookware != null && (_phaseSeen != _cookware.PotatoVisualPhase || _cutletSeen != _cookware.CutletMixStep)) Refresh();
         }
 
         private void Refresh()
@@ -88,12 +91,78 @@ namespace CatCooks.Food
             // v23.1 (FPS): пересобираем горку только если поменялся состав (а не таймер готовки)
             int h = CookwareLiquidVisual.ViewHash(_cookware);
             int phase = _cookware.PotatoVisualPhase;
-            if (h == _viewHash && phase == _phaseSeen) return;
+            if (h == _viewHash && phase == _phaseSeen && _cutletSeen == _cookware.CutletMixStep) return;
+            _cutletSeen = _cookware.CutletMixStep;
             _phaseSeen = phase;
             _viewHash = h;
             FoodDatabase db = FoodDatabase.Instance;
 
             if (db == null) { _phaseSeen = -1; return; }
+            if (_cutletFolding && _cutletSeen < 0)
+            {
+                _heap.SetCutletFold(1f,0f,0f);
+                _cutletFolding = false;
+            }
+            if (_cookware.ViewCount > 0 && (_cookware.ViewCount == 1 || _cutletSeen >= 0))
+            {
+                var entry = _cookware.GetView(0);
+                var def = db.Get(entry.Product);
+                var state = entry.State;
+                int count = entry.Count;
+                int beef = 0, pork = 0, bread = 0;
+                if (_cutletSeen >= 0)
+                {
+                    if (_cutletResult == null) _cutletResult = CCStyleStandSlot.FindByTitle(db,CookRecipeBook.Cutlets.Mince);
+                    def = _cutletResult;
+                    state = FoodState.Minced;
+                    count = 0;
+                    for (int i=0;i<_cookware.ViewCount;i++)
+                    {
+                        var item = _cookware.GetView(i);
+                        var kind = CutletPrepArt.Fresh(db.Get(item.Product),item.State);
+                        if (kind == PrepLook.Pork) pork += item.Count;
+                        if (kind == PrepLook.Beef) beef += item.Count;
+                        if (kind == PrepLook.Bread || kind == PrepLook.Soaked) bread += item.Count;
+                        count += item.Count;
+                    }
+                }
+                var sub = FoodSubstance.Of(def,state);
+                if (count > 0 && CutletPrepArt.Owns(sub))
+                {
+                    if (_liquid != null) _liquid.PotatoCover = true;
+                    _heap.UsePotato(default);
+                    _heap.SetFillCapacity(_cookware.Capacity);
+                    _heap.FollowParentRotation(true);
+                    FoodHeapLook.Apply(_heap,def,state);
+                    _heap.Show(count,sub.ColorFor(Color.white),_seed);
+                    if (_cutletSeen >= 0)
+                    {
+                        _heap.SetCutletFold(_cutletSeen/16f,(float)pork/Mathf.Max(1,pork+beef),
+                            Mathf.Clamp01((float)bread/Mathf.Max(1,count)));
+                        _cutletFolding = true;
+                    }
+                    return;
+                }
+            }
+            if (_cookware.ViewCount == 1)
+            {
+                BagView only = _cookware.GetView(0);
+                ProductDef def = db.Get(only.Product);
+                var kind = def != null ? MorsArt.Identify(def.Title) : MorsLook.None;
+                if (MorsArt.IsHeap(kind) && only.Count > 0 && !FoodStateInfo.IsSpoiled(only.State) &&
+                    only.State != FoodState.Melted && only.State != FoodState.Dissolved &&
+                    FoodSubstance.Of(def,only.State) != null && MorsArt.Shape(kind) != null && MorsArt.Paint(kind) != null)
+                {
+                    if (_liquid != null) _liquid.PotatoCover = true;
+                    _heap.UsePotato(default);
+                    _heap.SetFillCapacity(_cookware.Capacity);
+                    _heap.FollowParentRotation(true);
+                    FoodHeapLook.Apply(_heap,def,only.State);
+                    int seed = _cookware.NetworkObject != null && _cookware.IsSpawned ? _cookware.NetworkObject.ObjectId * 7919 + 13 : 12345;
+                    _heap.Show(only.Count,FoodColors.Of(def,only.State),seed);
+                    return;
+                }
+            }
             bool covered = PotatoSurface.FromContents(_cookware, db, _ignore, out PotatoSurface potato, out float portions);
             if (covered) covered = _heap.UsePotato(potato);
             if (_liquid != null) _liquid.PotatoCover = covered;
@@ -120,7 +189,14 @@ namespace CatCooks.Food
             for (int i = 0; i < _cookware.ViewCount; i++)
             {
                 BagView v = _cookware.GetView(i);
-                if (IsIgnored(v.Product)) { liquid += v.Count; continue; }
+                ProductDef itemDef = db.Get(v.Product);
+                bool prepSolid = CutletPrepArt.Owns(FoodSubstance.Of(itemDef,v.State));
+                if (prepSolid)
+                {
+                    if (_liquid != null && _liquid.ShowsTopping(v.Product)) continue;
+                    if (_ignore != null && System.Array.IndexOf(_ignore,itemDef) >= 0) continue;
+                }
+                else if (IsIgnored(v.Product)) { liquid += v.Count; continue; }
                 if (wet && Cookware.DissolvesIn(db != null ? db.Get(v.Product) : null, v.State)) { liquid += v.Count; continue; }
                 // Жидкость горкой не рисуем никогда (даже если у тары нет LiquidAnchor).
                 if (FoodHeapLook.IsLiquid(db != null ? db.Get(v.Product) : null, v.State)) { liquid += v.Count; continue; }

@@ -81,13 +81,14 @@ namespace CatCooks.Crews
         };
 
         // ───────── движение (сервер) ─────────
-        private enum LegKind { Path, Climb, Glide, Replan, Beam, Rope }
+        private enum LegKind { Path, Climb, Glide, Replan, Beam, Rope, Resume }   // v137: Resume — снова идти к цели (после того как уступил дорогу)
         private struct Leg { public LegKind Kind; public Vector3 To; public bool RopeOff; }
         private readonly Queue<Leg> _legs = new Queue<Leg>();
         private NavMeshAgent _agent;
         private NavMeshPath _path;
         private Vector3 _goal, _climbBase;
         private bool _offMesh, _hasLeg, _moving, _lost;
+        private bool _deadlineByPath;                                   // v133: срок шага уже пересчитан по длине пути
         private Leg _leg;
         private float _legDeadline;
         private CCCrewCat _leader;
@@ -131,11 +132,91 @@ namespace CatCooks.Crews
             _agent.acceleration = 14f;
             _agent.stoppingDistance = 0.15f;
             _agent.autoBraking = true;
-            _agent.obstacleAvoidanceType = ObstacleAvoidanceType.MedQualityObstacleAvoidance;
+            _agent.obstacleAvoidanceType = ObstacleAvoidanceType.HighQualityObstacleAvoidance;   // v138: аккуратнее расходятся
             _agent.avoidancePriority = 30 + Mathf.Abs(name.GetHashCode()) % 40;                 // v116: коты расходятся, а не толкаются на месте
-            _agent.radius = 0.3f;
+            _agent.radius = 0.4f;                                                                 // v138: «личное место» шире тела — не ходят вплотную
             _climbBase = transform.position;
             _everMesh = TryEnterMesh(transform.position, 3f);
+            if (!s_cats.Contains(this)) s_cats.Add(this);
+        }
+
+        public override void OnStopServer()
+        {
+            s_cats.Remove(this);
+            base.OnStopServer();
+        }
+
+        // ───────── v137: уступать дорогу ─────────
+        private static readonly List<CCCrewCat> s_cats = new List<CCCrewCat>();
+        /// <summary>Кто кому уступает: 0 — монтирует деталь (ему уступают все), 1 — подсобка, 2 — без дела. Ставит прораб.</summary>
+        [System.NonSerialized] public int YieldRank = 2;
+        [Tooltip("v137: перепрыгивать / обходить мелкие предметы на ходу (рефлекс). Выключено — идёт, не дёргаясь")]
+        public bool HopItems = true;
+        private float _yieldAt;
+
+        /// <summary>Сервер: прораб задаёт важность кота (монтаж — 0). Важнее — меньше приоритет агента (Unity: меньше — главнее).</summary>
+        public void ServerSetRank(int rank)
+        {
+            YieldRank = Mathf.Clamp(rank, 0, 2);
+            if (_agent != null) _agent.avoidancePriority = 20 + YieldRank * 25 + Mathf.Abs(GetInstanceID()) % 10;
+        }
+
+        /// <summary>Кот, который стоит у меня на пути (ближе 1.3 м, впереди по ходу).</summary>
+        private CCCrewCat Blocker()
+        {
+            Vector3 me = transform.position, fwd = _goal - me; fwd.y = 0f;
+            if (fwd.sqrMagnitude < 0.01f) fwd = transform.forward;
+            fwd.Normalize();
+            CCCrewCat best = null; float bd = 1.3f * 1.3f;
+            foreach (CCCrewCat o in s_cats)
+            {
+                if (o == null || o == this) continue;
+                Vector3 d = o.transform.position - me;
+                if (Mathf.Abs(d.y) > 0.8f) continue;
+                d.y = 0f;
+                float sq = d.sqrMagnitude;
+                if (sq >= bd || Vector3.Dot(d, fwd) < -0.2f) continue;
+                bd = sq; best = o;
+            }
+            return best;
+        }
+
+        /// <summary>Отойти в сторону от линии движения (dir) на ~1.4 м и, если шёл куда-то, потом снова идти туда.</summary>
+        public bool ServerSideStep(Vector3 dir)
+        {
+            if (!IsServerInitialized || !_agent.enabled || !_agent.isOnNavMesh || _hold || _leader != null || _attachT != null) return false;
+            dir.y = 0f;
+            if (dir.sqrMagnitude < 0.01f) dir = transform.forward;
+            dir.Normalize();
+            Vector3 perp = Vector3.Cross(Vector3.up, dir);
+            Vector3 me = transform.position;
+            foreach (float side in new[] { 1f, -1f })
+                foreach (float r in new[] { 1.4f, 0.9f, 2f })
+                {
+                    Vector3 w = me + perp * side * r - dir * 0.3f;
+                    if (!NavMesh.SamplePosition(w, out NavMeshHit h, 0.5f, NavMesh.AllAreas) || Mathf.Abs(h.position.y - me.y) > 0.4f) continue;
+                    Vector3 goal = _goal; bool was = _moving;
+                    _legs.Clear(); _hasLeg = false; _lost = false; _moving = true; _stuckT = 0f;
+                    _legs.Enqueue(new Leg { Kind = LegKind.Path, To = h.position });
+                    if (was && (goal - h.position).sqrMagnitude > 0.25f) _legs.Enqueue(new Leg { Kind = LegKind.Resume, To = goal });
+                    _yieldAt = Time.time + 2.5f;
+                    return true;
+                }
+            return false;
+        }
+
+        /// <summary>Застрял на ходу: кто-то стоит на пути. Менее важный уступает (отходит в сторону): тот, кто стоит, или я сам.</summary>
+        private bool TryYield()
+        {
+            if (Time.time < _yieldAt) return false;
+            CCCrewCat o = Blocker();
+            if (o == null) return false;
+            _yieldAt = Time.time + 2f;
+            Vector3 dir = _goal - transform.position;
+            bool heYields = o.YieldRank > YieldRank || (o.YieldRank == YieldRank && o.GetInstanceID() < GetInstanceID());
+            if (heYields && Time.time >= o._yieldAt && o.ServerSideStep(dir)) { o.Status = "уступает дорогу " + name; return true; }
+            if (ServerSideStep(o.transform.position - transform.position)) { Status = "пропускает " + o.name; return true; }
+            return false;
         }
 
         public override void OnStartNetwork()
@@ -192,7 +273,7 @@ namespace CatCooks.Crews
         public void ServerPlace(Vector3 p)
         {
             if (!IsServerInitialized) return;
-            _legs.Clear(); _hasLeg = false; _moving = false; _lost = false; _leader = null;
+            _legs.Clear(); _hasLeg = false; _moving = false; _lost = false; _leader = null; _stepIn = false;
             if (_agent.enabled) _agent.enabled = false;
             transform.position = p;
             _hold = false; _beamBack = null;
@@ -258,7 +339,7 @@ namespace CatCooks.Crews
         public void ServerClimbTo(Vector3 top, Vector3 basePoint)
         {
             if (!IsServerInitialized) return;
-            _hold = true;
+            _hold = true; _stepIn = false;
             _leader = null; _attachT = null; _beamBack = null;
             if (_rope.Value) _rope.Value = false;
             _goal = top; _legs.Clear(); _hasLeg = false; _lost = false; _moving = true; _stuckT = 0f; _stuckTries = 0;
@@ -302,11 +383,114 @@ namespace CatCooks.Crews
             };
         }
 
+        /// <summary>v136: шагнуть вплотную к детали (с края навмеша — к самому стыку, «потрогать руками»). Стоит там нарочно,
+        /// навмеш не ищет; любой следующий GoTo вернёт его тем же путём к точке, откуда шагнул.</summary>
+        public void ServerStepTo(Vector3 p)
+        {
+            if (!IsServerInitialized) return;
+            _leader = null; _attachT = null; _beamBack = null;
+            if (_rope.Value) _rope.Value = false;
+            if (!_hold && !_offMesh) _climbBase = transform.position;
+            _hold = true; _stepIn = true;
+            _goal = p; _legs.Clear(); _hasLeg = false; _lost = false; _moving = true; _stuckT = 0f; _stuckTries = 0;
+            _legs.Enqueue(new Leg { Kind = LegKind.Glide, To = p });
+        }
+        /// <summary>v138: спуститься с края плиты на балку ниже (у стыка): шаг к краю, слезть вниз. Назад — тем же путём (GoTo).</summary>
+        public void ServerDescendTo(Vector3 beamPoint)
+        {
+            if (!IsServerInitialized) return;
+            _leader = null; _attachT = null; _beamBack = null;
+            if (_rope.Value) _rope.Value = false;
+            if (!_hold && !_offMesh) _climbBase = transform.position;
+            _hold = true; _stepIn = true;
+            _goal = beamPoint; _legs.Clear(); _hasLeg = false; _lost = false; _moving = true; _stuckT = 0f; _stuckTries = 0;
+            _legs.Enqueue(new Leg { Kind = LegKind.Glide, To = new Vector3(beamPoint.x, transform.position.y, beamPoint.z) });
+            _legs.Enqueue(new Leg { Kind = LegKind.Climb, To = beamPoint });
+        }
+
+        /// <summary>v138: пройти по балке к точке (та же высота; ниже/выше — сперва спуститься).</summary>
+        public void ServerBeamTo(Vector3 p)
+        {
+            if (!IsServerInitialized) return;
+            if (Mathf.Abs(p.y - transform.position.y) > 0.3f) { ServerDescendTo(p); return; }
+            _leader = null; _attachT = null; _beamBack = null;
+            if (!_hold && !_offMesh) _climbBase = transform.position;
+            _hold = true; _stepIn = true;
+            _goal = p; _legs.Clear(); _hasLeg = false; _lost = false; _moving = true; _stuckT = 0f; _stuckTries = 0;
+            _legs.Enqueue(new Leg { Kind = LegKind.Beam, To = p });
+        }
+
+        /// <summary>v138: есть ли другой кот ближе r к точке (по горизонтали, на той же высоте ±0.8).</summary>
+        public static bool AnyNear(Vector3 p, float r, CCCrewCat except)
+        {
+            foreach (CCCrewCat o in s_cats)
+            {
+                if (o == null || o == except) continue;
+                Vector3 d = o.transform.position - p;
+                if (Mathf.Abs(d.y) > 0.8f) continue;
+                d.y = 0f;
+                if (d.sqrMagnitude < r * r) return true;
+            }
+            return false;
+        }
+
+        private float _sepAt, _pauseUntil;
+        private const float MinGap = 0.75f;                     // v138: ближе стоять нельзя — кто-то отойдёт
+
+        private bool IYield(CCCrewCat o) =>
+            o._hold || YieldRank > o.YieldRank || (YieldRank == o.YieldRank && GetInstanceID() < o.GetInstanceID());
+
+        /// <summary>v138: стоит вплотную к другому — менее важный отходит на шаг (не стоят «друг в друге»).</summary>
+        private void Separate()
+        {
+            if (_hold || _offMesh || !_agent.enabled || !_agent.isOnNavMesh || _leader != null || _attachT != null || _rx != Rx.None) return;
+            Vector3 me = transform.position;
+            foreach (CCCrewCat o in s_cats)
+            {
+                if (o == null || o == this) continue;
+                Vector3 d = me - o.transform.position;
+                if (Mathf.Abs(d.y) > 0.8f) continue;
+                d.y = 0f;
+                if (d.sqrMagnitude > MinGap * MinGap || !IYield(o)) continue;
+                if (d.sqrMagnitude < 0.0004f) d = transform.right;
+                Vector3 w = me + d.normalized * (MinGap + 0.4f);
+                if (!NavMesh.SamplePosition(w, out NavMeshHit h, 0.5f, NavMesh.AllAreas) || Mathf.Abs(h.position.y - me.y) > 0.4f)
+                {
+                    w = me + Vector3.Cross(Vector3.up, d.normalized) * (MinGap + 0.4f);
+                    if (!NavMesh.SamplePosition(w, out h, 0.5f, NavMesh.AllAreas) || Mathf.Abs(h.position.y - me.y) > 0.4f) return;
+                }
+                _legs.Clear(); _hasLeg = false; _lost = false; _moving = true; _stuckT = 0f;
+                _legs.Enqueue(new Leg { Kind = LegKind.Path, To = h.position });
+                return;
+            }
+        }
+
+        /// <summary>v138: на ходу рядом (ближе 0.65 м) идёт другой кот — менее важный пропускает (пауза), а не идёт вплотную.</summary>
+        private bool TooCloseMoving()
+        {
+            Vector3 me = transform.position, v = _agent.velocity; v.y = 0f;
+            if (v.sqrMagnitude < 0.04f) return false;
+            foreach (CCCrewCat o in s_cats)
+            {
+                if (o == null || o == this || !o._moving) continue;
+                Vector3 d = o.transform.position - me;
+                if (Mathf.Abs(d.y) > 0.8f) continue;
+                d.y = 0f;
+                if (d.sqrMagnitude > 0.65f * 0.65f || Vector3.Dot(d, v) < 0f) continue;   // он рядом и впереди/сбоку по ходу
+                if (IYield(o)) return true;
+            }
+            return false;
+        }
+
+        private bool _stepIn;
+        /// <summary>v136: стоит вплотную к детали (шагнул с навмеша нарочно).</summary>
+        public bool SteppedIn => _stepIn;
+
         /// <summary>Сервер (v129): перешагнуть к точке напрямую (короткий прыжок через бортик/щель, когда кот оказался на «островке» навмеша).</summary>
         public void ServerHopTo(Vector3 p)
         {
             if (!IsServerInitialized) return;
-            _leader = null; _attachT = null; _beamBack = null; _hold = false;
+            _leader = null; _attachT = null; _beamBack = null; _hold = false; _stepIn = false;
             if (_rope.Value) _rope.Value = false;
             _goal = p; _legs.Clear(); _hasLeg = false; _lost = false; _moving = true; _stuckT = 0f; _stuckTries = 0;
             _legs.Enqueue(new Leg { Kind = LegKind.Glide, To = p });
@@ -353,7 +537,7 @@ namespace CatCooks.Crews
                 _legs.Enqueue(new Leg { Kind = LegKind.Replan, To = goal });
                 return;
             }
-            bool held = _hold; _hold = false;
+            bool held = _hold; _hold = false; _stepIn = false;
             if (SimpleMove && !held && _beamBack == null) { GoSimple(goal); return; }       // v131: простые коты — только по навмешу
             if (_offMesh && !held && (TryEnterMesh(transform.position, 1.5f) ||
                 Vector3.ProjectOnPlane(_climbBase - transform.position, Vector3.up).sqrMagnitude > 16f && TryEnterMesh(transform.position, 10f)))
@@ -368,8 +552,17 @@ namespace CatCooks.Crews
                 // рядом на той же высоте (леса, балки) — просто перейти, не слезая
                 if (Vector3.Distance(new Vector3(p.x, 0, p.z), new Vector3(goal.x, 0, goal.z)) < 3f && Mathf.Abs(p.y - goal.y) < 0.4f)
                 { _legs.Enqueue(new Leg { Kind = LegKind.Glide, To = goal }); return; }
-                _legs.Enqueue(new Leg { Kind = LegKind.Glide, To = new Vector3(_climbBase.x, p.y, _climbBase.z) });
-                _legs.Enqueue(new Leg { Kind = LegKind.Climb, To = _climbBase });
+                if (p.y < _climbBase.y - 0.3f)
+                {
+                    // v138: стоит ниже (на балке) — сперва залезть наверх на месте, потом перейти к точке схода
+                    _legs.Enqueue(new Leg { Kind = LegKind.Climb, To = new Vector3(p.x, _climbBase.y, p.z) });
+                    _legs.Enqueue(new Leg { Kind = LegKind.Glide, To = _climbBase });
+                }
+                else
+                {
+                    _legs.Enqueue(new Leg { Kind = LegKind.Glide, To = new Vector3(_climbBase.x, p.y, _climbBase.z) });
+                    if (Mathf.Abs(_climbBase.y - p.y) > 0.3f) _legs.Enqueue(new Leg { Kind = LegKind.Climb, To = _climbBase });   // v136: та же высота — без «лазания»
+                }
             }
             _legs.Enqueue(new Leg { Kind = LegKind.Replan, To = goal });
         }
@@ -507,7 +700,12 @@ namespace CatCooks.Crews
                 transform.SetPositionAndRotation(p, Quaternion.Slerp(transform.rotation, _leader.transform.rotation, 10f * dt));
                 return;
             }
-            if (!_moving) { Face(dt); return; }
+            if (!_moving)
+            {
+                Face(dt);
+                if (Time.time >= _sepAt) { _sepAt = Time.time + 0.4f; Separate(); }             // v138: не стоять друг в друге
+                return;
+            }
             if (!_hasLeg)
             {
                 if (_legs.Count == 0) { _moving = false; return; }
@@ -519,6 +717,25 @@ namespace CatCooks.Crews
             {
                 case LegKind.Path:
                     if (!_agent.enabled || !_agent.isOnNavMesh) { _hasLeg = false; return; }
+                    if (_pauseUntil > 0f)                                                        // v138: пропускает идущего рядом
+                    {
+                        if (Time.time < _pauseUntil) { _stuckT = 0f; _legDeadline += dt; break; }
+                        _pauseUntil = 0f; _agent.isStopped = false;
+                    }
+                    else if (Time.time >= _sepAt && TooCloseMoving())
+                    {
+                        _pauseUntil = Time.time + 0.6f; _sepAt = Time.time + 1.6f; _agent.isStopped = true;
+                        break;
+                    }
+                    if (!_deadlineByPath && !_agent.pathPending && _agent.hasPath)
+                    {
+                        // v133: срок — по длине настоящего пути (в обход дыр он вдвое длиннее прямой), а не по прямой
+                        _deadlineByPath = true;
+                        Vector3[] pc = _agent.path.corners;
+                        float plen = 0f;
+                        for (int pk = 1; pk < pc.Length; pk++) plen += Vector3.Distance(pc[pk - 1], pc[pk]);
+                        _legDeadline = Mathf.Max(_legDeadline, Time.time + 10f + plen / Mathf.Max(0.5f, WalkSpeed) * 2.5f);
+                    }
                     if (!_agent.pathPending && _agent.remainingDistance <= _agent.stoppingDistance + 0.25f) { _hasLeg = false; _stuckT = 0f; }
                     else if (!_agent.pathPending && _agent.remainingDistance < 0.8f && _agent.velocity.sqrMagnitude < 0.04f && (_stuckT += dt) > 0.6f)
                     { _hasLeg = false; _stuckT = 0f; _agent.ResetPath(); }                 // v122: почти дошёл, место занято/угол — считать, что пришёл (не толкаться)
@@ -527,6 +744,7 @@ namespace CatCooks.Crews
                     {
                         // v113: стоит на месте, хотя идёт — переложить путь; второй раз — проскочить к цели (если близко)
                         _stuckT += dt;
+                        if (_stuckT > 1.2f && TryYield()) { _stuckT = 0f; break; }               // v137: уступить / попросить уступить дорогу
                         if (_stuckT > 1.8f)
                         {
                             _stuckT = 0f; _stuckTries++;
@@ -561,7 +779,7 @@ namespace CatCooks.Crews
                         if (_leg.RopeOff) _rope.Value = false;                           // поднялся и отстегнулся
                         // слез на землю / пришёл на готовую плиту — снова на навмеш (на балке и верёвке — нет: идём дальше)
                         if (_legs.Count == 0 || (_legs.Peek().Kind != LegKind.Glide && _legs.Peek().Kind != LegKind.Beam && _legs.Peek().Kind != LegKind.Rope))
-                            if (NavMesh.SamplePosition(p, out NavMeshHit h, 0.35f, NavMesh.AllAreas)) { _agent.enabled = true; _agent.Warp(h.position); _offMesh = false; }
+                            if (!_stepIn && NavMesh.SamplePosition(p, out NavMeshHit h, 0.35f, NavMesh.AllAreas)) { _agent.enabled = true; _agent.Warp(h.position); _offMesh = false; }   // v136: шагнул к детали — стоит там
                     }
                     break;
                 }
@@ -573,11 +791,13 @@ namespace CatCooks.Crews
             switch (_leg.Kind)
             {
                 case LegKind.Replan: _hasLeg = false; Plan(_leg.To); break;
+                case LegKind.Resume: _hasLeg = false; if (SimpleMove) GoSimple(_leg.To); else Plan(_leg.To); break;   // v137: дальше к цели
                 case LegKind.Path:
                     if (!_agent.enabled || !_agent.isOnNavMesh) { _hasLeg = false; return; }
-                    _agent.isStopped = false;
+                    _agent.isStopped = false; _pauseUntil = 0f;
                     _agent.SetDestination(_leg.To);
                     _legDeadline = Time.time + 8f + Vector3.Distance(transform.position, _leg.To) / Mathf.Max(0.5f, WalkSpeed) * 2f;
+                    _deadlineByPath = false;                                             // v133: уточнится по длине пути, когда он посчитается
                     break;
                 default:
                     if (_agent.enabled) { if (_agent.isOnNavMesh) _agent.ResetPath(); _agent.enabled = false; }
@@ -657,7 +877,7 @@ namespace CatCooks.Crews
             }
             if (sense && onMesh && CCCrewHazards.Threat(transform.position, BodyRadius, 1.6f, out CCCrewHazards.Hazard th, out Vector3 away))
             { StartDodge(th, away); return true; }
-            if (sense && onMesh && _rx == Rx.None && _moving && _agent.velocity.sqrMagnitude > 0.5f && Time.time > _rxSideNext)   // v122: не чаще раза в 3 с
+            if (HopItems && sense && onMesh && _rx == Rx.None && _moving && _agent.velocity.sqrMagnitude > 0.5f && Time.time > _rxSideNext)   // v122: не чаще раза в 3 с
             {
                 CCCrewHazards.Hazard item = CCCrewHazards.SmallAhead(transform.position, _agent.velocity, 1.0f, BodyRadius);
                 if (item != null && (item.Body != _rxLastItem || Time.time > _rxItemUntil)) StartHopOrSide(item);
@@ -872,7 +1092,7 @@ namespace CatCooks.Crews
                 case CCCrewActivity.PutDown:
                     sc = new Vector3(1f, 0.85f, 1f); rot = Quaternion.Euler(25f, 0f, 0f); break;
                 case CCCrewActivity.Cheer:
-                    off = Vector3.up * Mathf.Abs(Mathf.Sin(_phase * 10f)) * 0.25f * h; break;
+                    off = Vector3.up * Mathf.Abs(Mathf.Sin(_phase * 6f)) * 0.06f * h; break;                // v134: не прыгает
                 case CCCrewActivity.Rest:
                     sc = new Vector3(1.08f, 0.8f, 1.08f); break;
                 case CCCrewActivity.WaitPartner:
@@ -886,7 +1106,7 @@ namespace CatCooks.Crews
                 case CCCrewActivity.Weld:
                     sc = new Vector3(1f, 0.9f, 1f); rot = Quaternion.Euler(20f, 0f, Mathf.Sin(_phase * 40f) * 1.5f); break;
                 case CCCrewActivity.Bolt:
-                    rot = Quaternion.Euler(-12f, Mathf.Sin(_phase * 6f) * 15f, 0f); break;
+                    rot = Quaternion.Euler(-12f, 0f, Mathf.Sin(_phase * 6f) * 10f); break;                    // v134: крутит ключ, а не себя
                 case CCCrewActivity.HoldUp:
                     sc = new Vector3(0.95f, 1.1f, 0.95f); rot = Quaternion.Euler(-8f, 0f, Mathf.Sin(_phase * 3f) * 3f); break;
                 case CCCrewActivity.Kneel:
@@ -898,7 +1118,7 @@ namespace CatCooks.Crews
                 case CCCrewActivity.Wrench:
                     rot = Quaternion.Euler(10f, 0f, Mathf.Sin(_phase * 7f) * 12f); break;
                 case CCCrewActivity.Measure:
-                    rot = Quaternion.Euler(-5f, Mathf.Sin(_phase * 1.5f) * 25f, 0f); break;
+                    rot = Quaternion.Euler(-5f, Mathf.Sin(_phase * 1.2f) * 8f, 0f); break;                   // v134: не вертится
                 // v106: рефлексы и кран
                 case CCCrewActivity.Flee:
                     rot = Quaternion.Euler(18f, 0f, Mathf.Sin(_phase * 16f) * 6f); off = Vector3.up * Mathf.Abs(Mathf.Sin(_phase * 14f)) * 0.06f * h; break;
@@ -922,7 +1142,7 @@ namespace CatCooks.Crews
                 case CCCrewActivity.Drill:
                     rot = Quaternion.Euler(6f, 0f, Mathf.Sin(_phase * 55f) * 1.2f); off = Vector3.forward * Mathf.Sin(_phase * 2f) * 0.02f * h; break;
                 case CCCrewActivity.Guide:
-                    rot = Quaternion.Euler(-18f, Mathf.Sin(_phase * 1.2f) * 20f, Mathf.Sin(_phase * 5f) * 12f); break;
+                    rot = Quaternion.Euler(-18f, Mathf.Sin(_phase * 1.2f) * 6f, Mathf.Sin(_phase * 5f) * 12f); break;
                 case CCCrewActivity.Dock:
                     sc = new Vector3(1f, 0.92f, 1f); rot = Quaternion.Euler(-10f + Mathf.Sin(_phase * 3f) * 8f, 0f, 0f);
                     off = Vector3.forward * Mathf.Abs(Mathf.Sin(_phase * 3f)) * 0.04f * h; break;
@@ -934,7 +1154,7 @@ namespace CatCooks.Crews
                 case CCCrewActivity.LiftDrive:
                     rot = Quaternion.Euler(14f, 0f, 0f); break;
                 case CCCrewActivity.Inspect:
-                    rot = Quaternion.Euler(-10f + Mathf.Sin(_phase * 0.9f) * 8f, Mathf.Sin(_phase * 0.7f) * 30f, 0f); break;
+                    rot = Quaternion.Euler(-10f + Mathf.Sin(_phase * 0.9f) * 8f, Mathf.Sin(_phase * 0.7f) * 10f, 0f); break;
                 // v112
                 case CCCrewActivity.Grind:
                     sc = new Vector3(1f, 0.92f, 1f); rot = Quaternion.Euler(18f, Mathf.Sin(_phase * 2.5f) * 14f, Mathf.Sin(_phase * 60f) * 1f); break;
@@ -950,6 +1170,37 @@ namespace CatCooks.Crews
                 case CCCrewActivity.Smoke:
                     sc = new Vector3(1.05f, 0.9f, 1.05f); rot = Quaternion.Euler(-4f, Mathf.Sin(_phase * 0.6f) * 10f, 0f);
                     off = Vector3.up * Mathf.Sin(_phase * 0.8f) * 0.01f * h; break;
+                // v150: новые бригады (заглушки до клипов)
+                case CCCrewActivity.Shovel:
+                {
+                    float k = Mathf.Repeat(_phase * 0.9f, 1f);                                     // зачерпнул — поднял — бросил
+                    rot = Quaternion.Euler(k < 0.4f ? 30f : Mathf.Lerp(30f, -12f, (k - 0.4f) / 0.6f), k < 0.4f ? 0f : (k - 0.4f) * 40f, 0f);
+                    sc = new Vector3(1f, k < 0.4f ? 0.88f : 1f, 1f); break;
+                }
+                case CCCrewActivity.Sweep:
+                    rot = Quaternion.Euler(16f, Mathf.Sin(_phase * 3.2f) * 22f, 0f); break;
+                case CCCrewActivity.Point:
+                    rot = Quaternion.Euler(-8f, Mathf.Sin(_phase * 0.8f) * 6f, -6f + Mathf.Sin(_phase * 5f) * 3f); break;
+                case CCCrewActivity.Pull:
+                    rot = Quaternion.Euler(-16f + Mathf.Sin(_phase * 2.4f) * 6f, 0f, 0f); off = Vector3.back * Mathf.Abs(Mathf.Sin(_phase * 2.4f)) * 0.04f * h; break;
+                case CCCrewActivity.Pour:
+                    rot = Quaternion.Euler(22f, Mathf.Sin(_phase * 0.7f) * 18f, 0f); off = Vector3.up * Mathf.Sin(_phase * 9f) * 0.008f * h; break;
+                case CCCrewActivity.Stir:
+                    sc = new Vector3(1f, 0.92f, 1f); rot = Quaternion.Euler(22f, Mathf.Sin(_phase * 3f) * 14f, Mathf.Cos(_phase * 3f) * 6f); break;
+                case CCCrewActivity.Plan:
+                    rot = Quaternion.Euler(10f, Mathf.Sin(_phase * 0.5f) * 5f, 0f); off = Vector3.up * Mathf.Sin(_phase * 0.9f) * 0.008f * h; break;
+                case CCCrewActivity.Vibrate:
+                    sc = new Vector3(1f, 0.9f, 1f); rot = Quaternion.Euler(18f, 0f, Mathf.Sin(_phase * 70f) * 1.5f); off = Vector3.right * Mathf.Sin(_phase * 63f) * 0.006f * h; break;
+                case CCCrewActivity.Float:
+                    rot = Quaternion.Euler(12f, Mathf.Sin(_phase * 1.6f) * 16f, 0f); off = Vector3.forward * Mathf.Sin(_phase * 1.6f) * 0.05f * h; break;
+                case CCCrewActivity.Jackhammer:
+                    sc = new Vector3(1f, 0.93f + Mathf.Abs(Mathf.Sin(_phase * 38f)) * 0.03f, 1f); rot = Quaternion.Euler(14f, 0f, Mathf.Sin(_phase * 41f) * 2f);
+                    off = Vector3.up * Mathf.Abs(Mathf.Sin(_phase * 38f)) * 0.012f * h; break;
+                case CCCrewActivity.Talk:
+                    rot = Quaternion.Euler(Mathf.Sin(_phase * 2.2f) * 4f, Mathf.Sin(_phase * 0.9f) * 9f, Mathf.Sin(_phase * 1.7f) * 4f);
+                    off = Vector3.up * Mathf.Abs(Mathf.Sin(_phase * 4.4f)) * 0.01f * h; break;
+                case CCCrewActivity.Push:
+                    rot = Quaternion.Euler(20f, 0f, 0f); if (moving) off = Vector3.up * Mathf.Abs(Mathf.Sin(_phase * 7f)) * 0.02f * h; break;
             }
             UpdateCable();
             UpdateRope();
@@ -1109,8 +1360,13 @@ namespace CatCooks.Crews
             CCCargo c = Cargo;
             if (c == CCCargo.None) return;
             _prop = CCCrew.MakeProp(c, transform, "Груз");
+            CCCrew.HoldWay way = CCCrew.Hold(c);
             if (_pair.Value)                                             // вдвоём: на уровне груди, тянется назад к помощнику (держат за концы)
-                _prop.transform.localPosition = new Vector3(0f, _height * 0.6f, -CCCrew.PairGap(c) * 0.5f);
+                _prop.transform.localPosition = new Vector3(0f, (c == CCCargo.Pole ? _height * 0.85f : _height * 0.6f), -CCCrew.PairGap(c) * 0.5f);
+            else if (way == CCCrew.HoldWay.Side)                         // v150: ведро / мешок — в лапе сбоку
+                _prop.transform.localPosition = new Vector3(0.32f, _height * 0.28f, 0.08f);
+            else if (way == CCCrew.HoldWay.Chest)                        // v150: чертёж, ящик, катушка — перед грудью
+                _prop.transform.localPosition = new Vector3(0f, _height * 0.6f, 0.32f);
             else                                                         // один: над головой
                 _prop.transform.localPosition = new Vector3(0f, _height + CCCrew.PropSize(c).y * 0.5f + 0.05f, 0.05f);
             if (c == CCCargo.Glass && !_pair.Value && !CCPartProps.Has(c)) _prop.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);

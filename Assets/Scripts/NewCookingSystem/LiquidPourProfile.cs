@@ -142,9 +142,14 @@ namespace CatCooks.Food
             return byName != null ? byName : For(p.BaseColor);
         }
 
+        private static LiquidPourProfile _cutletMilk, _sunflower;
         private static LiquidPourProfile ByName(string title)
         {
             if (string.IsNullOrEmpty(title)) return null;
+            if (title == "Молоко")
+                return _cutletMilk != null ? _cutletMilk : (_cutletMilk = Make("Whole milk",.24f,1f,1.85f,.09f,.22f,.48f,.23f,3.1f,5.2f,.31f));
+            if (title == "Масло подсолнечное")
+                return _sunflower != null ? _sunflower : (_sunflower = Make("Sunflower oil",.57f,.84f,1.13f,.035f,.49f,.70f,.08f,1.45f,2.35f,1.85f));
             string t = title.ToLowerInvariant();
             if (t.Contains("вод")) return Water();
             if (t.Contains("молок")) return Milk();

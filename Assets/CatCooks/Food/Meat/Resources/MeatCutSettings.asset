@@ -23,7 +23,7 @@ MonoBehaviour:
   - {fileID: 11400000, guid: 6eaf954b6c570f8498852cca74690764, type: 2}
   - {fileID: 11400000, guid: 929024e4d8c814145a4cdc3541347018, type: 2}
   PorkSlices:
-  - {fileID: 0}
+  - {fileID: 11400000, guid: fa24e5658c9955e46933f5e7ac22de4e, type: 2}
   - {fileID: 0}
   - {fileID: 0}
   - {fileID: 0}

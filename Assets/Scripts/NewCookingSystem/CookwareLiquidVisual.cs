@@ -659,6 +659,8 @@ namespace CatCooks.Food
 
         private BarrelTroughInterior _barrel;
         private bool _freshCream;
+        private PrepLook _prepLiquid;
+        private MorsLook _morsSurface;
 
         private void FitGeneratedTrough()
         {
@@ -1824,15 +1826,20 @@ namespace CatCooks.Food
                     FoodSubstanceMesh.SpoilK = FoodStateInfo.IsSpoiled(t.State) ? 1f : 0f;
                     float softK = FoodSubstanceMesh.SoftHeapScale;
                     FoodSubstanceMesh.SoftHeapScale = 1f;                               // v23.24: в таре — размер по таре
-                    if (t.Sub.Look == SubstanceLook.Powder) FoodSubstanceMesh.Powder(t.Mesh, dm, t.Sub.Wonky, c, seed, t.Sub.Sugar);
-                    else if (t.Sub.Look == SubstanceLook.Crystals) FoodSubstanceMesh.Crystals(t.Mesh, dm, t.Sub.CrystalSize, t.Sub.CrystalDensity, c, seed, t.Sub.Salt);
-                    else if (t.Sub.Look == SubstanceLook.Spread) FoodSubstanceMesh.Spread(t.Mesh, dm, t.Sub.Curl * 0.6f, c, seed);
-                    else if (t.Sub.Look == SubstanceLook.IceCream) FoodSubstanceMesh.IceCream(t.Mesh, dm, c, seed);
-                    else if (t.Sub.Look == SubstanceLook.Meringue) FoodSubstanceMesh.MeringueKiss(t.Mesh, dm, c, seed);
-                    else FoodSubstanceMesh.ButterSmear(t.Mesh, dm, 0f, c, seed, t.Sub != null && t.Sub.IsDairyButter);
+                    Material prepPaint = FoodSubstanceMesh.SpoilK <= 0f ? CutletPrepArt.Fit(t.Sub, t.Mesh, dm) : null;
+                    bool fruitHeap = prepPaint == null && FoodSubstanceMesh.SpoilK <= 0f && MorsArt.FillHeap(t.Sub, t.Mesh, dm);
+                    if (prepPaint == null && !fruitHeap)
+                    {
+                        if (t.Sub.Look == SubstanceLook.Powder) FoodSubstanceMesh.Powder(t.Mesh, dm, t.Sub.Wonky, c, seed, t.Sub.Sugar);
+                        else if (t.Sub.Look == SubstanceLook.Crystals) FoodSubstanceMesh.Crystals(t.Mesh, dm, t.Sub.CrystalSize, t.Sub.CrystalDensity, c, seed, t.Sub.Salt);
+                        else if (t.Sub.Look == SubstanceLook.Spread) FoodSubstanceMesh.Spread(t.Mesh, dm, t.Sub.Curl * 0.6f, c, seed);
+                        else if (t.Sub.Look == SubstanceLook.IceCream) FoodSubstanceMesh.IceCream(t.Mesh, dm, c, seed);
+                        else if (t.Sub.Look == SubstanceLook.Meringue) FoodSubstanceMesh.MeringueKiss(t.Mesh, dm, c, seed);
+                        else FoodSubstanceMesh.ButterSmear(t.Mesh, dm, 0f, c, seed, t.Sub != null && t.Sub.IsDairyButter);
+                    }
                     FoodSubstanceMesh.SoftHeapScale = softK;
                     FoodSubstanceMesh.SpoilK = 0f;
-                    Material m = t.Sub.GetMaterial();
+                    Material m = prepPaint != null ? prepPaint : fruitHeap ? MorsArt.Paint(MorsArt.Identify(t.Sub.Title)) : t.Sub.GetMaterial();
                     if (m != null) t.Mr.sharedMaterial = m;
                 }
                 float ease = 1f - Mathf.Exp(-dt * 6f);
@@ -1864,6 +1871,7 @@ namespace CatCooks.Food
                 // v23.27: сахар/мука/какао на жидкости РАСТВОРЯЮТСЯ: полсекунды лежат, потом за 2,5 с тонут и исчезают
                 // (мастерком их из жидкости уже не достать, кучкой не высыпаются — так решает сервер, Cookware.DissolvesIn)
                 if (_surfaceOk && _liquid + _layer > 0 && t.Sub != null && !(WetBase() && _thickBase) &&   // v23.62: в меренге/тесте не тонут — лежат, пока не вмешают
+                    (!CutletPrepArt.Owns(t.Sub) || (db != null && Cookware.DissolvesIn(db.Get(t.Id),t.State))) &&
                     (t.Sub.Look == SubstanceLook.Powder || t.Sub.Look == SubstanceLook.Crystals))
                 {
                     float dk = Mathf.Clamp01((Time.time - t.AddT - 0.5f) / 2.5f);
@@ -2010,6 +2018,13 @@ namespace CatCooks.Food
         {
             if (_ringCooldown > 0f) return;
             _ringCooldown = 0.12f;
+            if (_morsSurface == MorsLook.Water && !PotatoCover && !Application.isBatchMode && _surfaceOk &&
+                TryGetSurfaceY(worldPoint,out float waterY))
+            {
+                Vector3 impact = new Vector3(worldPoint.x,waterY,worldPoint.z);
+                LiquidFx.Splash(impact, Vector3.up, new Color(.61f,.92f,.97f), 3,
+                    Mathf.Clamp(RadiusAtRim*Scale*.045f,.009f,.027f), .72f);
+            }
             _ringData[_ringNext] = new Vector4(worldPoint.x, worldPoint.y, worldPoint.z, 0f);
             _ringNext = (_ringNext + 1) % _ringData.Length;
             // Струя толкает поверхность — лёгкая волна.
@@ -2193,7 +2208,7 @@ namespace CatCooks.Food
                 if (listed) continue;
                 bool ice = t.Contains("морожен") && !t.Contains("смесь");
                 // v23.12: налитое без состояния (стенд, рецепты) — жидкость по названию, иначе тара его не рисовала
-                if (!ice && FoodStateInfo.VisualOf(v.State) != FoodVisual.Liquid && !LiquidTitle(t)) continue;
+                if (!ice && !CutletPrepArt.Liquid(CutletPrepArt.Fresh(d,v.State)) && !MorsArt.IsDrink(MorsArt.Identify(d.Title)) && FoodStateInfo.VisualOf(v.State) != FoodVisual.Liquid && !LiquidTitle(t)) continue;
                 Role r = ice ? Role.IceCream : (t.Contains("сметан") || t.Contains("меренг") || t.Contains("крем")) ? Role.Thick : t.Contains("сливочное масло") ? Role.Paste : Role.Liquid;
                 var list = new System.Collections.Generic.List<Entry>(_products);
                 list.Add(new Entry { Product = d, Role = r, Color = new Color(0, 0, 0, 0) });
@@ -2471,6 +2486,9 @@ namespace CatCooks.Food
             _liquid = _layer = _floating = _paste = _thick = _ice = _frozenN = _spoiledN = 0;
             _powderN = 0;
             _freshCream = false;
+            _prepLiquid = PrepLook.None;
+            bool otherFluid = false;
+            _morsSurface = MorsLook.None;
             _pasteBest = 0; _baseId = 0;
             _slabN = 0;
             _slabThickN = 0;
@@ -2503,10 +2521,20 @@ namespace CatCooks.Food
                 foreach (Entry e in _products)
                 {
                     if (e.Product == null || e.Product.Id != v.Product) continue;
+                    if (_cookware.ViewCount == 1 && !FoodStateInfo.IsSpoiled(v.State) && v.State != FoodState.Frozen)
+                        _morsSurface = MorsArt.Identify(e.Product.Title);
                     if (_cookware.ViewCount == 1 && e.Product.Title == "Сливки" && !FoodStateInfo.IsSpoiled(v.State))
                         _freshCream = true;
                     Color col = e.Color.a > 0.01f ? e.Color : e.Product.BaseColor;
                     Role role = e.Role;
+                    var prep = CutletPrepArt.Fresh(e.Product,v.State);
+                    if (role == Role.Liquid && !CutletPrepArt.Owns(FoodSubstance.Of(e.Product,v.State)))
+                    {
+                        if (!CutletPrepArt.Liquid(prep) || (_prepLiquid != PrepLook.None && _prepLiquid != prep))
+                            otherFluid = true;
+                        else _prepLiquid = prep;
+                    }
+                    if (CutletPrepArt.Owns(FoodSubstance.Of(e.Product,v.State))) continue;
                     if (HeapLike(e.Product, v.State, v.Count)) continue;                 // v23: кучкой поверх (Toppings)
                     if (TitleHas(e.Product, "меренг")) merN += v.Count;
                     if (TitleHas(e.Product, "яичная масса")) eggMassN += v.Count;
@@ -2566,6 +2594,7 @@ namespace CatCooks.Food
                     if (v.State == FoodState.Frozen && e.Role != Role.IceCream) _frozenN += v.Count;
                 }
             }
+            if (otherFluid || _layer > 0 || _thick > 0 || _paste > 0) _prepLiquid = PrepLook.None;
             _viscK = viscN > 0 ? 0.55f * viscN / Mathf.Max(1f, _liquid + _layer + _thick) : 0f;   // v19.4: тесто — гуще молока
             _glossyK = _liquid > 0 ? Mathf.Clamp01(glossyN / (float)_liquid) : 0f;
             _batterK = _liquid > 0 ? Mathf.Clamp01(batterN / (float)_liquid) : 0f;
@@ -3056,6 +3085,10 @@ namespace CatCooks.Food
                 }
                 if (_freshCream && SurfaceOverride == null && _frozenN == 0)
                     want = PotatoIngredientStyle.For(PotatoIngredientStyle.Cream) ?? want;
+                if (MorsArt.IsDrink(_morsSurface) && SurfaceOverride == null && _frozenN == 0)
+                    want = MorsArt.Paint(_morsSurface) ?? want;
+                if (CutletPrepArt.Liquid(_prepLiquid) && SurfaceOverride == null && _frozenN == 0 && _spoiledN == 0)
+                    want = CutletPrepArt.Paint(_prepLiquid) ?? want;
                 if (_mr.sharedMaterial != want) _mr.sharedMaterial = want;
                 if (want != _animeSurfMat)
                 {

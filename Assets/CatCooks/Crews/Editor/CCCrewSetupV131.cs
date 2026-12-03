@@ -102,10 +102,10 @@ namespace CatCooks.Crews.Editor
                 s_matLogged = false;
                 boss.CatMaterial = s_buildMat = catMat != null ? catMat : PickCatMaterial(model);
                 boss.ModuleOnly = true; boss.CraneInstall = true; boss.FixedCrews = true; boss.UseGear = false; boss.Bustle = true;
-                boss.Labels = true; boss.Log = false;
+                boss.Labels = true; boss.Log = true;                       // v133: строки [Прораб] нужны для диагностики
                 boss.Brigades = new List<CCBrigade>();
                 Undo.RecordObject(site, "Стройка");
-                site.Camp = bossGo.transform; site.SiteStocks = null; site.DeliveryStocks = null; site.AutoArena = true; site.AutoColliders = true;
+                site.Camp = bossGo.transform; site.SiteStocks = null; site.DeliveryStocks = null; site.AutoArena = true;   // v133: AutoColliders не трогаем — как выставил пользователь
                 EditorUtility.SetDirty(site);
 
                 // 5. у каждого крана — стропальщик и бригада из 4
@@ -116,6 +116,8 @@ namespace CatCooks.Crews.Editor
                     Vector3 tw = cr.Slew != null ? cr.Slew.position : cr.transform.position;
                     Vector3 want = new Vector3(Mathf.Clamp(tw.x, c0.x - ex - 1f, c0.x + ex + 1f), floorY, Mathf.Clamp(tw.z, c0.z - ez - 1f, c0.z + ez + 1f));
                     Vector3 zone = ZoneSpot(c0, want, floorY);
+                    // v133: точка сбора — на открытой крыше (не под готовой комнатой этажа выше и не у дыры), ближе к крану
+                    if (arena.Ok && CCArena.NearestOpenRoof(house, arena.Floor, tw, out Vector3 open)) zone = open;
                     var g = New($"Кран {k + 1} «{cr.name}»", root, zone, scene).transform;
                     var rest = New("Точка сбора", g, zone, scene).transform;
                     var catsRoot = New("Коты", g, zone, scene).transform;

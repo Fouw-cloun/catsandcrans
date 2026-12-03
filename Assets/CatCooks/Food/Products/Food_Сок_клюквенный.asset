@@ -16,7 +16,7 @@ MonoBehaviour:
   Title: "\u0421\u043E\u043A \u043A\u043B\u044E\u043A\u0432\u0435\u043D\u043D\u044B\u0439"
   Group: {fileID: 11400000, guid: 6d2c9de2945074b4ea90cc7c92a328ed, type: 2}
   Overrides: []
-  BaseColor: {r: 0.7, g: 0.03, b: 0.13, a: 1}
+  BaseColor: {r: 0.79, g: 0.16, b: 0.29, a: 1}
   BurntColor: {r: 0.25, g: 0.06, b: 0.07, a: 1}
   DebrisColor: {r: 0.7, g: 0.03, b: 0.13, a: 1}
   SolidMesh: {fileID: 0}

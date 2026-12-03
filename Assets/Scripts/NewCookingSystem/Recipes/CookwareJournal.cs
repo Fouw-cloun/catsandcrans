@@ -76,6 +76,12 @@ namespace CatCooks.Food
                     float length = Mathf.Max(0.01f, Recipe.Steps[StepIndex].Seconds);
                     phase = (byte)(1 + StepIndex * 17 + Mathf.RoundToInt(16 * Mathf.Clamp01(StepProgress / length)));
                 }
+                if (Recipe != null && Recipe.Title == CookRecipeBook.Cutlets.Mince && !ChangedSinceStep &&
+                    StepIndex >= 0 && StepIndex < Recipe.Steps.Count && Recipe.Steps[StepIndex].Kind == CookStepKind.Mix)
+                {
+                    float length = Mathf.Max(.01f,Recipe.Steps[StepIndex].Seconds);
+                    phase = (byte)(64 + Mathf.RoundToInt(16*Mathf.Clamp01(StepProgress/length)));
+                }
                 _cw.PublishPotatoVisualPhase(phase);
             }
         }
