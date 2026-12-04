@@ -483,9 +483,11 @@ namespace CatCooks.Food
                 if (_t >= _bakeFoodFromC)
                 {
                     fp.ServerAddWork(FoodProcess.Bake, dt * BakeSpeed);
-                    baking++;
+                    if (!KroshkaOvenNests.IsPinnedAnywhere(fp)) baking++;            // v181: картошка в гнезде — считается гнездом ниже
                 }
             }
+            // v181: крошка-картошка — открытое гнездо = ОДНА вещь, под пенофолом — ноль (пар в фольге), а не каждая картофелина
+            if (_t >= _bakeFoodFromC) baking += KroshkaOvenNests.NestsBakingIn(this);
             return baking;
         }
 

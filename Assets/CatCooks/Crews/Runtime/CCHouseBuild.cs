@@ -44,6 +44,10 @@ namespace CatCooks.Crews
         [Tooltip("v116: у деталей модулей без коллайдера (колонны, балки, плиты, пол, стены) — добавить коробку по мешу, " +
                  "чтобы игроки и коты в них упирались. Недостроенные — без коллайдера, пока их не поставят")]
         public bool AutoColliders = true;
+        [Tooltip("v151: коробки деталей не выше пола (верх плиты клетки). Выключить — как было (габарит меша балок торчал над плитой: всё «летало»)")]
+        public bool ClampToFloor = true;
+        [Tooltip("v152: коллайдеры каркаса — точно по форме модели (Mesh Collider), а не коробкой по габариту. Выключить — коробки (v151)")]
+        public bool ExactColliders = true;
         [Tooltip("v136: деталь «падает» на место с 0.8 м, когда её построили. Выключено — встаёт ровно туда, где её держал кран (без эффекта «появилась сама»)")]
         public bool PopAnimation = false;
         public Transform SiteStocks;
@@ -586,22 +590,103 @@ namespace CatCooks.Crews
         // ───────── v116: коллайдеры деталей ─────────
 
         /// <summary>Коробка по мешу рендера (локальные границы меша — читаются и без Read/Write).</summary>
-        private BoxCollider Box(Renderer r)
+        /// <summary>v151: наши коробки (их не считать «плитой» при поиске пола клетки).</summary>
+        private readonly HashSet<Collider> _autoBoxes = new HashSet<Collider>();
+        private int _clamped, _dropped, _exact;
+
+        /// <summary>
+        /// Коробка по мешу детали. v151: НЕ ВЫШЕ ПОЛА — габарит меша балок («main horizontal bulk» и т.п.) торчал на ~1.5 м над плитой,
+        /// и коробка давала невидимый слой над полом: игрок, продукты и инструменты «летали» над крышей. Теперь верх коробки
+        /// режется по верху плиты этой клетки (свой коллайдер плиты во всю клетку), а без плиты — по полу этажа выше по чертежу.
+        /// Целиком выше пола — коробки нет.
+        /// </summary>
+        private Collider Box(Renderer r, Transform cellRoot, bool clamp, Vector3Int cell)
         {
+            MeshFilter mf = r.GetComponent<MeshFilter>();
+            // v152: ТОЧНО ПО ФОРМЕ МОДЕЛИ — коллайдер-меш (не выпуклый, статичный). Коробка по габариту «заливала» пустоту между
+            // балками и торчала над плитой: игрок и предметы стояли на невидимом слое. Для сборки игры у моделей дома нужен
+            // Read/Write — меню CatCooks → Бригады → Дом: точные коллайдеры (Read/Write моделей).
+            if (ExactColliders && mf != null && mf.sharedMesh != null)
+            {
+                MeshCollider mc = r.gameObject.AddComponent<MeshCollider>();
+                mc.convex = false;
+                mc.sharedMesh = mf.sharedMesh;
+                _autoBoxes.Add(mc);
+                _exact++;
+                return mc;
+            }
             // объёмная коробка во всю клетку (общий меш каркаса) закрыла бы клетку целиком — такую не ставим
             Bounds wb = r.bounds;
             float P = House != null ? House.Pitch * Mathf.Abs(House.transform.lossyScale.x) : 4f;
             if (wb.size.x > P * 0.6f && wb.size.z > P * 0.6f && wb.size.y > 0.6f) return null;
-            MeshFilter mf = r.GetComponent<MeshFilter>();
             Bounds lb;
             if (mf != null && mf.sharedMesh != null) lb = mf.sharedMesh.bounds;
             else if (r is SkinnedMeshRenderer sk && sk.sharedMesh != null) lb = sk.sharedMesh.bounds;
             else return null;
             if (lb.size.sqrMagnitude < 1e-6f) return null;
+            Vector3 center = lb.center, size = lb.size;
+            if (clamp && ClampToFloor && House != null)
+            {
+                float limit = FloorTop(cell, cellRoot);
+                Transform t = r.transform;
+                Vector3 upL = t.InverseTransformDirection(Vector3.up);
+                int k = Mathf.Abs(upL.x) >= Mathf.Abs(upL.y) && Mathf.Abs(upL.x) >= Mathf.Abs(upL.z) ? 0 : Mathf.Abs(upL.y) >= Mathf.Abs(upL.z) ? 1 : 2;
+                Vector3 ax = Vector3.zero; ax[k] = upL[k] >= 0f ? 1f : -1f;
+                float ext = size[k] * 0.5f;
+                float topW = t.TransformPoint(center + ax * ext).y, botW = t.TransformPoint(center - ax * ext).y;
+                if (topW > limit + 0.08f)
+                {
+                    if (botW >= limit - 0.03f) { _dropped++; return null; }               // вся деталь выше пола — без коробки
+                    float keep = Mathf.Clamp01((limit - botW) / Mathf.Max(1e-4f, topW - botW));
+                    float newLen = size[k] * keep;
+                    center = center - ax * ext + ax * (newLen * 0.5f);
+                    size[k] = newLen;
+                    _clamped++;
+                }
+            }
             BoxCollider bc = r.gameObject.AddComponent<BoxCollider>();
-            bc.center = lb.center;
-            bc.size = new Vector3(Mathf.Max(lb.size.x, 0.02f), Mathf.Max(lb.size.y, 0.02f), Mathf.Max(lb.size.z, 0.02f));
+            bc.center = center;
+            bc.size = new Vector3(Mathf.Max(size.x, 0.02f), Mathf.Max(size.y, 0.02f), Mathf.Max(size.z, 0.02f));
+            _autoBoxes.Add(bc);
             return bc;
+        }
+
+        /// <summary>v151: верх пола клетки: самая высокая «плита» клетки (свой коллайдер шире 0.6 клетки по X и Z, не наша коробка),
+        /// не выше пола этажа выше по чертежу + 0.6 м; нет такой — пол этажа выше по чертежу.</summary>
+        private float FloorTop(Vector3Int c, Transform cellRoot)
+        {
+            float plan = House.transform.TransformPoint(House.LocalPos(c.x, c.y + 1, c.z)).y;
+            if (cellRoot == null) return plan;
+            float P = House.Pitch * Mathf.Abs(House.transform.lossyScale.x);
+            float best = float.MinValue;
+            foreach (Collider col in cellRoot.GetComponentsInChildren<Collider>(true))
+            {
+                if (col == null || col.isTrigger || _autoBoxes.Contains(col)) continue;
+                if (!WorldBox(col, out Vector3 mn, out Vector3 mx)) continue;
+                if (mx.x - mn.x < P * 0.6f || mx.z - mn.z < P * 0.6f) continue;
+                if (mx.y > plan + 0.6f || mx.y < plan - 2.5f) continue;
+                if (mx.y > best) best = mx.y;
+            }
+            return best > float.MinValue ? best : plan;
+        }
+
+        /// <summary>Мировая коробка коллайдера по его данным (работает и у выключенного — у недостроенной плиты bounds пустые).</summary>
+        private static bool WorldBox(Collider col, out Vector3 mn, out Vector3 mx)
+        {
+            mn = mx = Vector3.zero;
+            Vector3 c, s;
+            if (col is BoxCollider b) { c = b.center; s = b.size; }
+            else if (col is MeshCollider m && m.sharedMesh != null) { c = m.sharedMesh.bounds.center; s = m.sharedMesh.bounds.size; }
+            else return false;
+            Transform t = col.transform;
+            mn = new Vector3(float.MaxValue, float.MaxValue, float.MaxValue); mx = -mn;
+            for (int i = 0; i < 8; i++)
+            {
+                Vector3 p = c + Vector3.Scale(s * 0.5f, new Vector3((i & 1) == 0 ? -1f : 1f, (i & 2) == 0 ? -1f : 1f, (i & 4) == 0 ? -1f : 1f));
+                Vector3 w = t.TransformPoint(p);
+                mn = Vector3.Min(mn, w); mx = Vector3.Max(mx, w);
+            }
+            return true;
         }
 
         /// <summary>Есть ли у рендера свой коллайдер или общий на родителе внутри клетки.</summary>
@@ -622,7 +707,7 @@ namespace CatCooks.Crews
             foreach (Renderer r in p.Renderers)
             {
                 if (r == null || HasCollider(r, cell)) continue;
-                BoxCollider bc = Box(r);
+                Collider bc = Box(r, cell, true, p.Cell);
                 if (bc == null) continue;
                 p.Colliders.Add(bc); p.ColliderOn.Add(true);
             }
@@ -631,6 +716,7 @@ namespace CatCooks.Crews
         /// <summary>Готовые части дома (и уже стоящие части клеток чертежа): каркас, пол, плиты, стены без коллайдеров — коробки.</summary>
         private void HouseBoxes(Transform root)
         {
+            Physics.SyncTransforms();
             float half = House.Pitch * 0.5f;
             int n = 0;
             var mine = new HashSet<Renderer>();                                   // детали чертежа — свои коробки уже есть (AddBoxes)
@@ -643,10 +729,12 @@ namespace CatCooks.Crews
                     if (mine.Contains(r)) continue;
                     if (!CCBuildParts.Classify(cg, r.transform, r, half, out CCPieceStage st, out _, out _)) continue;
                     if ((st != CCPieceStage.Columns && st != CCPieceStage.Beams) || HasCollider(r, cg)) continue;   // v126: только каркас
-                    if (Box(r) != null) n++;
+                    if (Box(r, cg, true, c) != null) n++;
                 }
             }
-            if (n > 0 && LogBuild) Debug.Log($"[Стройка] «{name}»: коробки-коллайдеры у готовых деталей дома: {n}", this);
+            if (n > 0 && LogBuild) Debug.Log($"[Стройка] «{name}»: коробки-коллайдеры у готовых деталей дома: {n}" +
+                                             (_exact > 0 ? $" · v152: точных по форме модели {_exact}" : "") +
+                                             (_clamped + _dropped > 0 ? $" · v151: срезано по полу {_clamped}, выше пола убрано {_dropped}" : ""), this);
         }
 
         // ───────── v113: геометрия клеток для монтажников ─────────

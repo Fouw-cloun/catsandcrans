@@ -11,7 +11,8 @@ namespace CatCooks.Food.Tools
     ///   цифры на экране ползут к настоящей температуре (как у живого термометра, ~1 с), устоялись — галочка.
     ///   Отпустил — игла вынулась, цифры медленно остывают. G — положить.
     ///
-    ///   Что меряет: котлета — середину (CutletPatty.CoreC, готова с 71 °C); тара с CookwareHeat — содержимое
+    ///   Что меряет: котлета — середину (CutletPatty.CoreC, готова с 71 °C); v171: шашлык на шампуре — середину мяса
+    ///   (ShashlikSkewer.CoreC, готов 72–90 °C) и сколько сторон с корочкой; тара с CookwareHeat — содержимое
     ///   (масло в сковороде, вода в кастрюле); кусок в таре — тару; остальное — комнатные 20 °C.
     ///   Цвет экрана: синий — холодное, жёлтый — тёплое (меньше 71), зелёный — готово (71–85), красный — перегрето.
     ///
@@ -93,9 +94,12 @@ namespace CatCooks.Food.Tools
             Camera cam = Camera.main;
             if (cam == null) return;
             Vector3 at = cam.transform.position + cam.transform.forward * _reach;
+            float hitD = float.MaxValue;
             if (Physics.Raycast(cam.transform.position, cam.transform.forward, out RaycastHit h, _reach + 1f, ~0, QueryTriggerInteraction.Ignore)
                 && !h.transform.IsChildOf(transform))
-                at = h.point;
+            { at = h.point; hitD = h.distance; }
+            // v171: мясо на шампуре — без коллайдеров; луч проходит рядом с куском — игла в кусок
+            if (ShashlikSkewer.RayHitMeat(cam.transform.position, cam.transform.forward, Mathf.Min(hitD, _reach + 1f), out Vector3 meatAt)) at = meatAt;
             if (lmb != _lmbWas)
             {
                 _lmbWas = lmb;
@@ -134,8 +138,13 @@ namespace CatCooks.Food.Tools
             Vector3 p = _pokeAt.Value;
             float t = 20f; byte what = 0; string name = "воздух";
 
+            // v171: шашлык на шампуре (на раме или в руке) — середина мяса
+            ShashlikSkewer sk = ShashlikSkewer.ProbeAt(p);
+            if (sk != null) { t = sk.CoreC; what = 4; name = sk.ProbeLabel(); }
+
             // котлета — середина
             CutletPatty best = null; float bd = float.MaxValue;
+            if (sk == null)
             foreach (CutletPatty cp in Object.FindObjectsByType<CutletPatty>(FindObjectsSortMode.None))
             {
                 if (cp == null) continue;
@@ -147,7 +156,7 @@ namespace CatCooks.Food.Tools
                 if (d < bd) { bd = d; best = cp; }
             }
             if (best != null) { t = best.CoreC; what = 1; name = "котлета"; }
-            else
+            else if (sk == null)
             {
                 // тара: то, что внутри
                 Cookware cwBest = null; float cd = float.MaxValue;
@@ -219,6 +228,13 @@ namespace CatCooks.Food.Tools
         /// <summary>Подсветка экрана: синяя — холодное, жёлтая — тёплое, зелёная — котлета готова, красная — перегрето.</summary>
         private Color ScreenColor(float t)
         {
+            if (_what.Value == 4)                                               // v171: шашлык — готов 72–90 °C
+            {
+                if (t < 50f) return new Color(0.55f, 0.72f, 0.95f);
+                if (t < ShashlikSkewer.CoreDoneC) return new Color(0.98f, 0.86f, 0.45f);
+                if (t <= ShashlikSkewer.CoreDryC) return new Color(0.55f, 0.95f, 0.5f);
+                return new Color(1f, 0.5f, 0.4f);
+            }
             if (_what.Value != 1) return new Color(0.62f, 0.74f, 0.62f);       // не котлета — обычная зеленоватая подсветка
             if (t < 50f) return new Color(0.55f, 0.72f, 0.95f);
             if (t < CutletPatty.CoreDoneC) return new Color(0.98f, 0.86f, 0.45f);
@@ -292,8 +308,9 @@ namespace CatCooks.Food.Tools
             if (!_hud || Event.current.type != EventType.Repaint || !base.IsOwner || !IsHeldByMe()) return;
             if (_style == null) { _style = new GUIStyle(GUI.skin.label) { fontSize = 17, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter, richText = true }; }
             string t = _poking.Value
-                ? $"{_whatNet.Value}: <color=#{ColorUtility.ToHtmlStringRGB(ScreenColor(_shown))}>{_shown:0.0} °C</color>" + (Mathf.Abs(_shown - _readC10.Value / 10f) < 0.4f ? "  ✔" : "  …")
-                : "<size=14>Термощуп: ЛКМ зажать — воткнуть в котлету / сковороду</size>";
+                ? $"{_whatNet.Value}: <color=#{ColorUtility.ToHtmlStringRGB(ScreenColor(_shown))}>{_shown:0.0} °C</color>" + (Mathf.Abs(_shown - _readC10.Value / 10f) < 0.4f ? "  ✔" : "  …") +
+                  (_what.Value == 4 ? (_shown < ShashlikSkewer.CoreDoneC ? "  <size=13>— ещё жарить (готов 72–90)</size>" : _shown <= ShashlikSkewer.CoreDryC ? "  <size=13>— внутри готов, снимай</size>" : "  <size=13>— пересушен</size>") : "")
+                : "<size=14>Термощуп: ЛКМ зажать — воткнуть в котлету / сковороду / шашлык на шампуре</size>";
             GUI.Label(new Rect(Screen.width * 0.5f - 250f, Screen.height * 0.5f + 40f, 500f, 30f), t, _style);
         }
 

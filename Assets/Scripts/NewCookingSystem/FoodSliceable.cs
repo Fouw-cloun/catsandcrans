@@ -89,6 +89,10 @@ namespace CatCooks.Food
         private float _work;               // сервер: накоплено секунд для FoodTool-зон
         private bool _warnedNotApplicable;
 
+        // v179: крошка-картошка — печёную картошку пила НАДРЕЗАЕТ сверху (KroshkaPotato), а не режет кружками
+        private KroshkaPotato _kroshka;
+        private bool Notch => _kroshka != null && _kroshka.WantsCut;
+
         public int SliceCount => _slices != null ? _slices.Length : 0;
         public int SlicesLeft => SliceCount - _cut.Value;
 
@@ -100,15 +104,16 @@ namespace CatCooks.Food
         {
             get
             {
+                if (Notch) return _kroshka.CanNotch;                              // v179: надрез печёной картошки
                 if (SlicesLeft <= 1 || _food == null || _food.IsConsumed) return false;
                 if (RuleAllows()) { _warnedNotApplicable = false; return true; }
                 WarnNotApplicable();      // пила навелась на грязную — подсказать один раз
                 return false;
             }
         }
-        public float SecondsPerCut => 0f;                 // 0 = время задаёт пила
+        public float SecondsPerCut => Notch ? _kroshka.SecondsPerStep : 0f;    // 0 = время задаёт пила
         public bool ClampWhileCutting => _clampWhileCutting;
-        public string CutLabel => $"слайсов осталось {SlicesLeft}";
+        public string CutLabel => Notch ? _kroshka.CutLabel : $"слайсов осталось {SlicesLeft}";
         public bool IsClamped => _clamped.Value;
 
         public Color CrumbColor
@@ -122,6 +127,7 @@ namespace CatCooks.Food
 
         public Vector3 CutPoint()
         {
+            if (Notch) return _kroshka.CutPoint();
             if (_slices == null || SlicesLeft <= 0) return transform.position;
             Transform last = _slices[SlicesLeft - 1];
             return last != null ? last.position : transform.position;
@@ -129,7 +135,11 @@ namespace CatCooks.Food
 
         /// <summary>Старая пила передаёт свой ProcessDef — он тут не нужен,
         /// процесс задан полем Process.</summary>
-        public void ServerCutOne(ProcessDef ignored, float quality01) => ServerCutOne(quality01);
+        public void ServerCutOne(ProcessDef ignored, float quality01)
+        {
+            if (Notch) { _kroshka.ServerNotchStep(); return; }                   // v179: штрих пилы — глубже надрез
+            ServerCutOne(quality01);
+        }
 
         // ───────────────────────── ЖИЗНЕННЫЙ ЦИКЛ ─────────────────────────
 
@@ -137,6 +147,7 @@ namespace CatCooks.Food
         {
             _food = GetComponent<FoodPiece>();
             _rb = GetComponent<Rigidbody>();
+            _kroshka = GetComponent<KroshkaPotato>();
             if (_slices == null || _slices.Length == 0) _slices = CollectSorted(out _).ToArray();
         }
 
@@ -181,6 +192,7 @@ namespace CatCooks.Food
         public bool ServerHandleWork(FoodPiece piece, FoodProcess process, float seconds, float quality01)
         {
             if (process != _process || SliceCount < 2) return false;   // не наше — пусть решает FoodPiece
+            if (Notch) { if (_kroshka.CanNotch) _kroshka.ServerNotchWork(seconds); return true; }   // v179: надрез
 
             if (!CanCut) return true;                                    // наше, но сейчас нельзя
 
@@ -194,7 +206,11 @@ namespace CatCooks.Food
             return true;
         }
 
-        public void ServerStopWork(FoodPiece piece) => _work = 0f;
+        public void ServerStopWork(FoodPiece piece)
+        {
+            _work = 0f;
+            if (_kroshka != null) _kroshka.ServerStopWork();
+        }
 
         // ───────────────────────── РАСПИЛ ─────────────────────────
 

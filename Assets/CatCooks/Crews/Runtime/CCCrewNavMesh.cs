@@ -87,6 +87,16 @@ namespace CatCooks.Crews
                     break;
                 }
             CityModuleHouse house = plan != null ? plan.House : null;
+            // v157: пол котов — по ФИЗИКЕ (там, где стоит игрок), посчитан заранее: по нему же решаем, что «пол», а что «препятствие»
+            List<Vector3> floor = plan != null ? RoofFloor(plan) : null;
+            float floorY = roofY;
+            if (floor != null && floor.Count > 0)
+            {
+                var ys = new List<float>(floor.Count);
+                foreach (Vector3 f in floor) ys.Add(f.y);
+                ys.Sort();
+                floorY = ys[ys.Count / 2];
+            }
             var sources = new List<NavMeshBuildSource>();
             NavMeshBuilder.CollectSources(bounds, Layers, NavMeshCollectGeometry.PhysicsColliders, 0, new List<NavMeshBuildMarkup>(), sources);
             int obstacles = 0;
@@ -122,7 +132,7 @@ namespace CatCooks.Crews
                 Collider oc = c as Collider;
                 if (oc == null) { sources.RemoveAt(i); continue; }
                 Bounds ob = oc.bounds;
-                if (ob.max.y < roofY + 0.25f || ob.min.y > roofY + 1.1f) { sources.RemoveAt(i); continue; }   // ниже пола / выше головы кота
+                if (ob.max.y < floorY + 0.3f || ob.min.y > floorY + 1.1f) { sources.RemoveAt(i); continue; }   // v157: ниже настоящего пола / выше головы кота
                 float foot = Mathf.Max(ob.size.x, ob.size.z);
                 bool ofHouse = house != null && oc.transform.IsChildOf(house.transform);
                 if ((ofHouse && foot > 1.6f) || (!ofHouse && foot > 6f))
@@ -135,7 +145,7 @@ namespace CatCooks.Crews
                 sources[i] = src;
                 obstacles++;
             }
-            int slabs = plan != null ? AddRoofPlan(plan, sources) : 0;
+            int slabs = plan != null ? AddRoofPlan(plan, floor, sources) : 0;
             NavMeshBuildSettings settings = NavMesh.GetSettingsByID(0);
             settings.agentRadius = 0.25f; settings.agentHeight = 1.0f; settings.agentClimb = 0.6f; settings.agentSlope = 45f;   // v129: бортики плит/пола и щели не режут крышу на островки
             var local = new Bounds(bounds.center - transform.position, bounds.size);
@@ -151,25 +161,23 @@ namespace CatCooks.Crews
             if (Log && !async)
             {
                 Debug.Log(plan != null
-                    ? $"[Бригады] навмеш крыши по плану дома: плит {slabs}, препятствий {obstacles}{band}" + (skipped.Length > 0 ? $"\n  большие предметы не впечены (обходят на ходу): {skipped}" : "")
+                    ? $"[Бригады] навмеш крыши по плану дома: плит {slabs}, препятствий {obstacles}{band} · v157: пол котов по физике {floorY:0.00} (по чертежу {roofY:0.00}, разница {(floorY - roofY):0.00})" + (skipped.Length > 0 ? $"\n  большие предметы не впечены (обходят на ходу): {skipped}" : "")
                     : $"[Бригады] навмеш построен: источников {sources.Count}{band}", this);
             }
         }
 
-        /// <summary>v133: пол котов из плана дома: по коробке на каждую клетку этажа под ними, где плита есть (готовая или уже положена).
-        /// Дыры (призрачные плиты, стояки без плиты) — пустые. Один ровный пол без щелей и бортиков.</summary>
-        private static int AddRoofPlan(CCHouseBuild site, List<NavMeshBuildSource> list)
+        /// <summary>
+        /// v133: пол котов из плана дома: по коробке на каждую клетку этажа под ними, где плита есть (готовая или уже положена).
+        /// Дыры (призрачные плиты, стояки без плиты) — пустые. Один ровный пол без щелей и бортиков.
+        /// v157: высота коробки — по настоящему полу клетки (RoofFloor), а не по чертежу.
+        /// </summary>
+        private static int AddRoofPlan(CCHouseBuild site, List<Vector3> floor, List<NavMeshBuildSource> list)
         {
             CityModuleHouse h = site.House;
-            if (h == null) return 0;
-            int F = site.Arena.Floor, n = 0;
+            if (h == null || floor == null) return 0;
             Vector3 sc = h.transform.lossyScale;
             var size = new Vector3(h.Pitch * Mathf.Abs(sc.x) + 0.06f, 0.4f, h.Pitch * Mathf.Abs(sc.z) + 0.06f);
-            foreach (CityModuleHouse.Cell cell in h.Cells)
-            {
-                if (cell == null || cell.Y != F - 1) continue;
-                if (!site.SlabStands(new Vector3Int(cell.X, cell.Y, cell.Z))) continue;
-                Vector3 top = h.transform.TransformPoint(h.LocalPos(cell.X, F, cell.Z));
+            foreach (Vector3 top in floor)
                 list.Add(new NavMeshBuildSource
                 {
                     shape = NavMeshBuildSourceShape.Box,
@@ -177,9 +185,59 @@ namespace CatCooks.Crews
                     area = 0,
                     transform = Matrix4x4.TRS(top - h.transform.up * (size.y * 0.5f), h.transform.rotation, Vector3.one)
                 });
-                n++;
+            return floor.Count;
+        }
+
+        /// <summary>v157: верх пола каждой клетки, где плита стоит (точка — центр клетки на высоте пола).</summary>
+        private static List<Vector3> RoofFloor(CCHouseBuild site)
+        {
+            var res = new List<Vector3>();
+            CityModuleHouse h = site.House;
+            if (h == null) return res;
+            Physics.SyncTransforms();                                                  // коллайдеры деталей могли добавиться в этом кадре
+            int F = site.Arena.Floor;
+            float pitch = h.Pitch * Mathf.Abs(h.transform.lossyScale.x);
+            foreach (CityModuleHouse.Cell cell in h.Cells)
+            {
+                if (cell == null || cell.Y != F - 1) continue;
+                if (!site.SlabStands(new Vector3Int(cell.X, cell.Y, cell.Z))) continue;
+                Vector3 top = h.transform.TransformPoint(h.LocalPos(cell.X, F, cell.Z));
+                top.y = FloorAt(h, top, top.y, pitch);
+                res.Add(top);
             }
-            return n;
+            return res;
+        }
+
+        /// <summary>
+        /// v157: ГДЕ НА САМОМ ДЕЛЕ ПОЛ КЛЕТКИ — там, где стоит игрок. 9 лучей сверху вниз по середине клетки (без краёв, где балки,
+        /// бортики и колонны), у каждого — самая верхняя деталь дома; берём среднее по порядку (медиану): одиночные трубы, бортики
+        /// и щели между плитами не сбивают. Раньше брался верх плиты НЕ ВЫШЕ чертежа + 0.3 м — а видимый пол (плиты-настил поверх
+        /// несущей плиты) выше, и коты ходили по несущей плите, «по пояс в полу».
+        /// </summary>
+        private static float FloorAt(CityModuleHouse h, Vector3 c, float plan, float pitch)
+        {
+            var tops = new List<float>(9);
+            float o = pitch * 0.3f;
+            Vector3 rx = h.transform.right, fz = h.transform.forward;
+            for (int dx = -1; dx <= 1; dx++)
+                for (int dz = -1; dz <= 1; dz++)
+                {
+                    Vector3 p = c + rx * (dx * o) + fz * (dz * o);
+                    RaycastHit[] hits = Physics.RaycastAll(p + Vector3.up * 2.5f, Vector3.down, 5.5f, ~0, QueryTriggerInteraction.Ignore);
+                    float best = float.MinValue;
+                    foreach (RaycastHit hit in hits)
+                    {
+                        Collider col = hit.collider;
+                        if (col == null || !col.transform.IsChildOf(h.transform)) continue;
+                        Rigidbody rb = col.attachedRigidbody;
+                        if (rb != null && !rb.isKinematic) continue;
+                        if (hit.point.y > best) best = hit.point.y;
+                    }
+                    if (best > float.MinValue) tops.Add(best);
+                }
+            if (tops.Count < 3) return plan;
+            tops.Sort();
+            return tops[tops.Count / 2];
         }
 
         private void Clear()

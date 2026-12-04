@@ -377,6 +377,32 @@ namespace CatCooks.Food
         // ───────── сервер ─────────
         [SerializeField] private ContentBag _bag = new ContentBag();
         private readonly HashSet<FoodPiece> _loose = new HashSet<FoodPiece>();
+        /// <summary>v161 (FPS): куски, которые не влезли: сколько было внутри и до какого времени не пробовать снова.</summary>
+        private readonly Dictionary<FoodPiece, KeyValuePair<int, float>> _noRoom = new Dictionary<FoodPiece, KeyValuePair<int, float>>();
+        private readonly Dictionary<FoodPiece, float> _noRoomLog = new Dictionary<FoodPiece, float>();
+        private const float NoRoomRetry = 0.5f;
+        /// <summary>v164: нарезанное («Кусочки») лежит в таре своими кусками, в содержимое — только измельчённое. false — как раньше (глотать).</summary>
+        public static bool KeepCutWhole = true;
+
+        /// <summary>v164: шаг рецепта забрал кусок, лежавший в таре собой. Сервер.</summary>
+        public bool ServerConsumeLoose(FoodPiece p)
+        {
+            if (p == null || p.IsConsumed) return false;
+            _loose.Remove(p);
+            if (!p.ServerTryConsume()) return false;
+            p.ServerStopWork();
+            if (p.NetworkObject != null && p.NetworkObject.IsSpawned) p.NetworkObject.Despawn();
+            return true;
+        }
+
+        /// <summary>v164: сколько порций продукта лежит в таре НАРЕЗАННЫМИ кусками (не в содержимом).</summary>
+        public int LooseCutCount(ushort product)
+        {
+            int n = 0;
+            foreach (FoodPiece p in _loose)
+                if (p != null && !p.IsConsumed && !p.IsHeld && p.ProductId == product && p.State == FoodState.Pieces) n += Mathf.Max(1, p.Count);
+            return n;
+        }
         private CookwareSoupFloat _soupFloat;
         private CookwareKeepWhole _keepWhole;       // v29.5: мясо лежит куском (бочка-корыто)
         /// <summary>v29.7: тара от стольких порций — «большая»: целые овощи и куски мяса в ней лежат штуками.</summary>
@@ -794,6 +820,14 @@ namespace CatCooks.Food
                 _loose.Add(item);
                 return true;
             }
+            // v164: НАРЕЗАННОЕ (кольца лука, ломти мяса, дольки лимона — «Кусочки») лежит в таре САМО, своими кусками.
+            // Тара глотает в содержимое только измельчённое: фарш, тёртое, пюре, жидкое, сыпучее. Рецепт считает такие куски
+            // (как плавающие в супе), а шаг рецепта (перемешать) забирает их в свой продукт.
+            if (KeepCutWhole && item.State == FoodState.Pieces)
+            {
+                if (_loose.Add(item) && _log) Debug.Log($"[{Def.Title}] «{item.Def?.Title}» нарезан — лежит кусками (в содержимое уходит только измельчённое)", this);
+                return true;
+            }
             // v55: клюква горстями лежит ягодами (в любой таре), пока её не раздавят — ногами в рюмке или отбойником
             if (CookwareKeepWhole.IsWholeBerry(item))
             {
@@ -825,7 +859,13 @@ namespace CatCooks.Food
             int over = _bag.TotalCount + item.Count - Capacity;
             if (over > 0 && !ServerDisplaceLiquid(over))
             {
-                if (_log) Debug.Log($"[{Def.Title}] не влезло: {item}", this);
+                // v161 (FPS): не влезло — запомнить: OnTriggerStay звал это КАЖДЫЙ шаг физики, и лог «не влезло» сыпался каждый кадр
+                _noRoom[item] = new KeyValuePair<int, float>(_bag.TotalCount, Time.time + NoRoomRetry);
+                if (_log && (!_noRoomLog.TryGetValue(item, out float at) || Time.time >= at))
+                {
+                    _noRoomLog[item] = Time.time + 3f;
+                    Debug.Log($"[{Def.Title}] не влезло: {item} (внутри {_bag.TotalCount} из {Capacity})", this);
+                }
                 return false;
             }
 
@@ -1189,6 +1229,7 @@ namespace CatCooks.Food
 
             bool heating = IsHeatActive();
             if (_heatingNet.Value != heating) _heatingNet.Value = heating;
+            PruneLoose();
             RecheckLoose();
 
             if (heating && Def.HeatProcess != FoodProcess.None)
@@ -1262,6 +1303,44 @@ namespace CatCooks.Food
 
         /// <summary>v29.9: кусок лежал целым (батон с коркой, нечищеный лук), а теперь правило его не держит
         /// (корку сняли → «Мякиш») — тара глотает его в содержимое.</summary>
+        // v165: КУСОК ВЫНУЛИ — ОН БОЛЬШЕ НЕ В ТАРЕ. Взятый в руку предмет гасит свои коллайдеры, и «вышел из триггера»
+        // Unity не присылает: кусок оставался в списке тары. Бросил его на пол — тара считала его своим: рецепт его видел,
+        // «спокойная физика» (CookwareLooseCalm) замораживала его на месте относительно тары и возила за ней («телепорт в тару»),
+        // а старая тара ещё и глотала его в содержимое прямо с пола. Теперь: в руке — сразу вон из списка; лежит не у полости — вон.
+        private float _pruneAt;
+        private readonly List<FoodPiece> _pruneTmp = new List<FoodPiece>();
+
+        private void PruneLoose()
+        {
+            if (_loose.Count == 0) return;
+            bool full = Time.time >= _pruneAt;
+            if (full) _pruneAt = Time.time + 0.25f;
+            _pruneTmp.Clear();
+            foreach (FoodPiece p in _loose)
+            {
+                if (p == null || p.IsConsumed || p.IsHeld) { _pruneTmp.Add(p); continue; }
+                if (full && !NearMe(p)) _pruneTmp.Add(p);
+            }
+            foreach (FoodPiece p in _pruneTmp)
+            {
+                _loose.Remove(p);
+                if (p != null && !p.IsConsumed) p.ServerStopWork();
+            }
+        }
+
+        /// <summary>Кусок у полости тары (касается её с запасом) — или плавает в супе.</summary>
+        private bool NearMe(FoodPiece p)
+        {
+            if (_soupFloat != null && _soupFloat.Inside(p)) return true;
+            Collider vol = _insideVolume != null ? _insideVolume : GetComponent<Collider>();
+            // тару несут — её коллайдеры погашены, границ нет: куски едут вместе с тарой, их не выкидываем
+            if (vol != null && (!vol.enabled || !vol.gameObject.activeInHierarchy)) return true;
+            Bounds zone = vol != null ? vol.bounds : new Bounds(transform.position, Vector3.one * 2f);
+            zone.Expand(0.4f);
+            Collider pc = p.GetComponentInChildren<Collider>();
+            return pc != null ? zone.Intersects(pc.bounds) : zone.Contains(p.transform.position);
+        }
+
         private void RecheckLoose()
         {
             if (_loose.Count == 0 || !Def.Absorbs || Time.time < _recheckLooseAt) return;
@@ -1271,7 +1350,7 @@ namespace CatCooks.Food
             foreach (FoodPiece p in _loose)
             {
                 if (p == null || p.IsConsumed || p.IsHeld) continue;
-                bool keep = p.GetComponent<FoodCarcass>() != null || CookwareKeepWhole.IsWholeBerry(p) || CookwareKeepWhole.IsWholeCrumb(p) || (CookwareKeepWhole.IsSwollenCrumb(p) && _agitation < SwollenMixAgitation) ||
+                bool keep = (KeepCutWhole && p.State == FoodState.Pieces) || p.GetComponent<FoodCarcass>() != null || CookwareKeepWhole.IsWholeBerry(p) || CookwareKeepWhole.IsWholeCrumb(p) || (CookwareKeepWhole.IsSwollenCrumb(p) && _agitation < SwollenMixAgitation) ||
                             (_keepWhole != null ? _keepWhole.Keeps(p) : (Def.Capacity >= BigCapacity && CookwareKeepWhole.DefaultKeeps(p)));
                 if (!keep && (_soupFloat == null || !_soupFloat.KeepsWhole(p))) _recheckTmp.Add(p);
             }
@@ -1480,9 +1559,21 @@ namespace CatCooks.Food
             // Продукт вошёл в триггер, пока был в руке, и его бросили уже
             // внутри — OnTriggerEnter второй раз не придёт. Для глотающей
             // тары подбираем такие на Stay.
-            if (!base.IsServerInitialized || Def == null || !Def.Absorbs || !NearCavity(other)) return;
+            if (!base.IsServerInitialized || Def == null || !Def.Absorbs) return;
             FoodPiece item = other.GetComponentInParent<FoodPiece>();
             if (item == null || item.IsHeld || item.IsConsumed) return;
+            // v161 (FPS): уже решено — лежит куском (мясо в большой таре, батон, ягоды): не перепроверять каждый шаг физики.
+            // Раньше каждый шаг шёл полный разбор (для свинины — поиск «свиного фарша» по 4096 продуктам и объём меша),
+            // по разу на каждый коллайдер куска. Передумать (корку сняли и т.п.) — RecheckLoose, раз в 0,5 с.
+            if (_loose.Contains(item)) return;
+            if (_noRoom.Count > 256) { _noRoom.Clear(); _noRoomLog.Clear(); }
+            // v161 (FPS): только что не влезло и в таре не стало свободнее — подождать
+            if (_noRoom.TryGetValue(item, out KeyValuePair<int, float> nr))
+            {
+                if (Time.time < nr.Value && _bag.TotalCount >= nr.Key) return;
+                _noRoom.Remove(item);
+            }
+            if (!NearCavity(other)) return;
             _putVia = other.name;
             ServerPut(item);
         }
@@ -1492,6 +1583,7 @@ namespace CatCooks.Food
             if (!base.IsServerInitialized) return;
             FoodPiece item = other.GetComponentInParent<FoodPiece>();
             if (item == null) return;
+            _noRoom.Remove(item); _noRoomLog.Remove(item);                  // v161
             if (_soupFloat != null && _soupFloat.Inside(item)) return;      // кастрюля-суп: всплыл выше триггера — всё ещё в кастрюле
             if (!_loose.Remove(item)) return;
             item.ServerStopWork();

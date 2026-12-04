@@ -379,6 +379,55 @@ namespace CatCooks.Food.Tools
             product = 0; state = FoodState.None; portions = 0;
             FoodDatabase db = FoodDatabase.Instance;
             if (db == null || piece == null) return false;
+            // v165 (FPS): ответ «во что смелется» зависит только от продукта и состояния — помним его. Раньше каждый вызов
+            // перебирал все рецепты и до 4096 продуктов (поиск «Свиной фарш» по названию); подсказка над тарой звала это
+            // на КАЖДЫЙ кусок × КАЖДЫЙ рецепт × каждый ингредиент — смотришь на мясо в таре, и FPS падает в ноль.
+            // Туша (сколько частей осталось) — без памяти, считается как раньше.
+            if (piece.State != FoodState.Carcass)
+            {
+                if (_minceDb != db || Time.unscaledTime >= _minceFresh) { _minceCache.Clear(); _minceDb = db; _minceFresh = Time.unscaledTime + 5f; }
+                int key = (piece.ProductId << 8) | (byte)piece.State;
+                if (!_minceCache.TryGetValue(key, out MinceMemo mm))
+                {
+                    mm.Ok = MinceOfNow(db, piece, out mm.Product, out mm.State);
+                    _minceCache[key] = mm;
+                }
+                if (!mm.Ok) return false;
+                product = mm.Product; state = mm.State;
+                portions = Mathf.Max(piece.Count, MeatPortions(piece));
+                return true;
+            }
+            if (!MinceOfNow(db, piece, out product, out state)) return false;
+            portions = Mathf.Max(piece.Count, MeatPortions(piece));
+            return true;
+        }
+
+        /// <summary>v165: только «во что смелется» (без подсчёта порций по мешу) — быстро, из памяти.</summary>
+        public static bool MinceProduct(FoodPiece piece, out ushort product)
+        {
+            product = 0;
+            FoodDatabase db = FoodDatabase.Instance;
+            if (db == null || piece == null) return false;
+            if (piece.State == FoodState.Carcass) return MinceOfNow(db, piece, out product, out _);
+            if (_minceDb != db || Time.unscaledTime >= _minceFresh) { _minceCache.Clear(); _minceDb = db; _minceFresh = Time.unscaledTime + 5f; }
+            int key = (piece.ProductId << 8) | (byte)piece.State;
+            if (!_minceCache.TryGetValue(key, out MinceMemo mm))
+            {
+                mm.Ok = MinceOfNow(db, piece, out mm.Product, out mm.State);
+                _minceCache[key] = mm;
+            }
+            product = mm.Product;
+            return mm.Ok;
+        }
+
+        private struct MinceMemo { public bool Ok; public ushort Product; public FoodState State; }
+        private static readonly Dictionary<int, MinceMemo> _minceCache = new Dictionary<int, MinceMemo>();
+        private static FoodDatabase _minceDb;
+        private static float _minceFresh;
+
+        private static bool MinceOfNow(FoodDatabase db, FoodPiece piece, out ushort product, out FoodState state)
+        {
+            product = 0; state = FoodState.None;
             bool ok = false;
             foreach (FoodRecipeDef r in db.Recipes)
             {
@@ -390,9 +439,7 @@ namespace CatCooks.Food.Tools
             }
             if (!ok && MeatMince(db, piece, out ushort mp)) { product = mp; state = FoodState.Minced; ok = true; }
             if (!ok && db.Table.TryGet(piece.ProductId, piece.State, FoodProcess.Mince, out FoodTransition m)) { product = piece.ProductId; state = m.To; ok = true; }
-            if (!ok) return false;
-            portions = Mathf.Max(piece.Count, MeatPortions(piece));
-            return true;
+            return ok;
         }
 
         /// <summary>Отбитый кусок говядины → «Говядина соломкой» (если такой продукт есть — меню Бефстроганов → 1).</summary>

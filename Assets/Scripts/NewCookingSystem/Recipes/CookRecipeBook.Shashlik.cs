@@ -18,6 +18,9 @@ namespace CatCooks.Food
     ///   3. Выдержать 2 игровых часа (сам, по времени) → «Шашлык маринованный».
     ///   ✖ Забыл в таре ещё 8 игровых часов → «Шашлык перемаринован» (кислый, рыхлый). Ошибка повара.
     ///   «Мясо в маринаде» — это и есть «не промариновался»: нанизать можно, но потолок ниже (шаг 2).
+    /// v170 КУСКАМИ: мясо и кольца лука после перемешивания НЕ сливаются в кучку «кубиков» — каждый кусок остаётся собой
+    ///   и меняет продукт: шея → «Мясо в маринаде» → «Шашлык маринованный» (→ «перемаринован»), кольца лука → «Лук маринованный».
+    ///   Соль, перец, лимон уходят в маринад (видны на кусках крапинками — ShashlikMarinadeCoat). Пока мешают — куски подбрасывает.
     /// Мимо пропорций лук ±35 % — рецепт не идёт (подсказка над тарой ▲▼). Бурды нет: мясо не портится от мешания.
     /// </summary>
     public static partial class CookRecipeBook
@@ -26,6 +29,8 @@ namespace CatCooks.Food
         {
             public const string Neck = "Свиная шея", Lemon = "Лимон";
             public const string InMarinade = "Мясо в маринаде", Marinated = "Шашлык маринованный", Over = "Шашлык перемаринован";
+            /// <summary>v170: кольца лука после маринада (продукт — меню Шашлык → 6).</summary>
+            public const string OnionMarinated = "Лук маринованный", Onion = "Лук репчатый";
             /// <summary>Порций на 1 порцию мяса.</summary>
             public const float OnionPerMeat = 0.5f, LemonPerMeat = 0.1f, SaltDosesPerMeat = 0.1f, PepperDosesPerMeat = 0.05f;
             /// <summary>Допуск лука и рецепта: ±35 %.</summary>
@@ -43,8 +48,10 @@ namespace CatCooks.Food
             public const int MaxPortionsPerSlice = 12;
 
             // ── РАСЧЁТ ПОРЦИЙ (доставка и подсказки) ──
-            /// <summary>Порция ужина = 1 шампур. На шампуре 4 куска, кусок — ½ порции мяса → 2 порции шеи на кота.</summary>
-            public const int SkewerPieces = 4, PiecesPerPortion = 2;
+            /// <summary>Порция ужина = 1 шампур. v151: на шампуре 3 куска, кусок = 1 порция мяса → 3 порции шеи на кота.</summary>
+            public const int SkewerPieces = 3, PiecesPerPortion = 1;
+            /// <summary>v151: свиная шея приезжает ДЛИННЫМ КУСКОМ — пилой режется поперёк на столько кусков (как лук на кольца).</summary>
+            public const int NeckLogPieces = 8;
             public const float MeatPerServing = SkewerPieces / (float)PiecesPerPortion;
             /// <summary>Сколько мяса класть в одно ведро маринада (с луком и специями ведро полное на ~18 из 20).</summary>
             public const int MeatPerBucket = 10;
@@ -142,6 +149,118 @@ namespace CatCooks.Food
             r.FailsToSlop = false;
             return r;
         }
+
+        // ───────────────────────── v170: МАРИНАД КУСКАМИ ─────────────────────────
+
+        /// <summary>Рецепт ведёт куски поштучно (шашлык): мясо и лук не сливаются в кучку, а меняют продукт.</summary>
+        public static bool KeepsPieces(CookRecipeDef r) =>
+            r != null && (r.Title == Shashlik.Marinated || r.Title == Shashlik.Over);
+
+        private static ProductDef _onionMar, _onionRaw;
+        private static float _onionMarAt;
+
+        /// <summary>«Лук маринованный» (нет продукта — null: кольца остаются «Луком репчатым»).</summary>
+        public static ProductDef OnionMarinatedDef()
+        {
+            if (_onionMar != null) return _onionMar;
+            if (Time.time < _onionMarAt) return null;
+            _onionMarAt = Time.time + 5f;
+            FoodDatabase db = Db();
+            if (db != null && db.Table != null) _onionMar = FindExact(db, Shashlik.OnionMarinated.ToLowerInvariant());
+            return _onionMar;
+        }
+
+        private static ProductDef OnionRawDef()
+        {
+            if (_onionRaw != null) return _onionRaw;
+            FoodDatabase db = Db();
+            if (db == null || db.Table == null) return null;
+            _onionRaw = FindExact(db, "лук репчатый");
+            if (_onionRaw == null) _onionRaw = Find(db, "лук репч");
+            return _onionRaw;
+        }
+
+        private static bool IsStepIntermediate(CookRecipeDef r, ushort product)
+        {
+            foreach (CookRecipeDef.Step s in r.Steps)
+                if (s.Intermediate != null && s.Intermediate.Id == product) return true;
+            return false;
+        }
+
+        /// <summary>
+        /// Шаг рецепта «кусками» закончен: куски в таре меняют продукт, а не исчезают.
+        ///   мясо (основа или прошлый полуфабрикат) → into; кольца лука → «Лук маринованный»;
+        ///   прочее из рецепта (дольки лимона) — уходит в маринад.
+        /// Содержимое (не куски): мясо порциями → into порциями, приправы — в маринад. Возвращает порций мяса.
+        /// </summary>
+        private static int ServerStepKeepPieces(Cookware cw, CookRecipeDef r, ProductDef into, List<BagView> snap)
+        {
+            int meat = 0, meatPieces = 0, onions = 0, gone = 0;
+            foreach (BagView v in snap)
+            {
+                if (v.Count <= 0 || v.Product == into.Id) continue;
+                if (!r.Uses(v.Product) && !r.IsSmallExtra(v.Product)) continue;
+                bool isMeat = r.IsBase(v.Product) || IsStepIntermediate(r, v.Product);
+                if (isMeat) CookwareTaste.Carry(cw, v.Product, into.Id);
+                int took = cw.ServerTake(v.Product, v.Count);
+                if (isMeat) meat += took;
+            }
+            ProductDef onionRaw = OnionRawDef(), onionMar = OnionMarinatedDef();
+            var used = new List<FoodPiece>();
+            foreach (FoodPiece p in cw.Loose)
+            {
+                if (p == null || p.IsConsumed || p.IsHeld || p.State != FoodState.Pieces || p.ProductId == into.Id) continue;
+                if (!r.Uses(p.ProductId) && !r.IsSmallExtra(p.ProductId)) continue;
+                used.Add(p);
+            }
+            foreach (FoodPiece p in used)
+            {
+                ushort pid = p.ProductId;
+                if (r.IsBase(pid) || IsStepIntermediate(r, pid))
+                {
+                    CookwareTaste.Carry(cw, pid, into.Id);
+                    p.ServerSetProductState(into, FoodState.Pieces);
+                    meatPieces++;
+                }
+                else if (onionRaw != null && pid == onionRaw.Id)
+                {
+                    if (onionMar != null) p.ServerSetProductState(onionMar, FoodState.Pieces);
+                    onions++;
+                }
+                else if (cw.ServerConsumeLoose(p)) gone++;
+            }
+            if (meat > 0) cw.ServerAddPinch(into.Id, into.StartState, meat, 0, false);
+            if (Log) Debug.Log($"[Рецепты] «{cw.name}»: {r.Title} кусками — мяса {meatPieces} кус." + (meat > 0 ? $" + {meat} порц." : "") +
+                               $" → «{into.Title}», колец лука {onions}" + (onionMar == null && onions > 0 ? " (нет продукта «Лук маринованный» — меню Шашлык → 6)" : "") +
+                               (gone > 0 ? $", в маринад ушло {gone} (лимон)" : ""), cw);
+            return meat + meatPieces;
+        }
+
+        private static readonly Dictionary<Cookware, float> _stirAt = new Dictionary<Cookware, float>();
+
+        /// <summary>Мешают маринад — куски мяса и кольца подбрасывает и перекладывает (смесь, а не стопка). Сервер.</summary>
+        private static void ServerStirLoose(Cookware cw)
+        {
+            float now = Time.time;
+            if (_stirAt.TryGetValue(cw, out float t) && now < t) return;
+            _stirAt[cw] = now + 0.2f;
+            if (_stirAt.Count > 256) _stirAt.Clear();
+            Vector3 up = cw.transform.up;
+            foreach (FoodPiece p in cw.Loose)
+            {
+                if (p == null || p.IsConsumed || p.IsHeld || Random.value > 0.3f) continue;
+                Rigidbody rb = p.GetComponent<Rigidbody>();
+                if (rb == null || rb.isKinematic) continue;
+                Vector3 side = Random.insideUnitSphere;
+                side -= up * Vector3.Dot(side, up);
+                rb.AddForce(up * Random.Range(0.7f, 1.2f) + side * 0.6f, ForceMode.VelocityChange);
+                rb.AddTorque(Random.insideUnitSphere * 4f, ForceMode.VelocityChange);
+            }
+        }
+
+        /// <summary>Сколько порций полуфабриката в таре — в содержимом и кусками.</summary>
+        public static int InterCount(Cookware cw, CookwareJournal j, ProductDef inter) =>
+            inter == null ? 0 : (j != null ? j.CountOf(inter.Id) : cw.CountOf(inter.Id)) + cw.LooseCutCount(inter.Id);
 
         /// <summary>✖ ПЕРЕМАРИНОВАН — готовый шашлык забыли в таре ещё на 8 игровых часов. Ошибка повара.</summary>
         public static CookRecipeDef ShashlikOver(CookRecipeDef r, ProductDef mar, ProductDef over)

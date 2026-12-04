@@ -193,6 +193,7 @@ namespace CatCooks.Food
             if ((kind == CookStepKind.Simmer || kind == CookStepKind.Heat || kind == CookStepKind.SimmerStir || kind == CookStepKind.Rest) && ReduceExcess(cw, j, dt)) return true;
             // не мешают — копятся комки
             if (kind == CookStepKind.SimmerStir && !StirOk(cw, j, dt)) return true;
+            if (kind == CookStepKind.Mix && KeepsPieces(j.Recipe)) ServerStirLoose(cw);     // v170: куски мяса и лука перемешиваются
             int before = Pct(j.StepProgress, step.Seconds);
             j.StepProgress += dt;
             int after = Pct(j.StepProgress, step.Seconds);
@@ -354,6 +355,7 @@ namespace CatCooks.Food
             {
                 if (r == null || r.Driver != CookDriver.Book || r.Steps.Count == 0 || r.Steps[0].Kind != kind || r.Base == null) continue;
                 if (cw.CountOf(r.Base.Id) > 0 || (r.BaseAlt != null && cw.CountOf(r.BaseAlt.Id) > 0)) return true;
+                if (KeepsPieces(r) && cw.LooseCutCount(r.Base.Id) > 0) return true;          // v170: маринованные куски лежат собой
             }
             return false;
         }
@@ -484,12 +486,37 @@ namespace CatCooks.Food
                     if (CookwareTaste.IsSalt(ing.Product)) tSalt = Have(cw, j, ing, out _) / (float)need;
                     else if (CookwareTaste.IsPepper(ing.Product)) tPepper = Have(cw, j, ing, out _) / (float)need;
                 }
+                // v170: шашлык — мясо и кольца лука остаются кусками и меняют продукт (не кучка «кубиков»)
+                bool keepPieces = KeepsPieces(r);
+                if (keepPieces)
+                {
+                    ServerStepKeepPieces(cw, r, into, snap);
+                    if (tSalt >= 0f || tPepper >= 0f) CookwareTaste.Mark(cw, into.Id, tSalt, tPepper);
+                }
+                else
                 foreach (BagView v in snap)
                 {
                     if (v.Count <= 0 || v.Product == into.Id) continue;
                     if (onlyBase ? !r.IsBase(v.Product) : (!r.Uses(v.Product) && !r.IsSmallExtra(v.Product))) continue;   // v31: немного молока вмешивается
                     CookwareTaste.Carry(cw, v.Product, into.Id);                // вкус переходит дальше (фарш → отбитый)
                     total += cw.ServerTake(v.Product, v.Count);
+                }
+                // v164: нарезанное, что лежало в таре кусками (кольца лука, ломти мяса, дольки лимона), — тоже в продукт шага
+                var looseUsed = new List<FoodPiece>();
+                if (!keepPieces)
+                foreach (FoodPiece p in cw.Loose)
+                {
+                    if (p == null || p.IsConsumed || p.IsHeld || p.State != FoodState.Pieces || p.ProductId == into.Id) continue;
+                    if (onlyBase ? !r.IsBase(p.ProductId) : (!r.Uses(p.ProductId) && !r.IsSmallExtra(p.ProductId))) continue;
+                    looseUsed.Add(p);
+                }
+                foreach (FoodPiece p in looseUsed)
+                {
+                    int n = Mathf.Max(1, p.Count);
+                    ushort pid = p.ProductId;
+                    if (!cw.ServerConsumeLoose(p)) continue;
+                    CookwareTaste.Carry(cw, pid, into.Id);
+                    total += n;
                 }
                 // объём после шага: взбитое пышнее (×2), перебитое оседает (×0.6)
                 float vk = step.VolumeK > 0.01f ? step.VolumeK : 1f;
@@ -509,7 +536,7 @@ namespace CatCooks.Food
                     j.Hint = $"{into.Title}: тара мала — {spill} порц. полезло через край. Бери тару побольше";
                     if (Log) Debug.Log($"[Рецепты] «{cw.name}»: {into.Title} не влезло — {spill} порц. через край (вместимость {cw.Capacity})", cw);
                 }
-                if (tSalt >= 0f || tPepper >= 0f) CookwareTaste.Mark(cw, into.Id, tSalt, tPepper);     // v35: вкус результата
+                if ((tSalt >= 0f || tPepper >= 0f) && !keepPieces) CookwareTaste.Mark(cw, into.Id, tSalt, tPepper);     // v35: вкус результата
                 if (Log && total > 0 && !Mathf.Approximately(vk, 1f))
                     Debug.Log($"[Рецепты] «{cw.name}»: объём {total} → {outN} порц. (×{vk:0.##})", cw);
             }
@@ -538,7 +565,7 @@ namespace CatCooks.Food
                 if (r.Steps[i].Intermediate != null) { inter = r.Steps[i].Intermediate; break; }
             if (inter != null)
             {
-                if (j.CountOf(inter.Id) <= 0) { why = $"нет «{inter.Title}»"; return false; }
+                if (j.CountOf(inter.Id) <= 0 && cw.LooseCutCount(inter.Id) <= 0) { why = $"нет «{inter.Title}»"; return false; }   // v170: или кусками (шашлык)
                 if (r.OnlyThese)
                     for (int i = 0; i < cw.ViewCount; i++)
                     {
@@ -658,8 +685,10 @@ namespace CatCooks.Food
         private static int BaseHave(Cookware cw, CookwareJournal j, CookRecipeDef r)
         {
             int alt = r.BaseAlt != null ? j.CountOf(r.BaseAlt.Id) : 0;           // v33: вторая основа (свиной фарш к говяжьему)
-            if (r.BaseState == FoodState.None) return j.CountOf(r.Base.Id) + alt;
-            int n = alt;
+            // v164: нарезанная основа, лежащая в таре кусками (ломти шеи для шашлыка), — тоже в счёт
+            int cut = cw.LooseCutCount(r.Base.Id) + (r.BaseAlt != null ? cw.LooseCutCount(r.BaseAlt.Id) : 0);
+            if (r.BaseState == FoodState.None) return j.CountOf(r.Base.Id) + alt + cut;
+            int n = alt + (BaseStateOk(r.BaseState, FoodState.Pieces) ? cut : 0);
             for (int i = 0; i < cw.ViewCount; i++)
             {
                 BagView v = cw.GetView(i);
@@ -988,7 +1017,9 @@ namespace CatCooks.Food
             foreach (FoodPiece p in cw.Loose)
             {
                 if (p == null || p.IsConsumed || p.IsHeld) continue;
-                if (Tools.ShredderStation.MinceOf(p, out ushort mp, out _, out int portions) && mp == product) { n += portions; continue; }
+                // v165 (FPS): сначала дёшево — во что смелется (из памяти); порции по мешу — только если это наш продукт
+                if (Tools.ShredderStation.MinceProduct(p, out ushort mp) && mp == product
+                    && Tools.ShredderStation.MinceOf(p, out _, out _, out int portions)) { n += portions; continue; }
                 if (p.ProductId != product) continue;
                 if (want == FoodState.Puree && !(p.State == FoodState.Boiled || p.State == FoodState.Overcooked || p.State == FoodState.Puree)) continue;   // v46: сырую картошку не мнут
                 if (want == FoodState.Grated || want == FoodState.PileSwollen || want == FoodState.Puree) n += FoodMeasure.PiecePortions(p);
@@ -1018,28 +1049,38 @@ namespace CatCooks.Food
             var res = new List<TipView>();
             if (cw == null || j == null) return res;
             Ensure();
-            var cands = new List<(CookRecipeDef r, int kinds)>();
+            var cands = new List<(CookRecipeDef r, int kinds, int exact)>();
             foreach (CookRecipeDef r in _recipes)
             {
                 if (r == null || r.IsMistake || r.Base == null) continue;
                 if (j.Recipe != null && r != j.Recipe) continue;
                 if (r.Result != null && cw.CountOf(r.Result.Id) > 0 && r.OnlyBaseBecomesResult) continue;
-                int kinds = 0;
-                if (j.CountOf(r.Base.Id) > 0 || Pending(cw, r.Base.Id, r.BaseState) > 0 ||
-                    (r.BaseAlt != null && (j.CountOf(r.BaseAlt.Id) > 0 || Pending(cw, r.BaseAlt.Id, FoodState.None) > 0))) kinds++;
+                // v168: «есть как надо» — в содержимом или нарезанным куском в таре (ломти шеи, кольца лука, дольки лимона);
+                // «станет» (Pending) — кусок, который ещё надо смолоть/натереть. Рецепт, где компоненты уже в нужном виде, — выше.
+                int kinds = 0, exact = 0;
+                bool baseNow = j.CountOf(r.Base.Id) > 0 || cw.LooseCutCount(r.Base.Id) > 0 ||
+                               (r.BaseAlt != null && (j.CountOf(r.BaseAlt.Id) > 0 || cw.LooseCutCount(r.BaseAlt.Id) > 0));
+                if (baseNow || Pending(cw, r.Base.Id, r.BaseState) > 0 || (r.BaseAlt != null && Pending(cw, r.BaseAlt.Id, FoodState.None) > 0)) kinds++;
+                if (baseNow) exact++;
                 foreach (CookRecipeDef.Ingredient ing in r.Ingredients)
                 {
                     if (ing.Product == null) continue;
-                    if (j.CountOf(ing.Product.Id) > 0 || (ing.Alt != null && j.CountOf(ing.Alt.Id) > 0) || Pending(cw, ing.Product.Id, ing.State) > 0) kinds++;
+                    bool now = j.CountOf(ing.Product.Id) > 0 || (ing.Alt != null && j.CountOf(ing.Alt.Id) > 0) ||
+                               ((ing.State == FoodState.None || ing.State == FoodState.Pieces) &&
+                                (cw.LooseCutCount(ing.Product.Id) > 0 || (ing.Alt != null && cw.LooseCutCount(ing.Alt.Id) > 0)));
+                    if (now || Pending(cw, ing.Product.Id, ing.State) > 0) kinds++;
+                    if (now) exact++;
                 }
                 if ((kinds == 0 && j.Recipe != r) || (kinds < 2 && j.Recipe == null && r.Ingredients.Count > 0)) continue;   // v46: идущий рецепт (2-й шаг) — всегда
-                cands.Add((r, kinds));
+                cands.Add((r, kinds, exact));
             }
             // v33b: сначала — рецепт, где совпало БОЛЬШЕ всего компонентов (корыто с фаршем, мякишем и луком — котлеты, а не
-            // «хлебная масса» по одному мякишу); при равенстве — где доля совпавших больше; лишнее в таре — минус
+            // «хлебная масса» по одному мякишу); при равенстве — где больше уже готовых как надо (v168), потом — доля совпавших
             cands.Sort((a, b) =>
             {
                 int c = b.kinds.CompareTo(a.kinds);
+                if (c != 0) return c;
+                c = b.exact.CompareTo(a.exact);
                 if (c != 0) return c;
                 float ka = a.kinds / (float)(a.r.Ingredients.Count + 1), kb = b.kinds / (float)(b.r.Ingredients.Count + 1);
                 return kb.CompareTo(ka);
@@ -1154,8 +1195,13 @@ namespace CatCooks.Food
                 v.Rows.Clear(); v.Extras.Clear(); v.Allowed.Clear();
                 if (inter != null)
                 {
-                    int n = cw.CountOf(inter.Id);
-                    v.Rows.Add(new TipRow { Title = "в таре: " + inter.Title, Have = n, Need = n, Status = 0, HaveText = FoodUnits.Describe(n, FoodUnits.NaturalUnit(inter, inter.StartState)), NeedText = "", RangeText = "домять до гладкого" });
+                    int n = InterCount(cw, j, inter);                                      // v170: и кусками (шашлык)
+                    bool rest = j.StepIndex < r.Steps.Count && r.Steps[j.StepIndex].Kind == CookStepKind.Rest;
+                    v.Rows.Add(new TipRow { Title = "в таре: " + inter.Title, Have = n, Need = n, Status = 0, HaveText = FoodUnits.Describe(n, FoodUnits.NaturalUnit(inter, inter.StartState)), NeedText = "",
+                                            RangeText = rest ? "маринуется — просто ждать" : "домять до гладкого" });
+                    ProductDef om = KeepsPieces(r) ? OnionMarinatedDef() : null;
+                    int on = om != null ? cw.LooseCutCount(om.Id) : 0;
+                    if (on > 0) v.Rows.Add(new TipRow { Title = "в таре: " + om.Title, Have = on, Need = on, Status = 0, HaveText = on + " кол.", NeedText = "", RangeText = "нанизывать через кусок мяса" });
                 }
                 v.Ready = true;
             }

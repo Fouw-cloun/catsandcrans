@@ -17,6 +17,7 @@ namespace CatCooks.Food
     ///
     /// Сеть: считает только сервер (Count куска и так синхронизирован).
     /// Дальше (шаги 2+): шампуры, рама над костром, жарка — тоже сюда.
+    /// v155: пишет в лог настоящий размер куска шеи в игре и его ящик (раз на кусок) — сверить ящик с мясом.
     /// </summary>
     public sealed class ShashlikDirector : MonoBehaviour
     {
@@ -51,6 +52,31 @@ namespace CatCooks.Food
             ProductDef neck = Neck();
             if (neck == null) return;
             ServerNeckPortions(neck);
+            LogNeckLogs(neck);
+        }
+
+        // v155: кусок шеи из доставки — какого он размера В ИГРЕ (по рендеру) и какой у него ящик. Раз на кусок — для сверки с ящиком.
+        private readonly HashSet<int> _sized = new HashSet<int>();
+        private void LogNeckLogs(ProductDef neck)
+        {
+            if (!Log) return;
+            FoodWholeSlicer[] logs = FindObjectsByType<FoodWholeSlicer>(FindObjectsSortMode.None);
+            for (int i = 0; i < logs.Length; i++)
+            {
+                FoodWholeSlicer w = logs[i];
+                if (w == null || _sized.Contains(w.GetInstanceID())) continue;
+                FoodPiece p = w.GetComponent<FoodPiece>();
+                if (p == null || p.ProductId != neck.Id) continue;
+                _sized.Add(w.GetInstanceID());
+                Renderer r = w.GetComponentInChildren<Renderer>();
+                Transform model = w.transform.Find("Model");
+                Vector3 sz = r != null ? r.bounds.size : Vector3.zero;
+                var own = w.GetComponent<Supply.SupplyOwnCrate>();
+                string crate = own != null && own.Crate != null && own.Crate.GetComponent<Supply.SupplyCrate>() != null
+                    ? $", ящик «{own.Crate.name}» внутри {own.Crate.GetComponent<Supply.SupplyCrate>().InnerSize.x:0.0} м в длину" : ", своего ящика нет";
+                Debug.Log($"[Шашлык] кусок шеи в игре: {Mathf.Max(sz.x, sz.z):0.00} м в длину × {sz.y:0.00} м (Model → Scale {(model != null ? model.localScale.x : w.transform.localScale.x):0.##}, корень {w.transform.localScale.x:0.##}){crate}", w);
+            }
+            if (_sized.Count > 500) _sized.Clear();
         }
 
         /// <summary>Продукт «Свиная шея» (ищем раз в 3 с, пока его нет — меню Шашлык → 1).</summary>

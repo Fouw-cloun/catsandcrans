@@ -280,9 +280,23 @@ namespace CatCooks.Food.Supply
             // v47: овощи и фрукты — КАЖДЫЙ ПРОДУКТ В СВОЁМ ЯЩИКЕ (лук отдельно, картошка отдельно); остальное — по типу, как было
             var byCat = new Dictionary<SupplyCategory, List<List<SupplyItem>>>();
             var byKey = new Dictionary<string, List<SupplyItem>>();
+            // v154: продукты со СВОИМ ящиком (SupplyOwnCrate на префабе — длинный кусок шеи): только в свой ящик
+            var ownKinds = new List<SupplyCatalog.CrateKind>();
+            var ownCats = new List<SupplyCategory>();
+            var ownItems = new List<List<SupplyItem>>();
             foreach (SupplyItem it in items)
             {
-                if (it.Pallet || !SupplyCrate.FitsEmpty(it.Size, big.Inner)) { pallet?.Add(it); continue; }
+                if (it.Pallet) { pallet?.Add(it); continue; }
+                if (SupplyOwnCrate.Of(it.Prefab, out SupplyCatalog.CrateKind ownKind, out SupplyCategory ownCat))
+                {
+                    if (!SupplyCrate.FitsEmpty(it.Size, ownKind.Inner)) { pallet?.Add(it); continue; }
+                    int gi = -1;
+                    for (int g = 0; g < ownKinds.Count; g++) if (ownKinds[g].Prefab == ownKind.Prefab) { gi = g; break; }
+                    if (gi < 0) { ownKinds.Add(ownKind); ownCats.Add(ownCat); ownItems.Add(new List<SupplyItem>()); gi = ownKinds.Count - 1; }
+                    ownItems[gi].Add(it);
+                    continue;
+                }
+                if (!SupplyCrate.FitsEmpty(it.Size, big.Inner)) { pallet?.Add(it); continue; }
                 bool own = it.Category == SupplyCategory.Vegetables || it.Category == SupplyCategory.Fruits;
                 string key = (int)it.Category + "|" + (own && it.Product != null ? it.Product.Title : "");
                 if (!byKey.TryGetValue(key, out List<SupplyItem> l))
@@ -331,6 +345,24 @@ namespace CatCooks.Food.Supply
                     }
                     crates.Add(pack);
                 }
+                }
+            }
+            // v154: свои ящики — набиваются до отказа, дальше ещё такой же
+            for (int g = 0; g < ownKinds.Count; g++)
+            {
+                List<SupplyItem> rest = ownItems[g];
+                while (rest.Count > 0)
+                {
+                    var pack = new CratePack { cat = ownCats[g], kind = ownKinds[g] };
+                    sizes.Clear();
+                    for (int i = 0; i < rest.Count && pack.items.Count < maxPerCrate; i++)
+                    {
+                        sizes.Add(rest[i].Size);
+                        if (SupplyCrate.Layout(sizes, ownKinds[g].Inner, null, null)) { pack.items.Add(rest[i]); rest.RemoveAt(i); i--; }
+                        else sizes.RemoveAt(sizes.Count - 1);
+                    }
+                    if (pack.items.Count == 0) { pallet?.Add(rest[0]); rest.RemoveAt(0); continue; }   // страховка
+                    crates.Add(pack);
                 }
             }
             return crates;
@@ -425,14 +457,14 @@ namespace CatCooks.Food.Supply
                 {
                     SupplyCatalog.Entry e = es[Random.Range(0, es.Count)];
                     items.Add(new SupplyItem { Prefab = e.Prefab, Product = p, Size = e.Size, Category = c,
-                                               Pallet = e.OnPallet || !SupplyCrate.FitsEmpty(e.Size, inner) });
+                                               Pallet = e.OnPallet || !SupplyCrate.FitsEmpty(e.Size, SupplyOwnCrate.InnerOr(e.Prefab, inner)) });   // v154: свой ящик
                     continue;
                 }
                 NetworkObject piece = SupplyCatalog.FindPiecePrefab(p);
                 if (piece != null)
                 {
                     Vector3 s = MeasurePrefab(piece.gameObject);
-                    items.Add(new SupplyItem { Prefab = piece, Product = p, Size = s, Category = c, Pallet = !SupplyCrate.FitsEmpty(s, inner) });
+                    items.Add(new SupplyItem { Prefab = piece, Product = p, Size = s, Category = c, Pallet = !SupplyCrate.FitsEmpty(s, SupplyOwnCrate.InnerOr(piece, inner)) });
                     continue;
                 }
                 if (cat != null && cat.BucketPrefab != null)

@@ -15,7 +15,21 @@ MonoBehaviour:
   Id: 180
   Title: "\u0421\u0432\u0438\u043D\u0430\u044F \u0448\u0435\u044F"
   Group: {fileID: 11400000, guid: 9aea05b769879214d875e8804540679f, type: 2}
-  Overrides: []
+  Overrides:
+  - From: 1
+    Process: 20
+    To: 20
+    Seconds: 0.5
+    Window: 0
+    TooEarly: 0
+    TooLate: 0
+  - From: 3
+    Process: 20
+    To: 20
+    Seconds: 0.5
+    Window: 0
+    TooEarly: 0
+    TooLate: 0
   BaseColor: {r: 0.86, g: 0.45, b: 0.42, a: 1}
   BurntColor: {r: 0.22, g: 0.16, b: 0.11, a: 1}
   DebrisColor: {r: 0.86, g: 0.45, b: 0.42, a: 1}

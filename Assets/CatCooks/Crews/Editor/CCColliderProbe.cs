@@ -100,6 +100,89 @@ namespace CatCooks.Crews
             }
         }
 
+        // ───────────────────────── v152: видимый пол против физического ─────────────────────────
+
+        /// <summary>
+        /// v152: ЧТО ВИДНО И НА ЧЁМ СТОИШЬ. Под камерой (в Play — игровая): верх видимых моделей (временные коллайдеры-меши по их форме,
+        /// потом удаляются) и верх настоящих коллайдеров. Разница = «летание»; в логе — какой коллайдер держит выше картинки.
+        /// </summary>
+        [MenuItem("CatCooks/Бригады/Диагностика: видимый пол и физический (под камерой)", priority = 902)]
+        public static void VisibleVsPhysics()
+        {
+            Camera cam = Application.isPlaying && Camera.main != null ? Camera.main : SceneView.lastActiveSceneView != null ? SceneView.lastActiveSceneView.camera : null;
+            if (cam == null) { Debug.LogWarning("[Диагностика] нет камеры"); return; }
+            Vector3 o = cam.transform.position;
+            var sb = new StringBuilder($"[Диагностика] ВИДИМЫЙ И ФИЗИЧЕСКИЙ ПОЛ под {o}\n");
+
+            // физика: всё твёрдое под камерой (кроме капсул игроков и котов)
+            float phys = float.MinValue; string physWho = "—";
+            foreach (RaycastHit h in Physics.RaycastAll(o, Vector3.down, 40f, ~0, QueryTriggerInteraction.Ignore))
+            {
+                if (h.collider is CharacterController || h.collider.attachedRigidbody != null && !h.collider.attachedRigidbody.isKinematic) continue;
+                if (h.point.y > phys) { phys = h.point.y; physWho = $"{Path(h.collider.transform)} ({h.collider.GetType().Name})"; }
+            }
+
+            // видимое: временные Mesh Collider по моделям, чьи габариты под точкой
+            const int TempLayer = 31;
+            var temps = new List<GameObject>();
+            float vis = float.MinValue; string visWho = "—";
+            try
+            {
+                foreach (MeshRenderer mr in Object.FindObjectsByType<MeshRenderer>(FindObjectsSortMode.None))
+                {
+                    if (mr == null || !mr.enabled || !mr.gameObject.activeInHierarchy || temps.Count > 400) continue;
+                    Bounds b = mr.bounds;
+                    if (o.x < b.min.x || o.x > b.max.x || o.z < b.min.z || o.z > b.max.z || b.min.y > o.y || b.max.y < o.y - 40f) continue;
+                    MeshFilter mf = mr.GetComponent<MeshFilter>();
+                    if (mf == null || mf.sharedMesh == null) continue;
+                    if (mr.GetComponentInParent<CharacterController>() != null) continue;
+                    var g = new GameObject("~probe") { hideFlags = HideFlags.HideAndDontSave, layer = TempLayer };
+                    g.transform.SetParent(mr.transform, false);
+                    var mc = g.AddComponent<MeshCollider>();
+                    mc.sharedMesh = mf.sharedMesh;
+                    temps.Add(g);
+                }
+                Physics.SyncTransforms();
+                foreach (RaycastHit h in Physics.RaycastAll(o, Vector3.down, 40f, 1 << TempLayer, QueryTriggerInteraction.Collide))
+                    if (h.point.y > vis) { vis = h.point.y; visWho = Path(h.collider.transform.parent); }
+            }
+            finally { foreach (GameObject g in temps) if (g != null) Object.DestroyImmediate(g); }
+
+            sb.AppendLine(vis > float.MinValue ? $"  ВИДНО:  верх модели Y={vis:0.00} — {visWho}" : "  видимых моделей под точкой нет");
+            sb.AppendLine(phys > float.MinValue ? $"  СТОИШЬ: верх коллайдера Y={phys:0.00} — {physWho}" : "  коллайдеров под точкой нет");
+            if (vis > float.MinValue && phys > float.MinValue)
+            {
+                float d = phys - vis;
+                sb.AppendLine(Mathf.Abs(d) < 0.05f ? "  ✔ совпадают — тут не летает"
+                    : d > 0f ? $"  ✖ ЛЕТАЕТ на {d:0.00} м: держит «{physWho}» — его коллайдер выше картинки"
+                             : $"  ⚠ коллайдер ниже картинки на {-d:0.00} м (проваливается в модель)");
+            }
+            Debug.Log(sb.ToString());
+        }
+
+        /// <summary>v152: моделям каркаса дома — Read/Write (нужно точным коллайдерам в СБОРКЕ игры; в редакторе работает и так).</summary>
+        [MenuItem("CatCooks/Бригады/Дом: точные коллайдеры — включить Read/Write моделям", priority = 903)]
+        public static void HouseReadWrite()
+        {
+            var paths = new HashSet<string>();
+            foreach (MeshFilter mf in Object.FindObjectsByType<MeshFilter>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+            {
+                if (mf == null || mf.sharedMesh == null || mf.sharedMesh.isReadable) continue;
+                Transform t = mf.transform; bool house = false;
+                for (; t != null; t = t.parent) if (t.name.StartsWith("ModuleHouse")) { house = true; break; }
+                if (!house) continue;
+                string p = AssetDatabase.GetAssetPath(mf.sharedMesh);
+                if (!string.IsNullOrEmpty(p)) paths.Add(p);
+            }
+            int n = 0;
+            foreach (string p in paths)
+            {
+                if (AssetImporter.GetAtPath(p) is ModelImporter mi && !mi.isReadable) { mi.isReadable = true; mi.SaveAndReimport(); n++; }
+            }
+            Debug.Log($"[Дом] Read/Write включён у {n} моделей ({string.Join(", ", paths)})");
+            EditorUtility.DisplayDialog("Точные коллайдеры", $"Read/Write включён у {n} моделей дома.", "OK");
+        }
+
         private static string Path(Transform t)
         {
             var parts = new List<string>();

@@ -77,6 +77,11 @@ namespace CatCooks.Food.Supply
         [Header("Сырьё на Base Servings порций")]
         public List<Line> Lines = new List<Line>();
 
+        [Header("Гарнир (v173)")]
+        [Tooltip("Едут ВМЕСТЕ с этим блюдом на те же порции: гарнир, соус (шашлык → картошка-гармошка). " +
+                 "Сами в случайное меню могут не входить (In Menu выкл.) — привозятся только с этим блюдом")]
+        public List<SupplyPreset> Sides = new List<SupplyPreset>();
+
         /// <summary>Сколько порций в единице.</summary>
         public static float PortionsPer(SupplyUnit u)
         {
@@ -135,7 +140,7 @@ namespace CatCooks.Food.Supply
             var acc = new List<SupplyPlanLine>();
             var limited = new Dictionary<ProductDef, bool>();
             var tag = new StringBuilder();
-            foreach (var (preset, portions) in order)
+            foreach (var (preset, portions) in WithSides(order))
             {
                 if (preset == null || portions <= 0) continue;
                 if (tag.Length > 0) tag.Append(" · ");
@@ -167,13 +172,36 @@ namespace CatCooks.Food.Supply
             return plan;
         }
 
+        /// <summary>
+        /// v173: заказ + гарниры каждого блюда (SupplyPreset.Sides) на те же порции. Гарнир, уже стоящий в заказе, второй раз не едет;
+        /// гарнир гарнира — тоже (не глубже 3 уровней, без петель).
+        /// </summary>
+        public static List<(SupplyPreset preset, int portions)> WithSides(IList<(SupplyPreset preset, int portions)> order)
+        {
+            var res = new List<(SupplyPreset preset, int portions)>();
+            if (order == null) return res;
+            foreach (var (preset, portions) in order) AddWithSides(res, preset, portions, 0);
+            return res;
+        }
+
+        static void AddWithSides(List<(SupplyPreset preset, int portions)> res, SupplyPreset p, int portions, int depth)
+        {
+            if (p == null || portions <= 0 || depth > 3) return;
+            if (depth > 0 && res.Exists(x => x.preset == p)) return;
+            res.Add((p, portions));
+            if (p.Sides == null) return;
+            foreach (SupplyPreset s in p.Sides)
+                if (s != null && s != p) AddWithSides(res, s, portions, depth + 1);
+        }
+
         /// <summary>Нужное количество → предметы: штуки / источники с запасом / вёдра.</summary>
         static void Convert(SupplyPlanLine pl, SupplyCatalog cat, bool limited, List<SupplyItem> items)
         {
             ProductDef p = pl.Product;
             pl.Category = cat != null ? cat.CategoryOf(p) : SupplyCategories.Of(p);
             Vector3 inner = cat != null ? cat.CrateInner : SupplyCrate.DefaultInner;
-            bool Pal(SupplyCatalog.Entry en, Vector3 sz) => (en != null && en.OnPallet) || !SupplyCrate.FitsEmpty(sz, inner);
+            // v154: у продукта свой ящик (SupplyOwnCrate на префабе, шея) — «влезет ли» по нему
+            bool Pal(SupplyCatalog.Entry en, Vector3 sz) => (en != null && en.OnPallet) || !SupplyCrate.FitsEmpty(sz, SupplyOwnCrate.InnerOr(en != null ? en.Prefab : null, inner));
             List<SupplyCatalog.Entry> es = cat != null ? cat.For(p) : new List<SupplyCatalog.Entry>();
             SupplyCatalog.Entry src = es.Find(e => e.Source), piece = es.Find(e => !e.Source);
             int need = pl.NeedRounded;

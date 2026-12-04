@@ -46,6 +46,9 @@ namespace CatCooks.Food.SupplyEditor
             EditorGUILayout.PropertyField(serializedObject.FindProperty("LimitedStock"), new GUIContent("Запас мешков/банок по расчёту"));
             EditorGUILayout.Space(4);
             EditorGUILayout.PropertyField(serializedObject.FindProperty("Lines"), new GUIContent("Сырьё на базовые порции"), true);
+            // v173: гарниры — едут вместе с блюдом на те же порции (расчёт ниже их уже включает)
+            SerializedProperty sides = serializedObject.FindProperty("Sides");
+            if (sides != null) EditorGUILayout.PropertyField(sides, new GUIContent("Гарнир (едет вместе, те же порции)"), true);
             serializedObject.ApplyModifiedProperties();
 
             // ── расчёт ──
