@@ -166,6 +166,17 @@ public sealed class ItemBodyGuard : MonoBehaviour
         _stuckT = 0f;
     }
 
+    /// <summary>Запасная точка после отпускания предмета, который начинал игру на креплении.</summary>
+    public void ServerRememberReleasePose()
+    {
+        if (_rb == null || _nob == null || !_nob.IsServerInitialized) return;
+        _spawnPos = _rb.position;
+        _spawnRot = _rb.rotation;
+        _hasSafe = false;
+        _stuckT = 0f;
+        _rescues = 0;
+    }
+
     private void ServerWatch()
     {
         // держатель пропал — отпустить (иначе висит в воздухе кинематическим и без коллайдеров)

@@ -13,6 +13,57 @@ MonoBehaviour:
   m_Name: FoodSubstances
   m_EditorClassIdentifier: Assembly-CSharp::CatCooks.Food.FoodSubstanceTable
   Products:
+  - Product: {fileID: 11400000, guid: 2da4819b86990624f99885ad8662097e, type: 2}
+    State: 0
+    Substance: {fileID: 11400000, guid: 92b462a74d96fc14c8c28687e1dc13fa, type: 2}
+  - Product: {fileID: 11400000, guid: 3811362356c9d064ea7d9170df22a0fd, type: 2}
+    State: 0
+    Substance: {fileID: 11400000, guid: 63e21143c59fefd49abeb25a7f8d59b9, type: 2}
+  - Product: {fileID: 11400000, guid: 0fe0e388f94cd6749a04fcd02b9fa1d7, type: 2}
+    State: 0
+    Substance: {fileID: 11400000, guid: bb2fb814263e0da4ea4ee21bd89079b3, type: 2}
+  - Product: {fileID: 11400000, guid: 0a9a53a047f78ec44b30df2c79758a2d, type: 2}
+    State: 0
+    Substance: {fileID: 11400000, guid: 1cc753306e7f4bc419632df9bd118b4c, type: 2}
+  - Product: {fileID: 11400000, guid: 1eca3af62ec383940a9c427bb4a36f72, type: 2}
+    State: 0
+    Substance: {fileID: 11400000, guid: 64a49b5dbc486a941aecb780f3b28171, type: 2}
+  - Product: {fileID: 11400000, guid: c93efe5acff1b3b4995d6616ef2555fd, type: 2}
+    State: 0
+    Substance: {fileID: 11400000, guid: b056b10548f548e43be6fe933b82e455, type: 2}
+  - Product: {fileID: 11400000, guid: d226e5403bd0526458b59a90fde13118, type: 2}
+    State: 0
+    Substance: {fileID: 11400000, guid: c12450775263f434bb5a2278af1b6fe2, type: 2}
+  - Product: {fileID: 11400000, guid: 8fb50d5de8f00a4488fad8a15ada88a3, type: 2}
+    State: 0
+    Substance: {fileID: 11400000, guid: b5ac57e3b6ba34542ab684fdd501fc72, type: 2}
+  - Product: {fileID: 11400000, guid: 742871288638e404196959760cbb59b0, type: 2}
+    State: 0
+    Substance: {fileID: 11400000, guid: 68d0164b20ee86a4081097a6801b22b8, type: 2}
+  - Product: {fileID: 11400000, guid: d8f415a022170284e9d142acad9f3bcd, type: 2}
+    State: 0
+    Substance: {fileID: 11400000, guid: b55c85deac99a234a94cddc57c877d24, type: 2}
+  - Product: {fileID: 11400000, guid: 401f9b6b3b26eff46b03a0e74e68229d, type: 2}
+    State: 0
+    Substance: {fileID: 11400000, guid: 716f165c887df494498007c3f70db751, type: 2}
+  - Product: {fileID: 11400000, guid: 2a36b58aefa3d8146803af5f12e8c3ab, type: 2}
+    State: 0
+    Substance: {fileID: 11400000, guid: 82d4c3fb02d769049a466d1f17936d1b, type: 2}
+  - Product: {fileID: 11400000, guid: e89ae417585b32e458fabf107edafaf3, type: 2}
+    State: 0
+    Substance: {fileID: 11400000, guid: 7999ab7bcdb5822468fd3f6c4caaedac, type: 2}
+  - Product: {fileID: 11400000, guid: f13ee473c8e03b4419fed2dabd16b549, type: 2}
+    State: 0
+    Substance: {fileID: 11400000, guid: 2e52e2a8564884f41a4570949b9eb8cd, type: 2}
+  - Product: {fileID: 11400000, guid: ee6034226118d6f40bb02c40f5487f25, type: 2}
+    State: 0
+    Substance: {fileID: 11400000, guid: a8ce1a2cbbb037e40b539f147799ad7c, type: 2}
+  - Product: {fileID: 11400000, guid: 6cf1d2990867daa4aaba30e2cfcf2c20, type: 2}
+    State: 0
+    Substance: {fileID: 11400000, guid: 2f92ac11f513987418202375e0d559e1, type: 2}
+  - Product: {fileID: 11400000, guid: 6a6dffc9f514cce4c8c420d8df2f61bc, type: 2}
+    State: 0
+    Substance: {fileID: 11400000, guid: 359ae09ff554f47428fa56c3f5222e77, type: 2}
   - Product: {fileID: 11400000, guid: b8f60cfc546307b4a80dd9800b436c15, type: 2}
     State: 0
     Substance: {fileID: 11400000, guid: d057d81662587ae4381d7a26140ada4c, type: 2}

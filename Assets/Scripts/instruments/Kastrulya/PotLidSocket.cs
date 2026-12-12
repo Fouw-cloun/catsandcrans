@@ -129,12 +129,7 @@ public class PotLidSocket : NetworkBehaviour
 
     private void Awake() => _body = GetComponent<CatCooks.Food.IPotBody>();
 
-    /// <summary>
-    /// Страховка: гнездо само держит свою крышку на месте у всех. Обычно её ведёт
-    /// сама крышка (PotLidItem), но если она не узнала о прицепке (не заспавнена,
-    /// пропустила OnChange) — крышка оставалась там, где лежала, и кастрюля
-    /// «закрыта» без крышки на ней.
-    /// </summary>
+    /// <summary>Гнездо ведёт крышку после подтверждения стыковки с обеих сторон.</summary>
     private NetworkObject _lidItemNob;
     private PotLidItem _lidItem;
 
@@ -143,6 +138,7 @@ public class PotLidSocket : NetworkBehaviour
         NetworkObject nob = _lid.Value;
         if (nob == null) return;
         if (_lidItemNob != nob) { _lidItemNob = nob; _lidItem = nob.GetComponent<PotLidItem>(); }
+        if (_lidItem == null || !_lidItem.IsAttachedTo(this) || _lidItem.IsHeldNet) return;
         GetLidPose(_lidItem, out Vector3 p, out Quaternion r);
         nob.transform.SetPositionAndRotation(p, r);
         Rigidbody rb = nob.GetComponent<Rigidbody>();
@@ -193,10 +189,12 @@ public class PotLidSocket : NetworkBehaviour
     [Server]
     public bool ServerAttach(PotLidItem lid)
     {
-        if (lid == null || HasLid) return false;
+        if (lid == null || HasLid || lid.IsAttached || lid.ServerHolder != null) return false;
 
         _lid.Value = lid.NetworkObject;
         lid.ServerAttachTo(this);
+        GetLidPose(lid, out Vector3 position, out Quaternion rotation);
+        lid.transform.SetPositionAndRotation(position, rotation);
         return true;
     }
 
@@ -210,7 +208,8 @@ public class PotLidSocket : NetworkBehaviour
         _lid.Value = null;
 
         PotLidItem lid = nob.GetComponent<PotLidItem>();
-        if (lid != null) lid.ServerDetach();
+        if (lid == null || !lid.IsAttachedTo(this)) return null;
+        lid.ServerDetach();
         return lid;
     }
 

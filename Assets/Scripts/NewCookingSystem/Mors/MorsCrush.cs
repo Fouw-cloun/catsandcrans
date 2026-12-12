@@ -36,30 +36,46 @@ namespace CatCooks.Food
         public static bool HasBerries(Cookware cw)
         {
             if (cw == null) return false;
+            if (PomegranateFruit.NearestIn(cw, cw.MouthPoint) != null) return true;
             foreach (FoodPiece p in cw.Loose)
-                if (p != null && !p.IsConsumed && !p.IsHeld && CookwareKeepWhole.IsWholeBerry(p)) return true;
+                if (IsBerry(p)) return true;
             return false;
         }
+
+        private static bool IsBerry(FoodPiece piece) => piece != null && !piece.IsConsumed && !piece.IsHeld &&
+            piece is not PomegranateFruit && CookwareKeepWhole.IsWholeBerry(piece);
 
         /// <summary>Ближайшая к точке горсть в таре (по горизонтали).</summary>
         public static FoodPiece Nearest(Cookware cw, Vector3 at)
         {
-            FoodPiece best = null;
-            float bd = float.MaxValue;
             if (cw == null) return null;
+            PomegranateFruit fruit = PomegranateFruit.NearestIn(cw, at);
+            FoodPiece best = fruit;
+            float bd = fruit != null ? DistanceSq(fruit.PressCenter, at) : float.PositiveInfinity;
             foreach (FoodPiece p in cw.Loose)
             {
-                if (p == null || p.IsConsumed || p.IsHeld || !CookwareKeepWhole.IsWholeBerry(p)) continue;
-                Vector3 d = p.transform.position - at; d.y *= 0.3f;
-                float dd = d.sqrMagnitude;
+                if (!IsBerry(p)) continue;
+                float dd = DistanceSq(p.transform.position, at);
                 if (dd < bd) { bd = dd; best = p; }
             }
             return best;
         }
 
+        private static float DistanceSq(Vector3 piece, Vector3 at)
+        {
+            Vector3 delta = piece - at;
+            delta.y *= .3f;
+            return delta.sqrMagnitude;
+        }
+
         /// <summary>Раздавить из горсти portions порций: в таре прибывает «Клюква давленая». Пустая горсть исчезает. Сколько раздавили.</summary>
         public static int ServerCrushPiece(Cookware cw, FoodPiece p, int portions)
         {
+            if (p is PomegranateFruit fruit)
+            {
+                if (cw == null) return 0;
+                return cw.TryGetComponent(out SherbetPress press) ? press.ServerCrush(fruit, portions) : fruit.ServerPressInto(cw, portions);
+            }
             ProductDef crushed = Crushed;
             if (cw == null || p == null || crushed == null || portions <= 0 || p.IsConsumed) return 0;
             int count = Mathf.Max(1, p.Count);
@@ -77,20 +93,24 @@ namespace CatCooks.Food
         }
 
         /// <summary>Отбойником в таре: давит ягоды по JackhammerRate. true — ягоды были (отбойник занят ими).</summary>
-        public static bool ServerCrushIn(Cookware cw, float seconds, Vector3 tip)
+        public static bool ServerCrushIn(Cookware cw, float seconds, Vector3 tip) => ServerCrushIn(cw, seconds, tip, null);
+
+        internal static bool ServerCrushIn(Cookware cw, float seconds, Vector3 tip, PomegranateFruit aimed)
         {
-            if (!HasBerries(cw)) { _acc.Remove(cw); return false; }
+            if (cw == null || !cw.IsServerInitialized) return false;
+            FoodPiece p = aimed != null && aimed.IsInVessel(cw) ? aimed : Nearest(cw, tip);
+            if (p == null) { _acc.Remove(cw); return false; }
             _acc.TryGetValue(cw, out float a);
             a += seconds * JackhammerRate;
             while (a >= 1f)
             {
-                FoodPiece p = Nearest(cw, tip);
-                if (p == null) break;
-                Vector3 at = p.transform.position;
-                if (ServerCrushPiece(cw, p, 1) <= 0) break;
+                if (p == null) { a = 0f; break; }
+                Vector3 at = p is PomegranateFruit fruit ? fruit.PressCenter : p.transform.position;
+                if (ServerCrushPiece(cw, p, 1) <= 0) { a = 0f; break; }
                 a -= 1f;
                 CookwareStomp st = cw.GetComponent<CookwareStomp>();
                 if (st != null) st.ServerSplash(at, 1, 0);
+                if (a >= 1f) p = aimed != null && aimed.IsInVessel(cw) ? aimed : Nearest(cw, tip);
             }
             _acc[cw] = a;
             return true;

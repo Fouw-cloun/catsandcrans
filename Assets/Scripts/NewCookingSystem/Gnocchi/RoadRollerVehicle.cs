@@ -344,7 +344,8 @@ public class RoadRollerVehicle : WheeledVehicle, CatCooks.Food.IScoopReceiver, I
         foreach (RaycastHit h in hits)
         {
             if (h.collider == null || h.collider.transform.IsChildOf(transform)) continue;
-            if (h.collider.GetComponentInParent<CatCooks.Food.DoughSheet>() != null) continue;
+            if (h.collider.GetComponentInParent<CatCooks.Food.DoughSheet>() != null ||
+                h.collider.GetComponentInParent<CatCooks.Food.TatinDough>() != null) continue;
             if (h.distance < best) { best = h.distance; hit = h; found = true; }
         }
         if (!found) return false;
@@ -412,6 +413,7 @@ public class RoadRollerVehicle : WheeledVehicle, CatCooks.Food.IScoopReceiver, I
         foreach (RaycastHit h in hits)
         {
             if (h.collider == null || h.collider.transform.IsChildOf(transform) || h.collider.transform.IsChildOf(p)) continue;
+            if (h.collider.GetComponentInParent<CatCooks.Food.TatinDough>() != null) continue;
             if (h.collider.attachedRigidbody != null && !h.collider.attachedRigidbody.isKinematic) continue;   // ящики, еда — не земля
             if (h.point.y > best) { best = h.point.y; found = true; }
         }

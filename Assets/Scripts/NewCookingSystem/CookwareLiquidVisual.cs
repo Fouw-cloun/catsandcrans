@@ -56,6 +56,9 @@ namespace CatCooks.Food
         }
 
         [SerializeField] private Cookware _cookware;
+        private TatinPan _tatinPan;
+        private ChurrosDoughPot _churrosDough;
+        private bool _shallowTatinCaramel;
         [SerializeField] private Entry[] _products;
 
         [Header("Форма тары")]
@@ -354,6 +357,11 @@ namespace CatCooks.Food
         private const int TableN = 64;                 // таблица объёма «стоя»
 
         private Mesh _mesh;
+        private int _shortcrustHash = int.MinValue;
+        private int _shortcrustCount;
+        private float _shortcrustLevel, _shortcrustRelief, _shortcrustNextDraw;
+        private bool _shortcrustDirty, _shortcrustWasMoving;
+        internal bool ShortcrustVisible { get; private set; }
         private MeshFilter _mf;
         private MeshRenderer _mr;
         private MaterialPropertyBlock _mpb, _lumpMpb;
@@ -610,10 +618,13 @@ namespace CatCooks.Food
         /// <summary>Свой цвет пасты (прозрачный — как обычно, из продукта/строки Products). Ставит ChocolateSurfaceLook.</summary>
         public Color PasteTint { get; set; }
         public float FrozenAmount => _frozenShown;
-        public Color LiquidColor => _iceShown > 0.5f ? _iceColor
+        public Color LiquidColor => _sherbetSurface != null ? _sherbetTint
+                                  : _iceShown > 0.5f ? _iceColor
                                   : _frozenShown > 0.5f ? Color.Lerp(LiquidBase, _frostColor, 0.5f)
                                   : _thickShown > 0.5f ? _thickColor
-                                  : _pasteShown > 0.5f ? _pasteColor : (_layer > _liquid ? _layerColor : LiquidBase);
+                                  : _pasteShown > 0.5f ? _pasteColor
+                                  : MorsArt.IsKvass(_morsSurface) || _morsSurface == MorsLook.Water ? MorsArt.Tint(_morsSurface)
+                                  : (_layer > _liquid ? _layerColor : LiquidBase);
         /// <summary>Доля сметаны на вид 0..1.</summary>
         public float ThickAmount => _thickShown;
         /// <summary>Бродит закваска (буклит).</summary>
@@ -633,6 +644,46 @@ namespace CatCooks.Food
         public Vector2 BottomHalfSizeWorld { get { float S = Scale; if (_form != Form.Box) { float r = WallR(0.001f) * S; return new Vector2(r, r); } Vector4 b = BoxAt(0f); return new Vector2(b.x, b.y) * S; } }
         public Vector2 RimHalfSizeWorld => HalfSize * Scale;
         public float RimHeightWorld => RimH * Scale;
+        private bool ChouxVisible => _churrosDough != null && _churrosDough.CoversLiquid;
+
+        internal bool ContainsKazanVegetable(Vector3 worldPoint)
+        {
+            if (_form != Form.Round) return false;
+            Vector3 point = Quaternion.Inverse(transform.rotation) * (worldPoint - transform.position) / Scale;
+            if (point.y < RimH * .04f || point.y > RimH) return false;
+            // Ломтик может лежать на склоне чуть выше расчётной стенки, но его центр должен быть внутри горловины.
+            float contactHeight = Mathf.Min(RimH, point.y + RimH * .075f);
+            return Radial(point.x, point.z, RimH) < .98f && Radial(point.x, point.z, contactHeight) <= 1f;
+        }
+
+        internal Vector3 ChouxLocalMeshScale
+        {
+            get
+            {
+                Vector3 scale = transform.lossyScale;
+                float s = Scale;
+                return new Vector3(s / Mathf.Max(.0001f, Mathf.Abs(scale.x)),
+                    s / Mathf.Max(.0001f, Mathf.Abs(scale.y)), s / Mathf.Max(.0001f, Mathf.Abs(scale.z)));
+            }
+        }
+
+        internal Vector3 ChouxSurfaceVertex(Vector2 direction, float radialFraction, float depthFraction)
+        {
+            float y = RimH * depthFraction;
+            if (_form == Form.Round)
+            {
+                float extent = 1f / Mathf.Max(.0001f, Radial(direction.x, direction.y, y));
+                return new Vector3(direction.x * extent * radialFraction, y, direction.y * extent * radialFraction);
+            }
+
+            Vector4 box = BoxAt(y);
+            float taper = 1f - Mathf.Abs(TaperAt(y));
+            float x = box.x * (_boxTaperAlongX ? 1f : taper);
+            float z = box.y * (_boxTaperAlongX ? taper : 1f);
+            return new Vector3(box.z + direction.x * x * radialFraction, y,
+                box.w + direction.y * z * radialFraction);
+        }
+
         public float RadiusAtRim { get { if (_form != Form.Box) return WallR(RimH); Vector4 b = BoxAt(RimH); return Mathf.Min(b.x, b.y); } }
         /// <summary>Скорость тары (сглаженная), мир — для капель и струи.</summary>
         public Vector3 ContainerVelocity => _velF;
@@ -659,8 +710,68 @@ namespace CatCooks.Food
 
         private BarrelTroughInterior _barrel;
         private bool _freshCream;
+        private bool _oilSurface;
+        private float _oilContamination;
+        private Material _churrosDipSurface;
+        private Material _sherbetSurface;
+        private bool _fruitTray;
+        private bool _isTray;
+        private Color _sherbetTint;
+        private PlovRiceRinser _plovRiceWash;
+        private PlovPot _plovPot;
+        private Material _plovFatMaterial;
+        private int _plovOil = -1;
+        private Vector4 _plovBroth;
+        private bool HasPlovBroth => _plovBroth.x > .5f;
+        private static readonly int RenderedFatHeatId = Shader.PropertyToID("_FatHeat");
+        private static readonly int PlovBrothStyleId = Shader.PropertyToID("_BrothStyle");
+        private static readonly int OilContaminationId = Shader.PropertyToID("_OilContamination");
+        private float _suissaTone = -1f;
+        private static readonly int SuissaToneId = Shader.PropertyToID("_SuissaTone");
+        private static readonly int SuissaScaleId = Shader.PropertyToID("_SuissaScale");
         private PrepLook _prepLiquid;
         private MorsLook _morsSurface;
+
+        internal void FitConcreteDrum(Transform pivot, Vector3 up)
+        {
+            MeshFilter filter = pivot.GetComponentInChildren<MeshFilter>(true);
+            if (filter == null || filter.sharedMesh == null) return;
+            Mesh mesh = filter.sharedMesh;
+            Vector3 along = Vector3.ProjectOnPlane(pivot.forward, up);
+            if (along.sqrMagnitude < 0.01f) return;
+            Matrix4x4 toAxis = Matrix4x4.TRS(pivot.position, pivot.rotation, Vector3.one).inverse *
+                               filter.transform.localToWorldMatrix;
+            Bounds bounds = new Bounds(toAxis.MultiplyPoint3x4(mesh.bounds.center), Vector3.zero);
+            if (mesh.isReadable)
+            {
+                foreach (Vector3 vertex in mesh.vertices) bounds.Encapsulate(toAxis.MultiplyPoint3x4(vertex));
+            }
+            else
+            {
+                Bounds source = mesh.bounds;
+                for (int i = 0; i < 8; i++)
+                {
+                    Vector3 corner = source.center + Vector3.Scale(source.extents,
+                        new Vector3((i & 1) == 0 ? -1f : 1f, (i & 2) == 0 ? -1f : 1f, (i & 4) == 0 ? -1f : 1f));
+                    bounds.Encapsulate(toAxis.MultiplyPoint3x4(corner));
+                }
+            }
+
+            float radius = Mathf.Min(bounds.extents.x, bounds.extents.y);
+            if (radius < 0.02f || bounds.size.z < 0.05f) return;
+            // Жидкость остаётся в широкой средней секции, а оси поверхности привязаны к шасси.
+            Vector3 center = pivot.position + pivot.rotation * bounds.center;
+            transform.SetPositionAndRotation(center - up * (radius * 0.54f), Quaternion.LookRotation(along, up));
+            _form = Form.Box;
+            _halfSize = new Vector2(radius * 0.52f, Mathf.Min(bounds.size.z * 0.10f, radius * 0.65f));
+            _maxHeight = radius * 0.86f;
+            _ignoreParentScale = true;
+            _rimInset = _edgeOverlap = 0f;
+            _barrel = null;
+            _boxProfile = null;
+            _boxTaper = null;
+            _geomDirty = true;
+        }
 
         private void FitGeneratedTrough()
         {
@@ -686,6 +797,14 @@ namespace CatCooks.Food
         private void Awake()
         {
             if (_cookware == null) _cookware = GetComponentInParent<Cookware>();
+            _isTray = _cookware != null && _cookware.IsBankaTray;
+            if (_cookware != null)
+            {
+                _tatinPan = _cookware.GetComponent<TatinPan>();
+                _churrosDough = _cookware.GetComponent<ChurrosDoughPot>();
+                _plovRiceWash = _cookware.GetComponent<PlovRiceRinser>();
+                _plovPot = _cookware.GetComponent<PlovPot>();
+            }
             FitGeneratedTrough();
             _lid = GetComponentInParent<PotLidSocket>();
             _mpb = new MaterialPropertyBlock();
@@ -814,7 +933,9 @@ namespace CatCooks.Food
 
         private void OnDestroy()
         {
+            _kvassFoam?.Destroy();
             if (_mesh != null) SafeDestroy.Kill(_mesh);
+            if (_plovFatMaterial != null) SafeDestroy.Kill(_plovFatMaterial);
             foreach (Lump l in _lumps) if (l.T != null) SafeDestroy.Kill(l.T.gameObject);
             foreach (Lump l in _bits) if (l.T != null) SafeDestroy.Kill(l.T.gameObject);
             if (_bubbles != null) SafeDestroy.Kill(_bubbles.gameObject);
@@ -827,6 +948,11 @@ namespace CatCooks.Food
 
         public bool Handles(ushort productId)
         {
+            if (_cookware != null && (_isTray || _cookware.IsBankaTray) && SherbetAssets.Get is SherbetAssets tray &&
+                (tray.Pomace?.Id == productId || tray.Juice?.Id == productId || tray.Drink?.Id == productId)) return true;
+            if (SherbetAssets.Get is SherbetAssets art && art.Pomace?.Id == productId &&
+                art.PomaceMesh != null && art.PomaceMaterial != null && _cookware != null &&
+                _cookware.TryGetComponent(out SherbetPress press) && press.isActiveAndEnabled) return true;
             if (_products == null) return false;
             foreach (Entry e in _products) if (e.Product != null && e.Product.Id == productId) return true;
             return false;
@@ -835,6 +961,8 @@ namespace CatCooks.Food
         /// <summary>Роль продукта в этой таре; false — не жидкость.</summary>
         public bool TryGetRole(ushort productId, out Role role)
         {
+            if (ChurrosServing.OwnsPlateCondiment(_cookware, productId)) { role = default; return false; }
+            if (TatinDough.IsDough(productId) || (_churrosDough != null && _churrosDough.OwnsDough(productId))) { role = default; return false; }
             role = Role.Liquid;
             if (_products == null) return false;
             foreach (Entry e in _products)
@@ -1273,11 +1401,13 @@ namespace CatCooks.Food
             var totals = new Dictionary<ushort, int>();
             var states = new Dictionary<ushort, FoodState>();
             var subs = new Dictionary<ushort, FoodSubstance>();
-            if (_cookware != null && db != null)
+            if (_cookware != null && db != null && !HasPlovBroth)
                 for (int i = 0; i < _cookware.ViewCount; i++)
                 {
                     BagView v = _cookware.GetView(i);
                     if (v.Count == 0 || v.Product == _baseId) continue;
+                    if (_isTray && SherbetAssets.Get?.Pomace?.Id == v.Product) continue;
+                    if (_sherbetSurface != null && SherbetAssets.Get?.DrinkSpices?.Id == v.Product) continue;
                     ProductDef d = db.Get(v.Product);
                     FoodSubstance sub = d != null ? FoodSubstance.Of(d, v.State) : null;
                     if (sub == null || !sub.OwnLook || FoodHeapLook.IsLiquid(d, v.State)) continue;
@@ -1425,12 +1555,15 @@ namespace CatCooks.Food
             // v23.39: густое и вязкое (шоколадная масса, тесто, меренга, мороженое, мёд, яичная масса) на огне НЕ кипит пузырями —
             // просто греется/тает (чистый переход без «взрывов»); кипят только жидкие (вода, молоко, бульон)
             int ak = _animeKind;
-            bool calmMass = ak == 2 || ak == 3 || ak == 4 || ak == 5 || ak == 7 || ak == 8 || ak == 9 || _glossyK > 0.3f || Stiff > 0.35f || _batterK > 0.3f;
+            bool doughCoversSurface = ShortcrustVisible || ChouxVisible;
+            bool customSurface = _plovOil >= 0 || HasPlovBroth || _sherbetSurface != null;
+            bool calmMass = customSurface || doughCoversSurface || ak == 2 || ak == 3 || ak == 4 || ak == 5 || ak == 7 || ak == 8 || ak == 9 || _glossyK > 0.3f || Stiff > 0.35f || _batterK > 0.3f;
             float target = Time.time - _boilSetT < 0.5f && !calmMass ? _boilTarget : 0f;
             _boil = Mathf.MoveTowards(_boil, target, dt * (target > _boil ? 0.7f : 0.5f));
             float S = Scale, R = Mathf.Max(0.04f, RadiusAtRim);
             float thick = Mathf.Max(Stiff, Mathf.Max(_glossyK * 0.7f, _viscK));
-            bool can = _surfaceOk && _boil > 0.02f && !Application.isBatchMode && !Powder && !Slab && !SlabThick;
+            bool can = !customSurface && !doughCoversSurface && _surfaceOk && _boil > 0.02f &&
+                !Application.isBatchMode && !Powder && !Slab && !SlabThick;
             if (can)
             {
                 // чаще у воды, реже и крупнее у густого; большая тара — больше пузырей
@@ -1457,7 +1590,7 @@ namespace CatCooks.Food
             {
                 BoilBubble b = _boilBubs[i];
                 if (!b.Alive) continue;
-                if (!_surfaceOk) { KillBubble(b); continue; }
+                if (!_surfaceOk || doughCoversSurface || customSurface) { KillBubble(b); continue; }
                 b.Life += dt;
                 b.X += b.Vx * dt; b.Z += b.Vz * dt;
                 Vector3 off = new Vector3(b.X, 0f, b.Z) - _center;
@@ -1549,12 +1682,29 @@ namespace CatCooks.Food
         public static Mesh FoamBubbleMesh => BubbleMesh;
 
         private CCFoamField _foamField;
+        private KvassFoamSurface _kvassFoam;
 
         /// <summary>v23.22: настоящие пузырьки пены у яичной массы (в любой таре).</summary>
         private void UpdateFoamField()
         {
-            bool want = _animeKind == 8 && _surfaceOk && !Application.isBatchMode;
-            if (!want) { if (_foamField != null) _foamField.Active = false; return; }
+            UpdateEggFoam();
+            if (ShortcrustVisible || ChouxVisible || !MorsArt.IsFinishedKvass(_morsSurface) || !_surfaceOk || PotatoCover || _frozenN > 0 || Application.isBatchMode)
+            {
+                _kvassFoam?.Hide();
+                return;
+            }
+            _kvassFoam ??= KvassFoamSurface.Create(_mf.transform, Dirs);
+            float agitation = _cookware != null ? Mathf.Max(_stirAmt, _cookware.Agitation01) : _stirAmt;
+            _kvassFoam?.Update(_vtx, Rings, _nDynW, _tEdgeMin * Scale, agitation);
+        }
+
+        private void UpdateEggFoam()
+        {
+            if (ShortcrustVisible || ChouxVisible || _animeKind != 8 || !_surfaceOk || Application.isBatchMode)
+            {
+                if (_foamField != null) _foamField.Active = false;
+                return;
+            }
             if (_foamField == null)
             {
                 var go = new GameObject("EggFoam (auto)") { hideFlags = HideFlags.DontSave };
@@ -1737,7 +1887,7 @@ namespace CatCooks.Food
             {
                 Transform y = _yolkGos[k];
                 if (y == null) continue;
-                bool show = _surfaceOk;
+                bool show = _surfaceOk && !ChouxVisible;
                 if (y.gameObject.activeSelf != show) y.gameObject.SetActive(show);
                 if (!show) continue;
                 float ang = k * 2.39996f + _yolkSpin;
@@ -2474,7 +2624,7 @@ namespace CatCooks.Food
         {
             if (string.IsNullOrEmpty(t) || t.Contains("тёрт") || t.Contains("терт") || t.Contains("мука") || t.Contains("порош")) return false;
             string[] w = { "молок", "сливк", "вода", "белок", "желток", "яичн", "тесто", "масса", "морож", "меренг", "сметан", "крем",
-                           "мёд", "мед", "карамел", "сироп", "шоколад", "соус", "ганаш", "глазур", "бульон", "сок" };
+                           "мёд", "мед", "карамел", "сироп", "шоколад", "соус", "ганаш", "глазур", "бульон", "сок", "шербет" };
             foreach (string x in w) if (t.Contains(x)) return true;
             return false;
         }
@@ -2483,9 +2633,17 @@ namespace CatCooks.Food
         {
             EnsureAutoEntries();
             if (_cookware == null || _products == null) return;
+            _isTray = _cookware.IsBankaTray;
+            _fruitTray = false;
+            SherbetAssets trayArt = _isTray ? SherbetAssets.Get : null;
             _liquid = _layer = _floating = _paste = _thick = _ice = _frozenN = _spoiledN = 0;
             _powderN = 0;
             _freshCream = false;
+            _oilSurface = false;
+            _oilContamination = 0f;
+            _churrosDipSurface = null;
+            _sherbetSurface = null;
+            _suissaTone = -1f;
             _prepLiquid = PrepLook.None;
             bool otherFluid = false;
             _morsSurface = MorsLook.None;
@@ -2495,6 +2653,8 @@ namespace CatCooks.Food
             _slabSpoilN = 0;
             int waterBest = 0;
             int viscN = 0;
+            int oilN = 0, codBatterN = 0, toughBatterN = 0;
+            CodAssets cod = CodAssets.Get;
             _waterLike = false;
             // v23: яйца — белок жидкостью, желтки целыми шариками поверх (если есть другая жидкость)
             int otherLiquid = 0, whiteN = 0, glossyN = 0, batterN = 0, syrupN = 0;
@@ -2509,6 +2669,7 @@ namespace CatCooks.Food
             for (int i = 0; i < _cookware.ViewCount; i++)
             {
                 BagView pv = _cookware.GetView(i);
+                if (TatinDough.IsDough(pv.Product) || (_churrosDough != null && _churrosDough.OwnsDough(pv.Product))) continue;
                 foreach (Entry e in _products)
                 {
                     if (e.Product == null || e.Product.Id != pv.Product || e.Role != Role.Liquid) continue;
@@ -2518,15 +2679,35 @@ namespace CatCooks.Food
             for (int i = 0; i < _cookware.ViewCount; i++)
             {
                 BagView v = _cookware.GetView(i);
+                if (trayArt != null)
+                {
+                    if (trayArt.Pomace?.Id == v.Product) continue;
+                    if ((trayArt.Juice?.Id == v.Product || trayArt.Drink?.Id == v.Product) &&
+                        v.Count > 0 && v.State != FoodState.Frozen && !FoodStateInfo.IsSpoiled(v.State))
+                    {
+                        _fruitTray = true;
+                        _liquid += v.Count;
+                        _liquidColor = new Color(.43f, .028f, .075f);
+                        continue;
+                    }
+                }
+                if (TatinDough.IsDough(v.Product) || (_churrosDough != null && _churrosDough.OwnsDough(v.Product))) continue;
                 foreach (Entry e in _products)
                 {
                     if (e.Product == null || e.Product.Id != v.Product) continue;
+                    bool fryingFat = CodOilPan.IsFryingFat(e.Product, v.State);
+                    if (v.Count > 0 && v.State != FoodState.Frozen && !FoodStateInfo.IsSpoiled(v.State))
+                    {
+                        if (fryingFat) oilN += v.Count;
+                        if (e.Product == cod?.Batter) codBatterN += v.Count;
+                        if (e.Product == cod?.ToughBatter) toughBatterN += v.Count;
+                    }
                     if (_cookware.ViewCount == 1 && !FoodStateInfo.IsSpoiled(v.State) && v.State != FoodState.Frozen)
                         _morsSurface = MorsArt.Identify(e.Product.Title);
                     if (_cookware.ViewCount == 1 && e.Product.Title == "Сливки" && !FoodStateInfo.IsSpoiled(v.State))
                         _freshCream = true;
                     Color col = e.Color.a > 0.01f ? e.Color : e.Product.BaseColor;
-                    Role role = e.Role;
+                    Role role = fryingFat ? Role.Liquid : e.Role;
                     var prep = CutletPrepArt.Fresh(e.Product,v.State);
                     if (role == Role.Liquid && !CutletPrepArt.Owns(FoodSubstance.Of(e.Product,v.State)))
                     {
@@ -2596,6 +2777,25 @@ namespace CatCooks.Food
             }
             if (otherFluid || _layer > 0 || _thick > 0 || _paste > 0) _prepLiquid = PrepLook.None;
             _viscK = viscN > 0 ? 0.55f * viscN / Mathf.Max(1f, _liquid + _layer + _thick) : 0f;   // v19.4: тесто — гуще молока
+            _viscK = Mathf.Max(_viscK, (.43f * codBatterN + .56f * toughBatterN) / Mathf.Max(1, _cookware.TotalCount));
+            int total = _cookware.TotalCount;
+            SuissaAssets suissa = SuissaAssets.Get;
+            if (suissa != null && total > 0 && _frozenN == 0 && _spoiledN == 0)
+            {
+                int drink = suissa.In(_cookware);
+                if (drink > 0 && drink + _cookware.CountOf(suissa.Ice.Id) == total)
+                    _suissaTone = (_cookware.CountOf(suissa.Bitter.Id) + .62f * _cookware.CountOf(suissa.Stale.Id)) / drink;
+            }
+            _oilSurface = oilN > 0 && oilN >= total - oilN;
+            if (_oilSurface && (oilN < total || _cookware.HasLooseOtherThanFries))
+                _oilContamination = Mathf.Clamp01(.32f + (total - oilN) / (float)total * 1.65f);
+            ChurrosFinishAssets finish = ChurrosFinishAssets.Get;
+            if (finish != null && total > 0 && !ChurrosServing.IsPlate(_cookware))
+            {
+                int smooth = _cookware.CountOf(finish.Dip.Id);
+                int lumpy = _cookware.CountOf(finish.LumpyDip.Id);
+                if (smooth + lumpy == total) _churrosDipSurface = lumpy > 0 ? finish.LumpyMaterial : finish.DipMaterial;
+            }
             _glossyK = _liquid > 0 ? Mathf.Clamp01(glossyN / (float)_liquid) : 0f;
             _batterK = _liquid > 0 ? Mathf.Clamp01(batterN / (float)_liquid) : 0f;
             _syrupK = _liquid > 0 ? Mathf.Clamp01(syrupN / (float)_liquid) : 0f;
@@ -2628,6 +2828,35 @@ namespace CatCooks.Food
                 else if (glossyN * 2 >= totK) _animeKind = 4;
                 else if ((_thick + creamN) * 2 >= totK) _animeKind = 1;
             }
+            _plovOil = _plovPot != null ? _plovPot.DryFryingFat() : -1;
+            _plovBroth = _plovPot != null ? _plovPot.BrothStyle() : Vector4.zero;
+            if (_plovOil >= 0)
+            {
+                _liquid = _plovOil;
+                _liquidColor = new Color(.86f, .52f, .15f);
+                _paste = _floating = _thick = _layer = _ice = 0;
+                _waterLike = _oilSurface = false;
+                _viscK = _glossyK = _batterK = 0f;
+                _animeKind = 0;
+            }
+            else if (HasPlovBroth)
+            {
+                _liquidColor = Color.Lerp(new Color(.83f, .51f, .23f), new Color(.59f, .26f, .11f),
+                    Mathf.Clamp01(_plovBroth.y * .7f + _plovBroth.z * .38f));
+                _oilSurface = false;
+                _animeKind = 0;
+            }
+            if (SherbetAssets.Get is SherbetAssets sherbet)
+            {
+                _sherbetSurface = sherbet.SurfaceFor(_cookware, out _sherbetTint, out bool fruitSurface);
+                if (_sherbetSurface != null && fruitSurface)
+                {
+                    _liquidColor = _sherbetTint;
+                    _waterLike = _oilSurface = false;
+                    _prepLiquid = PrepLook.None;
+                    _animeKind = 0;
+                }
+            }
             _whipTint = wn > 0 ? new Color(wr / wn, wg / wn, wb / wn, 1f) : LiquidColor;
             _whipThick = _glossyK > 0.3f || _batterK > 0.3f || _animeKind == 3 || _animeKind == 4 || _animeKind == 7 || _animeKind >= 9
                          || (_thick + _paste) * 2 > Mathf.Max(1, wn);
@@ -2638,7 +2867,7 @@ namespace CatCooks.Food
             RebuildToppings();
             _mixP = 0f;                                                          // состав сменился — смешивание заново
             // Кусочки лежат в жидкости — вытесняют её: поверхность поднимается над ними (суп, а не «вода + горка»).
-            int displaced = _liquid > 0 ? _solidN : 0;
+            int displaced = _liquid > 0 && (_plovPot == null || !_plovPot.isActiveAndEnabled) ? _solidN : 0;
             _targetVolume = (_liquid + _layer * _creamVolume + Butter * _pasteVolume + _thick * _thickVolume + _ice * _iceVolume + displaced) * _portionVolume;
             _capacityFill = -1f;
             if (_fillByCapacity && _cookware != null && _cookware.Capacity > 0)
@@ -2679,7 +2908,8 @@ namespace CatCooks.Food
         {
             if (Application.isBatchMode) return;
             int want = 0;
-            if (_soup && _liquid > 0 && _solidN > 0 && _soupBits > 0)
+            if (_soup && _liquid > 0 && _solidN > 0 && _soupBits > 0 &&
+                (_plovPot == null || !_plovPot.isActiveAndEnabled))
             {
                 float cap = _cookware != null && _cookware.Capacity > 0 ? _cookware.Capacity : 30f;
                 want = Mathf.Clamp(Mathf.RoundToInt(_soupBits * Mathf.Clamp01(_solidN / (cap * 0.3f))), Mathf.Min(4, _soupBits), _soupBits);
@@ -2723,7 +2953,7 @@ namespace CatCooks.Food
             Vector3 ls = transform.lossyScale;
             Vector3 inv = new Vector3(S / Mathf.Max(1e-5f, ls.x), S / Mathf.Max(1e-5f, ls.y), S / Mathf.Max(1e-5f, ls.z));
             float reach = _surfaceOk ? _tEdgeMin : RadiusAtRim;
-            bool show = !PotatoCover && _surfaceOk && Stiff < 0.5f;
+            bool show = !ShortcrustVisible && !ChouxVisible && !PotatoCover && _surfaceOk && Stiff < 0.5f;
             for (int i = 0; i < _bits.Count; i++)
             {
                 Lump l = _bits[i];
@@ -2976,8 +3206,13 @@ namespace CatCooks.Food
             float vol = _capacityFill >= 0f
                 ? _capacityFill * VolumeUpTo(RimH * _fullLevel)
                 : _targetVolume * _fillScale;
+            // Слой жира у дна зависит от вытопленного масла. Кусочки рисуются отдельно.
+            if (_plovOil >= 0)
+                vol = _plovOil == 0 ? 0f : VolumeUpTo(RimH * Mathf.Min(.12f, .060f + _plovOil * .012f));
             _lcUpright = UprightLevel(vol);
-            if (vol > 0f) _lcUpright = Mathf.Max(_lcUpright, RimH * Mathf.Max(_minLevel, 0.055f));   // v23.2/23.5: тонкий слой — по всему дну и чуть выше дна
+            if (_fruitTray && vol > 0f)
+                _lcUpright = Mathf.Max(_lcUpright, RimH * .095f);
+            if (vol > 0f && _plovOil < 0) _lcUpright = Mathf.Max(_lcUpright, RimH * Mathf.Max(_minLevel, 0.055f));
             if (_upLocal.y > 0.9994f || _targetVolume <= 0f) { _lc = _lcUpright; return; }
             float H = RimH;
             // Цель — объём той же сетки «стоя», чтобы на границе режимов уровень не прыгал.
@@ -2999,10 +3234,48 @@ namespace CatCooks.Food
         // Уровень жидкости продолжает вычисляться для наклона, перелива и инструментов.
         internal bool PotatoCover { get; set; }
 
+        private void UpdateShortcrust(bool resized)
+        {
+            if (_mf == null || _cookware == null) return;
+            int progress = _cookware.TatinMixProgress;
+            int hash = System.HashCode.Combine(_viewHash, progress, _cookware.TatinMixLoose);
+            if (hash == _shortcrustHash && !resized) return;
+            _shortcrustHash = hash;
+
+            var assets = TatinAssets.Get;
+            int count = assets?.Dough != null ? _cookware.CountOf(assets.Dough.Id) : 0;
+            if (count == 0 && progress > 0 && TatinRules.TryReadMix(_cookware, out var mix) && mix.Quality > 0)
+                count = mix.Flour + mix.Butter + mix.Water + mix.Salt;
+
+            bool visible = count > 0 && assets?.Pastry != null;
+            if (visible && (!ShortcrustVisible || resized || count != _shortcrustCount))
+            {
+                _shortcrustLevel = Mathf.Clamp(UprightLevel(count * _portionVolume * _fillScale), RimH * .095f, RimH * .88f);
+                _shortcrustRelief = Mathf.Min(_shortcrustLevel * .20f, RadiusAtRim * .075f);
+                _shortcrustDirty = true;
+            }
+            _shortcrustCount = count;
+            ShortcrustVisible = visible;
+        }
+
+        private bool ShortcrustSurfaceDue(float stirring)
+        {
+            bool moving = stirring > .02f;
+            _shortcrustDirty |= _shortcrustWasMoving && !moving;
+            _shortcrustWasMoving = moving;
+            if (!_shortcrustDirty && (!moving || Time.time < _shortcrustNextDraw || !SurfaceDue())) return false;
+            _shortcrustDirty = false;
+            _shortcrustNextDraw = Time.time + .080f;
+            return true;
+        }
+
         private void LateUpdate()
         {
             float dt = Mathf.Clamp(Time.deltaTime, 1e-4f, 0.05f);
-            if (_geomDirty || _cells == null) RebuildGeometry();
+            bool resized = _geomDirty || _cells == null;
+            if (resized) RebuildGeometry();
+            bool wasShortcrust = ShortcrustVisible;
+            UpdateShortcrust(resized);
 
             UpdateMotion(dt);
             _upLocal = Quaternion.Inverse(transform.rotation) * Vector3.up;
@@ -3020,9 +3293,31 @@ namespace CatCooks.Food
                 _nDynW = transform.rotation * _nL;
             }
 
-            bool any = HasLiquid && _targetVolume > 0f;
+            if (ShortcrustVisible)
+            {
+                _nL = Vector3.up;
+                _nDynW = transform.up;
+                _lc = _shortcrustLevel;
+            }
+            bool any = ShortcrustVisible || (HasLiquid && _targetVolume > 0f);
             _surfaceOk = any && FindCenter();
             if (_debugLog && Time.time >= _diagAt) Diagnose(any);
+
+            bool platedChurros = ChurrosServing.OwnPlateArt(_cookware);
+            if ((ChouxVisible || platedChurros) && _mr != null)
+            {
+                if (platedChurros) _surfaceOk = false;
+                _mr.enabled = false;
+                foreach (Topping t in _tops)
+                    if (t.Go != null && t.Go.activeSelf) t.Go.SetActive(false);
+                UpdateBoil(dt);
+                UpdateYolks(dt);
+                UpdateFoamField();
+                UpdateLumps(0f);
+                UpdateBits(0f);
+                UpdateBubbles(0f);
+                return;
+            }
 
             float ag = _cookware != null ? _cookware.Agitation01 : 0f;
             if (Time.time > _stirUntil) _stirAmt = Mathf.MoveTowards(_stirAmt, 0f, dt * 2.5f);
@@ -3071,6 +3366,8 @@ namespace CatCooks.Food
             if (_mf != null)
             {
                 float dens = (_waterLike || EggClear || _caramelClear) ? 0f : _density;   // v23.63: карамель — не «плотная» (видно дно сквозь неё)
+                float riceCloud = _plovRiceWash != null ? _plovRiceWash.Cloud : 0f;
+                dens = Mathf.Max(dens, riceCloud * .85f);
                 Material want = SurfaceOverride != null ? SurfaceOverride : dens >= 0.99f ? DenseMat(SurfaceMat) : SurfaceMat;
                 if (Powder && PowderMat != null) want = PowderMat;          // v17.4: порошок — сразу своим материалом
                 else if (Slab)
@@ -3089,17 +3386,45 @@ namespace CatCooks.Food
                     want = MorsArt.Paint(_morsSurface) ?? want;
                 if (CutletPrepArt.Liquid(_prepLiquid) && SurfaceOverride == null && _frozenN == 0 && _spoiledN == 0)
                     want = CutletPrepArt.Paint(_prepLiquid) ?? want;
+                if (_oilSurface && SurfaceOverride == null)
+                    want = CodAssets.VegetableOilSurface ?? want;
+                if ((_plovOil > 0 || HasPlovBroth) && SurfaceOverride == null)
+                {
+                    if (_plovFatMaterial == null && Shader.Find("CatCooks/Food/RenderedFat") is Shader fatShader)
+                        _plovFatMaterial = new Material(fatShader) { hideFlags = HideFlags.DontSave };
+                    want = _plovFatMaterial != null ? _plovFatMaterial : want;
+                }
+                if (_churrosDipSurface != null && SurfaceOverride == null) want = _churrosDipSurface;
+                bool showSuissa = _suissaTone >= 0f && SurfaceOverride == null;
+                if (showSuissa) want = SuissaAssets.Surface ?? want;
+                if (SurfaceOverride == null && _sherbetSurface != null) want = _sherbetSurface;
+                if (ShortcrustVisible) want = TatinAssets.Get.Pastry;
                 if (_mr.sharedMaterial != want) _mr.sharedMaterial = want;
                 if (want != _animeSurfMat)
                 {
                     _animeSurfMat = want;
                     _animeSurf = want != null && want.shader != null && want.shader.name == FoodSubstance.AnimeShader;
                 }
-                _mr.enabled = _surfaceOk && !PotatoCover;
-                if (_surfaceOk && !PotatoCover && SurfaceDue()) BuildSurface(ag, dt);
-                UpdateToppings(dt);
+                _mr.enabled = _surfaceOk && (!PotatoCover || ShortcrustVisible);
+                if (ShortcrustVisible)
+                {
+                    float knead = _cookware.TatinMixProgress > 0 ? Mathf.Max(.22f, Mathf.Max(ag, _stirAmt)) : 0f;
+                    if (_surfaceOk && ShortcrustSurfaceDue(knead)) BuildSurface(knead, dt);
+                    if (!wasShortcrust) _mr.SetPropertyBlock(null);
+                }
+                else if (_mr.enabled && (wasShortcrust || SurfaceDue())) BuildSurface(ag, dt);
+                if (!ShortcrustVisible) UpdateToppings(dt);
+                else foreach (Topping t in _tops) if (t.Go != null && t.Go.activeSelf) t.Go.SetActive(false);
                 UpdateYolks(dt);
                 UpdateFoamField();                                              // v23.22
+                if (ShortcrustVisible)
+                {
+                    UpdateLumps(0f);
+                    UpdateBits(0f);
+                    UpdateBubbles(0f);
+                    EmitWhipEpicenter(dt);
+                    return;
+                }
 
                 _ringCooldown -= dt;
                 for (int i = 0; i < _ringData.Length; i++)
@@ -3108,6 +3433,19 @@ namespace CatCooks.Food
                 float sloshEnergy = Mathf.Clamp01(_slope.magnitude * 2.5f + _slopeVel.magnitude * 0.15f
                                                   + Mathf.Abs(_bounceVel) * 6f);
                 _mpb.SetColor(BaseColorId, Color.white);
+                if (_plovOil > 0 || HasPlovBroth)
+                {
+                    _mpb.SetVector(PlovBrothStyleId, _plovBroth);
+                    _mpb.SetFloat(RenderedFatHeatId, HasPlovBroth
+                        ? Mathf.InverseLerp(86f, 101f, _plovPot.Temperature)
+                        : Mathf.InverseLerp(85f, 145f, _plovPot.Temperature));
+                }
+                _mpb.SetFloat(OilContaminationId, _oilContamination);
+                if (showSuissa)
+                {
+                    _mpb.SetFloat(SuissaToneId, _suissaTone);
+                    _mpb.SetFloat(SuissaScaleId, Mathf.Lerp(2.6f, 1f, Mathf.InverseLerp(.15f, .8f, RadiusAtRim * Scale)));
+                }
                 _mpb.SetFloat(AgitationId, Mathf.Clamp01(ag + sloshEnergy + _stirAmt * 0.5f));
                 _mpb.SetVectorArray(RingsId, _ringData);
                 _mpb.SetColor(CreamColorId, _layerColor);
@@ -3125,7 +3463,7 @@ namespace CatCooks.Food
                 float baseOpacity = EggClear ? 0.42f : _caramelClear ? CaramelOpacity : _waterLike ? _waterOpacity
                                   : (want != null && want.HasProperty(OpacityId) ? want.GetFloat(OpacityId) : 0.95f);
                 float soupK = _soupTint > 0.001f ? Mathf.Clamp01(_soupShown / _soupTint) : 0f;
-                _mpb.SetFloat(OpacityId, Mathf.Lerp(baseOpacity, Mathf.Max(baseOpacity, _soupOpacity), soupK));
+                _mpb.SetFloat(OpacityId, Mathf.Max(riceCloud * .92f, Mathf.Lerp(baseOpacity, Mathf.Max(baseOpacity, _soupOpacity), soupK)));
                 _mpb.SetFloat(PasteId, 0f);        // масло задаётся по вершинам (растёт от стенок), см. SetVertex
                 // v4: жирные глазки — только на молоке/сливках (не вода, не густое)
                 float fat = _waterLike || _liquid + _layer == 0 ? 0f : _fatSpots * (1f - Stiff) * (1f - _soupShown) * (1f - _glossyK);
@@ -3488,6 +3826,8 @@ namespace CatCooks.Food
 
         private void BuildSurface(float agitation, float dt)
         {
+            _shallowTatinCaramel = (_animeKind == 9 || _animeKind == 10) &&
+                _tatinPan != null && _tatinPan.isActiveAndEnabled && _tatinPan.HasFilling;
             Vector3 c = _center, n = _nL;
             // Базис на плоскости, привязанный к осям тары (сливки не крутятся сами по себе).
             _e1 = Vector3.ProjectOnPlane(Vector3.right, n);
@@ -3528,10 +3868,12 @@ namespace CatCooks.Food
             Vector3 toLocal = new Vector3(S / Mathf.Max(1e-5f, ls.x), S / Mathf.Max(1e-5f, ls.y), S / Mathf.Max(1e-5f, ls.z));
 
             float t = Time.time, H = RimH;
-            float wob = agitation * _surfaceWobble;
+            float wob = ShortcrustVisible ? agitation : agitation * _surfaceWobble;
             // Сливок много — молоко под ними тоже густеет и желтеет: всё ведро становится сливками.
             float body = _layer <= 0 ? 0f : Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(_creamBodyFrom, 1f, CreamFraction));
             Color bc = Color.Lerp(LiquidBase, _layerColor, _liquid == 0 ? 1f : body);
+            if (_plovRiceWash != null && _plovRiceWash.Cloud > 0f)
+                bc = Color.Lerp(bc, new Color(.86f, .83f, .71f), _plovRiceWash.Cloud);
             Color32 baseCol = (Color32)bc;     // масло красится по вершинам — кольцом от стенок
             baseCol.a = 255;
 
@@ -3584,6 +3926,24 @@ namespace CatCooks.Food
         private void SetVertex(int i, Vector3 p, float rho, Vector3 n, float lift, float wob, float t, float H,
                                Vector3 toLocal, Color32 col, bool lip)
         {
+            if (ShortcrustVisible)
+            {
+                float unit = Mathf.Max(.03f, _lf * .18f);
+                float x = p.x / unit, z = p.z / unit;
+                float coarse = Mathf.PerlinNoise(x * 2.8f + 12.4f, z * 2.8f + 6.5f);
+                float fine = Mathf.PerlinNoise(x * 6.2f + 4.7f, z * 6.2f + 18.1f);
+                float rim = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(.82f, 1f, rho));
+                float knead = wob * Mathf.Sin(x * 5.2f + z * 3.5f - t * 5.8f) * .17f;
+                float height = (coarse + fine * .32f - .53f + knead) * (1f - rim);
+                p.y = Mathf.Clamp(p.y + _shortcrustRelief * height + Mathf.Min(lift * .25f, _shortcrustRelief * .15f),
+                    .0015f, H - .001f);
+                if (_barrel != null) p = _barrel.Clip(p);
+                _vtx[i] = Vector3.Scale(p, toLocal);
+                _col[i] = new Color32(0, 0, (byte)(rim * 75f), 255);
+                _uv0[i] = _uv1[i] = _uv2[i] = _uv3[i] = Vector2.zero;
+                return;
+            }
+
             // Волны вдоль нормали поверхности.
             float d = _bounce * J0n(rho) * Mathf.Clamp01(1.2f - Mathf.Abs(_nL.y - 1f) * 3f);
             float fx = p.x / _lf, fz = p.z / _lf;                               // v23.24: частоты по размеру тары
@@ -3709,7 +4069,14 @@ namespace CatCooks.Food
             }
             _uv3[i] = new Vector2(im, fm);
             float Rr = Mathf.Max(0.03f, RadiusAtRim);
-            if (EggClear)
+            if (_shallowTatinCaramel)
+            {
+                // Между слайсами оставляем лёгкое движение карамели.
+                d = Mathf.Clamp(d, -Rr * .018f, Rr * .018f);
+                lift = Mathf.Min(lift, Rr * .007f);
+                jellyShear = Vector3.zero;
+            }
+            else if (EggClear)
             {
                 // v23.25: сырой белок — гладкая плёнка: никакого рельефа, только мягкие волны; у стенки без подъёма
                 d = Mathf.Clamp(d, -Rr * 0.02f, Rr * 0.02f);
@@ -4251,8 +4618,9 @@ namespace CatCooks.Food
             {
                 Lump l = _lumps[i];
                 if (l.T == null) continue;
-                l.T.gameObject.SetActive(_surfaceOk && !PotatoCover);
-                if (!_surfaceOk || PotatoCover) continue;
+                bool show = _surfaceOk && !PotatoCover && !ShortcrustVisible && !ChouxVisible;
+                l.T.gameObject.SetActive(show);
+                if (!show) continue;
                 float age = t - l.Born;
                 float rise = Mathf.Clamp01(age / Mathf.Max(0.1f, _riseTime));
                 float e = 1f - (1f - rise) * (1f - rise);
@@ -4291,7 +4659,8 @@ namespace CatCooks.Food
             // v19.3: взбивание — без «водяных» пузырей (и пока не уляжется после него)
             bool stirred = _stirAmt > 0.05f || Time.time < _stirUntil + 1.2f;
             float amount = _stirBubbles ? Mathf.Max(agitation, _stirAmt) : (stirred ? 0f : agitation);
-            bool on = amount > 0.05f && _surfaceOk && _bubblesPerSecond > 0f;
+            bool on = _plovOil < 0 && !HasPlovBroth && _sherbetSurface == null && !ShortcrustVisible && !ChouxVisible &&
+                amount > 0.05f && _surfaceOk && _bubblesPerSecond > 0f;
             if (on && _bubbles == null)
             {
                 _bubbles = LiquidFx.CreateStream(transform, 0.012f, 0.25f);
@@ -4376,7 +4745,7 @@ namespace CatCooks.Food
 
         private void EmitWhipEpicenter(float dt)
         {
-            if (_stirAmt < 0.4f || !_surfaceOk || _pasteShown > 0.6f || (_lid != null && _lid.HasLid))
+            if (ShortcrustVisible || _stirAmt < 0.4f || !_surfaceOk || _pasteShown > 0.6f || (_lid != null && _lid.HasLid))
             { _sprayAcc = _puffAcc = _epiAcc = 0f; _stirPrevOk = false; _stirVelW = Vector3.zero; return; }
             Vector3 local = new Vector3(_stirLocal.x, 0f, _stirLocal.y);
             local += _nL * Vector3.Dot(_center - local, _nL);

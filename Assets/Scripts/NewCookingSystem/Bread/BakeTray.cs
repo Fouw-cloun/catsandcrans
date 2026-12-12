@@ -1,4 +1,4 @@
-using FishNet.Object;
+﻿using FishNet.Object;
 using FishNet.Object.Synchronizing;
 using UnityEngine;
 
@@ -23,8 +23,12 @@ namespace CatCooks.Food
     ///   Cookware Heat НЕ нужен: опалубка смотрит на температуру духовки сама.
     /// Настроить: CatCooks → Десерты → 3. Настроить выделенную опалубку.
     /// </summary>
-    public class BakeTray : PickupItem, ICuttable, ICuttableAim      // v23.51: бисквит режут пилой ПРЯМО В ОПАЛУБКЕ
+    public class BakeTray : PickupItem, ICuttable, ICuttableAim      , CatCooks.Food.IFiloPan// v23.51: бисквит режут пилой ПРЯМО В ОПАЛУБКЕ
     {
+    // CatCooks filo 247
+        private readonly FishNet.Object.Synchronizing.SyncVar<int> _filo247=new FishNet.Object.Synchronizing.SyncVar<int>(0);
+        public int Layers247 {get=>_filo247.Value;set=>_filo247.Value=value;}
+
         [Header("Что печём")]
         [Tooltip("Жидкое тесто (Бисквитное тесто)")]
         [SerializeField] private ProductDef _batter;
@@ -185,8 +189,17 @@ namespace CatCooks.Food
 
         // ───────────────────────── СЕРВЕР ─────────────────────────
 
+        private float _finishFraction249;
         private void Update()
+        // CatCooks finish 249
+
         {
+            if(base.IsServerInitialized && Layers247!=0)
+            {
+                _heating=FiloFinish.Tick(this,FindOven(),ref _finishFraction249);
+            }
+            CatCooks.Food.FiloPanView.Show(this,Layers247);
+            if(Layers247!=0)return;
             if (base.IsServerInitialized)
             {
                 ServerTick(Time.deltaTime);
@@ -597,7 +610,7 @@ namespace CatCooks.Food
 
         private void OnGUI()
         {
-            DrawBakeHud();                                                          // v23.39: прогресс и температура выпечки
+            if(Layers247==0)DrawBakeHud(); else if(FiloFinish.Active(Layers247))FiloFinish.OvenHud(this,Layers247);                                                          // v23.39: прогресс и температура выпечки
             if (!_placeHint || !base.IsOwner) return;
             Rigidbody rb = GetComponent<Rigidbody>();
             if (rb == null || !rb.isKinematic) return;                 // не в руках

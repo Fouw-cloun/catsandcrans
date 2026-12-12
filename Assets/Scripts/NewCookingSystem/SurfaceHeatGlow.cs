@@ -147,6 +147,7 @@ namespace CatCooks.Food
         public float MaxSurfaceC => Mathf.Lerp(20f, _maxC, _maxHeat);
         /// <summary>«Огонь», который ковш отдаёт содержимому, °C (0 — не греет).</summary>
         public float ContentFireC => _contentFire;
+        internal bool HasActiveJet => _jetsOn > 0;
 
         private void Awake()
         {
@@ -771,6 +772,7 @@ namespace CatCooks.Food
         {
             if (!_debugHud || !_ready) return;
             if (_jetsOn == 0 && _maxHeat < _glowFrom) return;
+            if (_cw != null && CookRecipeBook.Kvass.IsDrum(_cw) && CookRecipeBook.Kvass.HasKvassLiquid(_cw)) return;
             Camera cam = Camera.main;
             if (cam == null) return;
             Vector3 top = transform.position + Vector3.up * _sizeWorld * 0.6f;

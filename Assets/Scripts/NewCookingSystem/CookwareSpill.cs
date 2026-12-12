@@ -183,7 +183,8 @@ namespace CatCooks.Food
         {
             // v19: что «липнет к таре» (масло, паста — свойство вещества) — остаётся внутри; высыпается остальное
             if (!PickLoose(out ushort p, out FoodState s, out byte c)) { WarnStuck(); return false; }
-            int took = _cw.ServerTake(p, 1);
+            int amount = TatinDough.IsDough(p) ? TatinDough.Handful(TatinRules.DoughForCats(TatinRules.Cats())) : 1;
+            int took = _cw.ServerTake(p, amount);
             if (took <= 0) return false;
             Vector3 vel = LipVelocity(outward, over) + (_liquid != null ? _liquid.ContainerVelocity * 0.85f : Vector3.zero);
             Vector3 land = Trace(rim + outward * 0.012f, vel, out Cookware direct);
@@ -211,14 +212,16 @@ namespace CatCooks.Food
         {
             product = 0; state = FoodState.None; cook = 0;
             FoodDatabase db = FoodDatabase.Instance;
+            var choux = _cw.GetComponent<ChurrosDoughPot>();
             bool wet = _cw.ServerHasSolvent();                                  // v23.27: растворённое сыпучее кучкой не высыпается
             for (int i = _cw.ViewCount - 1; i >= 0; i--)
             {
                 BagView v = _cw.GetView(i);
-                if (v.Count == 0) continue;
+                if (v.Count == 0 || FriesRecipe.IsCookedProduct(v.Product) ||
+                    (choux != null && choux.OwnsDough(v.Product)) || ChurrosServing.OwnsPlateCondiment(_cw, v.Product)) continue;
                 ProductDef d = db != null ? db.Get(v.Product) : null;
                 FoodSubstance sub = d != null ? FoodSubstance.Of(d, v.State) : null;
-                if (sub != null && sub.StickToCookware) continue;
+                if (sub != null && sub.StickToCookware && !TatinDough.IsDough(v.Product)) continue;
                 if (wet && Cookware.DissolvesIn(d, v.State)) continue;
                 // v19.4: замёрзшее и твёрдое мороженое не высыпается — только лопатой/мастерком; растаявшее льётся
                 if (v.State == FoodState.Frozen) continue;

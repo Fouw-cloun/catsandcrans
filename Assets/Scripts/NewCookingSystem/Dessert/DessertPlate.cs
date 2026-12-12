@@ -1,4 +1,4 @@
-using FishNet.Object;
+﻿using FishNet.Object;
 using FishNet.Object.Synchronizing;
 using UnityEngine;
 
@@ -121,8 +121,11 @@ namespace CatCooks.Food
         public float Toast01 => _cap != null ? _cap.AverageToast : 0f;
         public float ToastedShare => _cap != null ? _cap.ToastedShare : 0f;
         /// <summary>Готовность подпала 0..1 (с сервера): 1 — ГОТОВО.</summary>
-        public float Ready01 => _ready.Value / 100f;
-        public bool IsDone => _ready.Value >= 100 && (!_pipeTails || _pipedPct.Value >= 100);
+        public float Ready01 => HasBaklava249 ? 1f : _ready.Value / 100f;
+        public bool HasBaklava249 => FiloFinish.OnPlate(_cw);
+        public bool IsDone => HasBaklava249 || _ready.Value >= 100 && (!_pipeTails || _pipedPct.Value >= 100);
+        // CatCooks finish 249
+
         /// <summary>v23.48: хвостики отсажены (0..1 от нужного).</summary>
         public float Piped01 => _pipedPct.Value / 100f;
         public bool PipeMode => _pipeTails;
@@ -427,6 +430,7 @@ namespace CatCooks.Food
 
         private void OnContents()
         {
+            FiloServingView.Single(_anchor,HasBaklava249,Mathf.Clamp(_spongeSize.x,.24f,.72f));
             int s = Count(_sponge), ice = Count(_iceCream), mer = Count(_meringue);
             if (s != _shownSponge)
             {
@@ -695,6 +699,7 @@ namespace CatCooks.Food
         /// <summary>Что делать дальше и готовность — когда смотришь на тарелку.</summary>
         private string Stage(out float bar, out Color col)
         {
+            if(HasBaklava249){bar=1f;col=new Color(1f,.75f,.2f);return "★ ГОТОВО — Пахлава";}
             bar = -1f; col = Color.white;
             if (!HasSponge && !HasIceCream && !HasMeringue) return null;    // пустая тарелка — молчим
             if (!HasSponge) { col = new Color(1f, 0.6f, 0.2f); return "Аляска: сначала кубик бисквита"; }

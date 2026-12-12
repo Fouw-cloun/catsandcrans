@@ -1,4 +1,5 @@
 using CatCooks.Food;
+using FishNet.Object;
 using FishNet.Object.Synchronizing;
 using UnityEngine;
 
@@ -18,6 +19,13 @@ public sealed class CCConcreteTruckVehicle : WheeledVehicle
     [Tooltip("v76: горячее этой температуры — вращение только перемешивает (шаг «Варить» не сбивается)")]
     public float autoSpinFromC = 60f;
     private CookwareHeat _heat;
+    private MixerFoam _lid;
+    private CookwareLiquidVisual _liquidVisual;
+    private SuissaMixer _suissa;
+    private readonly CookRecipeBook.Kvass.Batch _kvass = new();
+    private readonly SyncVar<string> _kvassHint = new(string.Empty);
+    private readonly SyncVar<byte> _kvassStage = new(0);
+    private readonly SyncVar<byte> _kvassProgress = new(0);
     private readonly SyncVar<int> _direction = new(0);
     // v76: рычаг барабана — 3 положения по кругу: вверх (+1) → стоп → вниз (−1) → стоп …
     private readonly SyncVar<byte> _mixStep = new(0);
@@ -27,7 +35,10 @@ public sealed class CCConcreteTruckVehicle : WheeledVehicle
     private readonly SyncVar<bool> _pouring = new(false);
     private readonly RaycastHit[] _hits = new RaycastHit[32];
     private Quaternion _drumRest, _chuteRest, _mixRest, _dischargeRest;
+    private Vector3 _drumScale;
+    private KvassPressureMesh _drumPressure;
     private bool _bound;
+    private float _swelling, _burstVisualUntil;
     private float _angle, _speed, _chuteAngle, _mixAngle, _dischargeAngle;
     private float _nextUse, _pourBudget, _lastPour;
 
@@ -49,6 +60,7 @@ public sealed class CCConcreteTruckVehicle : WheeledVehicle
         }
         // v76: рычаг подачи — включить/выключить слив по жёлобу
         _pourOn.Value = !_pourOn.Value;
+        if (_pourOn.Value) ServerVentKvass(true);
     }
 
     protected override void ApplyVisuals()
@@ -56,10 +68,26 @@ public sealed class CCConcreteTruckVehicle : WheeledVehicle
         base.ApplyVisuals();
         if (!_bound)
         {
-            if (drumPivot != null) _drumRest = drumPivot.localRotation;
+            if (drumPivot != null)
+            {
+                _drumRest = drumPivot.localRotation;
+                _drumScale = drumPivot.localScale;
+                Transform shell = drumPivot.Find("concrete container");
+                MeshFilter filter = shell != null ? shell.GetComponent<MeshFilter>() : null;
+                if (filter == null) filter = drumPivot.GetComponentInChildren<MeshFilter>(true);
+                _drumPressure = KvassPressureMesh.Bind(filter, drumPivot, false);
+            }
             if (chutePivot != null) _chuteRest = chutePivot.localRotation;
             if (mixLever != null) _mixRest = mixLever.localRotation;
             if (dischargeLever != null) _dischargeRest = dischargeLever.localRotation;
+            if (cookware != null)
+            {
+                _heat = cookware.GetComponent<CookwareHeat>();
+                _lid = cookware.GetComponent<MixerFoam>();
+                _liquidVisual = cookware.GetComponentInChildren<CookwareLiquidVisual>(true);
+                _suissa = cookware.GetComponent<SuissaMixer>();
+                if (_liquidVisual != null && drumPivot != null) _liquidVisual.FitConcreteDrum(drumPivot, transform.up);
+            }
             _bound = true;
         }
 
@@ -67,7 +95,16 @@ public sealed class CCConcreteTruckVehicle : WheeledVehicle
         _speed = Mathf.MoveTowards(_speed, _direction.Value * drumSpeed, spinAcceleration * dt);
         _angle = Mathf.Repeat(_angle + _speed * dt, 360);
         if (drumPivot != null)
-            drumPivot.localRotation = _drumRest * Quaternion.AngleAxis(_angle, Vector3.forward);
+        {
+            int pressure = KvassPressureStage;
+            float targetSwelling = pressure == 2 ? 1f : pressure == 1 ? .57f : 0f;
+            _swelling = Mathf.MoveTowards(_swelling, targetSwelling, dt * (pressure == 0 ? 6f : 2.2f));
+            float flex = _swelling * (pressure == 2 ? 1f + .085f * Mathf.Sin(Time.time * 16f) : 1f);
+            if (_drumPressure != null) _drumPressure.Apply(flex);
+            else drumPivot.localScale = Vector3.Scale(_drumScale, Vector3.one + new Vector3(.38f, .35f, .035f) * flex);
+            float shake = pressure == 2 ? Mathf.Sin(Time.time * 26f) * 3.8f : 0f;
+            drumPivot.localRotation = _drumRest * Quaternion.Euler(shake, shake * .58f, _angle);
+        }
 
         float target = _chuteStep.Value == 1 ? -chuteArc : _chuteStep.Value == 2 ? chuteArc : 0;
         _chuteAngle = Mathf.MoveTowards(_chuteAngle, target, 75f * dt);
@@ -79,22 +116,27 @@ public sealed class CCConcreteTruckVehicle : WheeledVehicle
         if (IsServerInitialized && cookware != null)
         {
             // v76: крутит игрок рычагом. Горячее — вращение только мешает (шаг «Варить» не сбиваем)
-            if (_heat == null) _heat = cookware.GetComponent<CookwareHeat>();
             bool cooking = _heat != null && _heat.TemperatureC >= autoSpinFromC && !cookware.IsEmpty;
-            if (cooking && _direction.Value != 0 && Mathf.Abs(_speed) > 5) cookware.ServerAgitate(.5f);
-            else if (_direction.Value != 0 && Mathf.Abs(_speed) > 5)
+            bool rotating = _direction.Value != 0 && Mathf.Abs(_speed) > 5f;
+            bool makingSuissa = _suissa != null && _suissa.ServerTick(rotating, _pourOn.Value, dt);
+            if (rotating)
             {
                 cookware.ServerAgitate(.5f);
-                if (!CookRecipeBook.ServerProcessAny(cookware, dt, CookStepKind.Mix, CookStepKind.Whip))
+                if (!makingSuissa && !CookRecipeBook.Kvass.ServerMix(cookware, dt) && !cooking &&
+                    !CookRecipeBook.ServerProcessAny(cookware, dt, CookStepKind.Mix, CookStepKind.Whip))
                     ChocolateWork.ServerMix(cookware, dt);
             }
+            string hint = _kvass.Tick(cookware, _lid, _heat, rotating, _direction.Value == 0 && Mathf.Abs(_speed) < 1f, _pourOn.Value, dt);
+            if (_kvassHint.Value != hint) _kvassHint.Value = hint;
+            _kvassStage.Value = (byte)_kvass.CurrentStage;
+            _kvassProgress.Value = _kvass.Progress;
+            if (_kvass.BurstDue) ServerVentKvass(false);
             TickDischarge(dt);
         }
         if (stream != null)
         {
             stream.Flow = _pouring.Value ? 1 : 0;
-            var visual = cookware != null ? cookware.GetComponentInChildren<CookwareLiquidVisual>() : null;
-            if (visual != null) stream.LiquidColor = visual.LiquidColor;
+            if (_liquidVisual != null) stream.LiquidColor = _liquidVisual.LiquidColor;
         }
     }
 
@@ -108,6 +150,66 @@ public sealed class CCConcreteTruckVehicle : WheeledVehicle
     /// <summary>v76: что сейчас с рычагами (для подсказки).</summary>
     public int DrumDirection => _direction.Value;
     public bool PourOn => _pourOn.Value;
+    internal string KvassHint => _kvassHint.Value;
+    internal CookRecipeBook.Kvass.Stage KvassStage => (CookRecipeBook.Kvass.Stage)_kvassStage.Value;
+    internal byte KvassProgress => _kvassProgress.Value;
+    internal int KvassTemperature => _heat != null ? Mathf.RoundToInt(_heat.TemperatureC) : -1;
+    internal int KvassPressureStage => KvassStage == CookRecipeBook.Kvass.Stage.Critical ? 2
+        : KvassStage == CookRecipeBook.Kvass.Stage.Overfermented ? 1 : 0;
+    internal bool KvassBurstVisual => Time.time < _burstVisualUntil;
+
+    internal void ServerVentKvass(bool fromChute)
+    {
+        if (!IsServerInitialized || cookware == null) return;
+        int pressure = _kvass.Vent(cookware, out ushort spilled, out int lost);
+        if (pressure == 0) return;
+
+        _kvassStage.Value = (byte)_kvass.CurrentStage;
+        _kvassProgress.Value = _kvass.Progress;
+        bool burst = pressure == 2;
+        _kvassHint.Value = burst ? $"Крышку сорвало. Потеряно {lost} порц." : "Пена сброшена. Можно разливать.";
+        bool useChute = fromChute && !burst && chuteOutlet != null;
+        Vector3 mouth = _lid != null ? _lid.OpeningPoint : cookware.MouthPoint;
+        Vector3 at = useChute ? chuteOutlet.position : mouth;
+        Vector3 direction = useChute ? (chuteOutlet.forward + Vector3.up * .32f).normalized : Vector3.up;
+        float aperture = useChute ? .29f : _lid != null ? _lid.OpeningRadius : .58f;
+        RpcKvassFoam(at, direction, aperture, burst);
+        if (burst)
+        {
+            if (_lid != null && _lid.LidClosed) _lid.ServerSetLid(false);
+            ServerSpillKvass(mouth, spilled, lost);
+        }
+    }
+
+    private void ServerSpillKvass(Vector3 origin, ushort product, int remaining)
+    {
+        LiquidPuddle puddle = puddlePrefab != null ? puddlePrefab : LiquidPuddle.DefaultPrefab;
+        if (puddle == null || remaining <= 0) return;
+        Vector3 side = transform.right;
+        Vector3 rear = chuteOutlet != null ? Vector3.ProjectOnPlane(chuteOutlet.forward, Vector3.up).normalized : -transform.forward;
+        for (int i = 0; i < 3 && remaining > 0; i++)
+        {
+            int portions = Mathf.CeilToInt(remaining / (float)(3 - i));
+            remaining -= portions;
+            Vector3 from = origin + Vector3.up + rear * 1.8f + side * ((i - 1) * 1.6f);
+            float best = float.MaxValue;
+            Vector3 ground = default;
+            foreach (RaycastHit hit in Physics.RaycastAll(from, Vector3.down, 12f, ~0, QueryTriggerInteraction.Ignore))
+            {
+                if (hit.distance >= best || hit.transform.IsChildOf(transform) || hit.normal.y < .45f) continue;
+                ground = hit.point;
+                best = hit.distance;
+            }
+            if (best < float.MaxValue) LiquidPuddle.ServerAddAt(puddle, product, ground, portions);
+        }
+    }
+
+    [ObserversRpc]
+    private void RpcKvassFoam(Vector3 at, Vector3 direction, float aperture, bool burst)
+    {
+        if (burst) _burstVisualUntil = Time.time + .55f;
+        KvassBurstFx.Play(at, direction, aperture, burst);
+    }
 
     private static void AnimateLever(Transform lever, Quaternion rest, ref float angle, bool active, float dt)
     {
@@ -122,6 +224,15 @@ public sealed class CCConcreteTruckVehicle : WheeledVehicle
         {
             _pourBudget = 0;
             _pouring.Value = false;
+            return;
+        }
+
+        if (TatinDough.IsIn(cookware))
+        {
+            _pouring.Value = false;
+            _pourBudget = 0f;
+            if (_direction.Value == 0 && Mathf.Abs(_speed) < 1f)
+                TatinDough.TryDraw(cookware, chuteOutlet.position, chuteOutlet.forward);
             return;
         }
 

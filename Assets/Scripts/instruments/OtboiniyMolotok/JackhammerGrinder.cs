@@ -72,9 +72,10 @@ public class JackhammerGrinder : NetworkBehaviour
     private float _acc, _nextSend, _splashAcc, _serverIdle, _logAt;
     private Cookware _ownerCw;
     private string _status = "—";
-    private readonly RaycastHit[] _hits = new RaycastHit[16];
+    private readonly RaycastHit[] _hits = new RaycastHit[32];
     private readonly CatCooks.Food.ToolStirMeter _meter = new CatCooks.Food.ToolStirMeter();
     private float _power;
+    internal bool PressingFruit { get; private set; }
 
     private Transform Tip
     {
@@ -105,29 +106,53 @@ public class JackhammerGrinder : NetworkBehaviour
 
     private void OwnerTick(float dt)
     {
+        PressingFruit = false;
         if (_jack == null || !_jack.IsRunning) { _acc = 0f; _ownerCw = null; _status = "зажми ЛКМ"; _meter.Reset(); _power = 0f; return; }
 
-        Cookware cw = FindByTip();
+        PomegranateFruit aimed = PomegranateFruit.AtToolTip(Tip.position, .42f, out Cookware cw);
+        if (cw == null) cw = FindByTip();
         string how = "носик в таре";
-        if (cw == null && _aimToo) { cw = FindByAim(); how = "прицел на тару"; }
+        if (_aimToo)
+        {
+            Cookware aimCw = FindByAim(out PomegranateFruit rayFruit);
+            if (aimCw != null && (cw == null || rayFruit != null))
+            {
+                aimed = rayFruit;
+                cw = aimCw;
+                how = aimed != null ? "прицел на гранат" : "прицел на тару";
+            }
+        }
+        if (_ownerCw != cw) _acc = 0f;
         _ownerCw = cw;
         if (cw == null) { _acc = 0f; _status = "поднеси носик к таре (или наведись на неё)"; _meter.Reset(); _power = 0f; return; }
 
         int raw = CatCooks.Food.FoodRoastable.UnroastedPercentIn(cw);
-        _status = CatCooks.Food.FoodRoastable.AnyRoastedIn(cw) ? $"толчёт какао-зёрна в «{Title(cw)}» ({how})"
+        PomegranateFruit fruit = aimed != null ? aimed : PomegranateFruit.NearestIn(cw, Tip.position);
+        RyumkaGate gate = cw.GetComponent<RyumkaGate>();
+        bool pressLoaded = gate != null && gate.State == RyumkaGate.GateState.Closed && gate.PomegranateLoad > 0;
+        bool pressingFruit = fruit != null || pressLoaded;
+        PressingFruit = pressingFruit;
+        _status = pressingFruit && (SherbetAssets.Get == null || SherbetAssets.Get.Juice == null || SherbetAssets.Get.Pomace == null)
+                ? "гранат в таре — в SherbetAssets не задан сок или жмых"
+                : pressingFruit ? (pressLoaded || cw.TryGetComponent<SherbetPress>(out _) || cw.FreeSpace >= fruit.SpaceForNextHit
+                    ? $"гранат в «{Title(cw)}»: осталось ударов {(fruit != null ? fruit.Count : gate.PomegranateHits)} ({how})"
+                    : $"«{Title(cw)}» полная — освободи место для сока и корок")
+                : CatCooks.Food.FoodRoastable.AnyRoastedIn(cw) ? $"толчёт какао-зёрна в «{Title(cw)}» ({how})"
                 : raw >= 0 ? $"гроздь обжарена на {raw}% — дожарь (горелкой или ковш ≥120 °C), потом толки"
                 : cw.IsEmpty ? $"«{Title(cw)}» пустая" : $"долбит «{Title(cw)}» ({how})";
         float k = 1f;
         if (_motor)
         {
             _meter.MoveFull = _moveFull; _meter.TurnFull = _turnFull; _meter.StraightShare = _straightShare; _meter.Max = _maxMotor;
-            k = _power = _meter.Tick(Tip.position, cw, dt);
+            k = _meter.Tick(Tip.position, cw, dt);
+            if (pressingFruit) k = Mathf.Max(.75f, k);
+            _power = k;
             if (k < 0.02f) _status = $"води носиком по «{Title(cw)}» — на месте не толчёт";
         }
         _acc += dt * _speed * k;
         if (Time.time < _nextSend) return;
         _nextSend = Time.time + 0.1f;
-        if (_acc > 0.0005f) CmdGrind(cw.NetworkObject, Mathf.Min(_acc, 0.5f));
+        if (_acc > 0.0005f) CmdGrind(cw.NetworkObject, aimed != null ? aimed.NetworkObject : null, Mathf.Min(_acc, 0.5f));
         _acc = 0f;
     }
 
@@ -142,34 +167,80 @@ public class JackhammerGrinder : NetworkBehaviour
             if (cw.IsInside(p)) return cw;
             // У горловины: по горизонтали внутри полости, по высоте — не выше горловины + запас.
             Vector3 m = cw.MouthPoint;
+            float d = new Vector2(p.x - m.x, p.z - m.z).magnitude;
+            if (d >= bestD) continue;
+            if (cw.TryGetComponent(out SherbetPress press) && press.ContainsWorkPoint(p) &&
+                (press.NearestFruit(p) != null || (cw.TryGetComponent(out RyumkaGate gate) && gate.PomegranateLoad > 0)))
+            {
+                bestD = d;
+                best = cw;
+                continue;
+            }
             float size = SizeOf(cw);
-            Vector2 d2 = new Vector2(p.x - m.x, p.z - m.z);
-            if (d2.magnitude > size * 0.6f) continue;
+            if (d > size * 0.6f) continue;
             if (p.y > m.y + _tipReach * Mathf.Max(1f, size)) continue;
             if (p.y < m.y - size * 1.5f) continue;
-            float d = d2.magnitude;
-            if (d < bestD) { bestD = d; best = cw; }
+            bestD = d;
+            best = cw;
         }
         return best;
     }
 
-    private Cookware FindByAim()
+    private Cookware FindByAim(out PomegranateFruit aimed)
     {
+        aimed = null;
         Camera cam = Camera.main;
         if (cam == null) return null;
-        int n = Physics.RaycastNonAlloc(cam.transform.position, cam.transform.forward, _hits, _aimRange,
-                                        _cookwareMask, QueryTriggerInteraction.Collide);
+        Ray ray = new(cam.transform.position, cam.transform.forward);
+        int n = Physics.RaycastNonAlloc(ray, _hits, _aimRange, ~0, QueryTriggerInteraction.Collide);
+        RaycastHit[] hits = _hits;
+        if (n == hits.Length)
+        {
+            hits = Physics.RaycastAll(ray, _aimRange, ~0, QueryTriggerInteraction.Collide);
+            n = hits.Length;
+        }
         float best = float.MaxValue;
+        float nearestSolid = float.MaxValue;
+        PomegranateFruit frontFruit = null;
         Cookware res = null;
         for (int i = 0; i < n; i++)
         {
-            if (_hits[i].transform.IsChildOf(transform)) continue;
-            Cookware cw = _hits[i].collider.GetComponentInParent<Cookware>();
-            if (cw == null || _hits[i].distance >= best) continue;
-            best = _hits[i].distance;
+            RaycastHit hit = hits[i];
+            Collider collider = hit.collider;
+            if (collider == null || collider.transform.IsChildOf(transform) ||
+                (_jack != null && collider.transform.IsChildOf(_jack.transform))) continue;
+            if (!collider.isTrigger && hit.distance < nearestSolid)
+            {
+                nearestSolid = hit.distance;
+                frontFruit = collider.GetComponentInParent<PomegranateFruit>();
+            }
+            if (hit.distance >= best || (_cookwareMask.value & (1 << collider.gameObject.layer)) == 0) continue;
+            Cookware cw = collider.GetComponentInParent<Cookware>();
+            if (cw == null) continue;
+            best = hit.distance;
             res = cw;
         }
+        if (frontFruit != null)
+        {
+            Cookware fruitVessel = frontFruit.LoadedIn != null ? frontFruit.LoadedIn : VesselFor(frontFruit);
+            if (fruitVessel != null) { aimed = frontFruit; return fruitVessel; }
+        }
         return res;
+    }
+
+    private static Cookware VesselFor(PomegranateFruit fruit, NetworkObject networkVessel = null)
+    {
+        Cookware result = null;
+        float distance = float.PositiveInfinity;
+        foreach (Cookware cw in Cookware.All)
+        {
+            if (cw == null || (networkVessel != null && cw.NetworkObject != networkVessel) || !fruit.IsInVessel(cw)) continue;
+            float candidate = (cw.MouthPoint - fruit.PressCenter).sqrMagnitude;
+            if (candidate >= distance) continue;
+            result = cw;
+            distance = candidate;
+        }
+        return result;
     }
 
     /// <summary>Характерный размер тары, м — по полости (Receive) или по мешам.</summary>
@@ -187,10 +258,13 @@ public class JackhammerGrinder : NetworkBehaviour
     // ───────────────────────── СЕРВЕР ─────────────────────────
 
     [ServerRpc(RequireOwnership = true)]
-    private void CmdGrind(NetworkObject nob, float seconds)
+    private void CmdGrind(NetworkObject nob, NetworkObject aimedFruit, float seconds)
     {
         if (nob == null || _jack == null || !_jack.IsRunning) return;
-        Cookware cw = CookwareLookup.Of(nob, Tip.position);
+        PomegranateFruit aimed = aimedFruit != null ? aimedFruit.GetComponent<PomegranateFruit>() : null;
+        if (aimed != null && (aimed.PressCenter - transform.position).sqrMagnitude > (_aimRange + 2f) * (_aimRange + 2f)) aimed = null;
+        Cookware cw = aimed != null ? VesselFor(aimed, nob) : null;
+        if (cw == null) cw = CookwareLookup.Of(nob, Tip.position);
         if (cw == null) { if (_log) Debug.LogWarning($"[Отбойник-тара] на «{nob.name}» нет Cookware", nob); return; }
         float size = SizeOf(cw);
         float maxD = _aimRange + size * 2f + 3f;
@@ -208,11 +282,17 @@ public class JackhammerGrinder : NetworkBehaviour
             if (_log && Time.time >= _logAt) { _logAt = Time.time + 2f; Debug.Log($"[Отбойник-тара] «{Title(cw)}»: толчём обжаренные какао-зёрна в порошок", cw); }
             return;
         }
-        // v55: клюква горстями — давим ягоды в «Клюкву давленую» (горсти сплющиваются, брызги)
-        if (CatCooks.Food.MorsCrush.ServerCrushIn(cw, seconds, Tip.position))
+        // Гранаты и клюква обрабатываются как отдельные плоды в таре.
+        PomegranateFruit fruit = aimed != null && aimed.IsInVessel(cw) ? aimed : PomegranateFruit.NearestIn(cw, Tip.position);
+        bool pressingPomegranate = fruit != null;
+        if (CatCooks.Food.MorsCrush.ServerCrushIn(cw, seconds, Tip.position, fruit))
         {
             cw.ServerAgitate(_agitation);
-            if (_log && Time.time >= _logAt) { _logAt = Time.time + 2f; Debug.Log($"[Отбойник-тара] «{Title(cw)}»: давим клюкву", cw); }
+            if (_log && Time.time >= _logAt)
+            {
+                _logAt = Time.time + 2f;
+                Debug.Log($"[Отбойник-тара] «{Title(cw)}»: давим {(pressingPomegranate ? "гранат" : "клюкву")}", cw);
+            }
             return;
         }
         // v50: варёная картошка штуками — сначала размять в пюре (иначе «пусто — толочь нечего»)

@@ -67,6 +67,7 @@ MonoBehaviour:
   _trayChaos: 0
   _maxHeight: 0.35
   _aboveRim: 0.6
+  _flareTop: 1
   _grainSize: 0.0367
   _grainsPerPortion: 24
   _maxGrains: 1500
@@ -144,6 +145,7 @@ GameObject:
   - component: {fileID: 5030817118462699991}
   - component: {fileID: 4826986006491099111}
   - component: {fileID: 134649375062502873}
+  - component: {fileID: 7029041630734787103}
   m_Layer: 7
   m_Name: truha
   m_TagString: Untagged
@@ -344,3 +346,15 @@ MonoBehaviour:
   _puddlePrefab: {fileID: 0}
   _floorLifetime: 0
   _log: 1
+--- !u!114 &7029041630734787103
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3894420011247563065}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 0bc1ed0f046a524ab0a94a8ec64f8308, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::CatCooks.Food.SherbetPomaceHeapLook

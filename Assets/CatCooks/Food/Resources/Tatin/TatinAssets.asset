@@ -1,0 +1,38 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 0ddc0fd3564f43bcae2b26d2b2c0bb08, type: 3}
+  m_Name: TatinAssets
+  m_EditorClassIdentifier: Assembly-CSharp::CatCooks.Food.TatinAssets
+  Apple: {fileID: 11400000, guid: 8cf73d9f61f444c4e9f51ee57ddab9bf, type: 2}
+  Flour: {fileID: 11400000, guid: 31d85b30bd4eef1478b09b47183a64e1, type: 2}
+  Butter: {fileID: 11400000, guid: 937a21879cdc07442baec95c58d5e01e, type: 2}
+  Water: {fileID: 11400000, guid: 6b6c5084bdb55ae4ca6130c1dc6c0e21, type: 2}
+  Salt: {fileID: 11400000, guid: 0231f5b8db8dfe94d8bcdbbce6dbe7a8, type: 2}
+  Dough: {fileID: 11400000, guid: 45312655e43c33749a13c59d7912816b, type: 2}
+  Scrap: {fileID: 11400000, guid: 914eb1491066c9a4896cdea55796b438, type: 2}
+  Portion: {fileID: 11400000, guid: 59beb3ed358b4ac4eb43f567cda5d988, type: 2}
+  Slop: {fileID: 11400000, guid: 6036df4b9ccfd7c40867f18febd9d2da, type: 2}
+  Caramel: {fileID: 11400000, guid: 903449d94f619314795de7bc31295223, type: 2}
+  BurntCaramel: {fileID: 11400000, guid: 5252b8daa1603df4b943c52eb5ab3a65, type: 2}
+  Slices:
+  - {fileID: 5178331767015266202, guid: 15be2a5df54eb8a4e80f0719b67e831a, type: 3}
+  - {fileID: 4619225124296479479, guid: d2f3368895a07a7478b0ceb3baeaef7a, type: 3}
+  - {fileID: 4002710906293763574, guid: 0cf8950197b3df64b84581cf16f1effd, type: 3}
+  - {fileID: 5770144663436737952, guid: c1b53d7a53b2d8743bfd9072aa8d3cf5, type: 3}
+  - {fileID: 2981754383283405926, guid: 972badbb85ee28748970d83e605785e8, type: 3}
+  - {fileID: 1845881020717835007, guid: c8f8c58fd49acb145addc3e851f2e48f, type: 3}
+  DoughPrefab: {fileID: 6515953869803108009, guid: 89a0e0be02d1d5e4b9e08c5215902676, type: 3}
+  TartPrefab: {fileID: 939604979434846313, guid: 48606147ddf6e844ba726ea20a960af9, type: 3}
+  PortionPrefab: {fileID: 1654199001317974293, guid: 291b0670e42694f488be78265896a33b, type: 3}
+  Pastry: {fileID: 2100000, guid: 7c6177f6c46a4b241918bad65a044cda, type: 2}
+  AppleFan: {fileID: 2100000, guid: 43530c1ef09bcc44c8ceb8ec337ede78, type: 2}
+  RollingEnabled: 1

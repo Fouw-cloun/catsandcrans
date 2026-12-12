@@ -218,6 +218,13 @@ namespace CatCooks.Food
         {
             Resolve();
             if (_neck == null) { Say("нет продукта «Свиная шея» — меню Шашлык → 1"); return; }
+            Cookware plate = ShashlikPlate.AimedPlate(ctx.Origin, ctx.Direction, ToolRay.Reach(_reach), transform);
+            if (plate != null)
+            {
+                if (IsGrilled) ServeTo(plate);
+                else Say(IsEmpty ? "шампур пустой" : "сначала пожарь: на раму над костром (ЛКМ по раме)");
+                return;
+            }
             // v171: рама над костром — положить жарить
             ShashlikGrillRack rack = ShashlikGrillRack.AimedBy(ctx.Origin, ctx.Direction, ToolRay.Reach(_reach), out Vector3 rackAt);
             if (rack != null)
@@ -226,15 +233,13 @@ namespace CatCooks.Food
                 if (!rack.ServerPlaceSkewer(this, rackAt)) Say("на раме нет места — сними готовый шампур (F)");
                 return;
             }
-            Aim(ctx, out FoodPiece piece, out Cookware cw);
-            // v171: жареный шампур — только на тарелку
             if (IsGrilled)
             {
-                if (cw != null) { ServeTo(cw); return; }
                 Say($"шампур жареный ({DoneName(Done)}) — ЛКМ по тарелке: снять куски на тарелку");
                 return;
             }
-            if (cw != null && !IsEmpty && ShashlikPlate.IsPlate(cw)) { Say("сначала пожарь: на раму над костром (ЛКМ по раме)"); return; }
+            Aim(ctx, out FoodPiece piece, out Cookware cw);
+            if (ShashlikPlate.IsPlate(cw)) return;
             if (IsFull) { Say($"шампур полный (мяса {MeatCount}/{_maxPieces}) — неси на раму над костром"); return; }
             if (piece != null) { ThreadLoose(piece, cw); return; }
             if (cw != null) { ThreadFrom(cw); return; }
@@ -641,46 +646,144 @@ namespace CatCooks.Food
             _crust.Value = 0; _core.Value = 20; _turn.Value = 0; _heat.Value = 0;
         }
 
-        /// <summary>
-        /// ЛКМ жареным шампуром по тарелке (или любой таре): куски мяса и кольца лука падают туда собой —
-        /// жареными (готовность — по шампуру: прожарен / недожарен / пережарен / угли). Шампур пустой. Сервер.
-        /// </summary>
+        /// <summary>v184: раскладываем порцию на тарелке, сохраняя состояние каждого куска.</summary>
         private void ServeTo(Cookware cw)
         {
+            KroshkaPlate plate = KroshkaPlate.GetOrAdd(cw);
+            if (!plate.CanServe()) { Say("поставь свободную тарелку на стол"); return; }
+            ShashlikPlate shashlik = ShashlikPlate.GetOrAdd(cw);
+            shashlik.RefreshRating();
+            if (shashlik.HasPlatedPieces || shashlik.Meat > 0) { Say("на тарелке уже есть шашлык — возьми другую тарелку"); return; }
+
             Doneness d = Done;
             FoodState st = d == Doneness.Coal ? FoodState.Burnt : d == Doneness.Over ? FoodState.Overcooked
                          : d == Doneness.Under ? FoodState.Undercooked : FoodState.Fried;
             byte cook = _core.Value;
             byte form = (byte)Mathf.Clamp(CrustScore, 0, 100);
             EnsureSrv();
-            Bounds pb = ShashlikPlate.PlateBounds(cw);
-            float rad = Mathf.Max(0.05f, Mathf.Min(pb.extents.x, pb.extents.z) * 0.45f);
-            Vector3 c = new Vector3(pb.center.x, pb.max.y + 0.08f, pb.center.z);
-            int n = _count.Value, meat = 0, onion = 0, lost = 0;
+            int n = _count.Value;
+            var prefabs = new NetworkObject[n];
+            var products = new ProductDef[n];
             for (int i = 0; i < n; i++)
             {
                 Piece k = KindAt(i);
-                ProductDef p = ProductOf(k);
-                NetworkObject prefab = null;
-                if (_srvPrefab[i] >= 0 && InstanceFinder.NetworkManager != null) prefab = InstanceFinder.NetworkManager.GetPrefab(_srvPrefab[i], true);
-                if (prefab == null) prefab = IsOnion(k) ? _onionPrefab : _meatPrefab;
-                if (prefab == null || p == null) { lost++; continue; }
-                float a = n > 1 ? i / (float)n * Mathf.PI * 2f : 0f;
-                Vector3 at = c + new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a)) * (n > 1 ? rad : 0f) + Vector3.up * (0.04f * i);
-                NetworkObject nob = Instantiate(prefab, at, Quaternion.Euler(0f, Random.Range(0f, 360f), 0f));
-                FoodPiece fp = nob.GetComponent<FoodPiece>();
-                if (fp != null) fp.ServerPreset(p, st, 100, cook, form);
-                InstanceFinder.ServerManager.Spawn(nob.gameObject);
-                if (fp != null && _srvCount[i] > 1) fp.ServerSetCount(_srvCount[i]);
-                if (IsOnion(k)) onion++; else meat++;
+                products[i] = ProductOf(k);
+                NetworkObject prefab = IsOnion(k) ? _onionPrefab : _meatPrefab;
+                if (prefab == null && _srvPrefab[i] >= 0 && InstanceFinder.NetworkManager != null)
+                    prefab = InstanceFinder.NetworkManager.GetPrefab(_srvPrefab[i], true);
+                if (prefab == null || products[i] == null || prefab.GetComponent<FoodPiece>() == null)
+                {
+                    Say("для подачи нужен сетевой префаб куска или кольца (меню Шашлык → 7)");
+                    return;
+                }
+                prefabs[i] = prefab;
             }
-            if (cw.GetComponent<ShashlikPlate>() == null) cw.gameObject.AddComponent<ShashlikPlate>();
-            string what = cw.Def != null ? cw.Def.Title : cw.name;
-            Say($"снял на «{what}»: мяса {meat}, лука {onion} — {DoneName(d)} (внутри {cook} °C, корочка {form}%)" +
-                (lost > 0 ? $" · {lost} не появилось — нет префаба куска (меню Шашлык → 7)" : ""));
-            for (int i = 0; i < _srvPrefab.Length; i++) { _srvPrefab[i] = -1; _srvCount[i] = 0; }
-            SetPieces(0, 0);
-            ServerResetGrill();
+
+            var serving = new ShashlikServingPiece[n];
+            Quaternion frame = plate.ServingRotation();
+            Transform target = cw.transform;
+            float radius = plate.Radius();
+            int meatCount = MeatCount;
+            bool stack = meatCount >= 1 && meatCount <= 3 && OnionCount <= 2;
+            int meatIndex = 0, onionIndex = 0;
+            float supportTop = float.PositiveInfinity;
+            bool served = false;
+            try
+            {
+                for (int i = 0; i < n; i++)
+                {
+                    NetworkObject nob = Instantiate(prefabs[i], plate.Center(), Quaternion.identity);
+                    serving[i].Piece = nob;
+                    FoodPiece piece = nob.GetComponent<FoodPiece>();
+                    piece.ServerPreset(products[i], st, 100, cook, form);
+                    ShashlikPlate.Pin(piece);
+                    if (!stack)
+                    {
+                        Vector3 spot = plate.Surface(plate.ShashlikGridSpot(i, n, frame, radius, out float width));
+                        FitServingPiece(piece, spot, frame, Quaternion.identity, width, width);
+                    }
+                    else if (IsOnion(KindAt(i)))
+                    {
+                        PlaceServingOnion(piece, plate, frame, radius, meatCount, onionIndex++);
+                    }
+                    else
+                    {
+                        float top = PlaceServingMeat(piece, plate, frame, radius, meatCount, meatIndex++, supportTop);
+                        supportTop = Mathf.Min(supportTop, top);
+                    }
+                    serving[i].LocalPosition = target.InverseTransformPoint(piece.transform.position);
+                    serving[i].LocalRotation = Quaternion.Inverse(target.rotation) * piece.transform.rotation;
+                    serving[i].Scale = piece.transform.localScale;
+                    InstanceFinder.ServerManager.Spawn(piece.gameObject);
+                    if (!nob.IsSpawned)
+                    {
+                        Say("кусок не появился — проверь FishNet Default Prefabs");
+                        return;
+                    }
+                    piece.ServerSetCount(Mathf.Max(1, (int)_srvCount[i]));
+                }
+                cw.ServedShashlik.Clear();
+                cw.ServedShashlik.AddRange(serving);
+                served = true;
+            }
+            finally
+            {
+                if (!served)
+                    foreach (ShashlikServingPiece placed in serving)
+                    {
+                        NetworkObject piece = placed.Piece;
+                        if (piece == null) continue;
+                        if (piece.IsSpawned) piece.Despawn();
+                        else Destroy(piece.gameObject);
+                    }
+            }
+            Say($"на тарелке: мяса {MeatCount}, лука {OnionCount} — {DoneName(d)} (внутри {cook} °C, корочка {form}%)");
+            ServerClear();
+            shashlik.RefreshRating();
+        }
+
+        private static float PlaceServingMeat(FoodPiece piece, KroshkaPlate plate, Quaternion frame, float radius,
+            int count, int index, float supportTop)
+        {
+            bool onTop = index == 2;
+            float z = count == 1 || onTop ? 0f : index == 0 ? -0.21f : 0.21f;
+            Vector3 offset = new Vector3(onTop ? 0.325f : 0.335f, 0f, z);
+            Vector3 spot = plate.Surface(plate.Center() + frame * (radius * offset));
+            if (onTop) spot.y += Mathf.Max(0f, supportTop - spot.y) * 0.80f;
+            Quaternion angle = onTop ? Quaternion.Euler(-5f, 19f, 10f)
+                : index == 0 ? Quaternion.Euler(3f, -16f, -5f) : Quaternion.Euler(-4f, 12f, 5f);
+            return FitServingPiece(piece, spot, frame, angle, radius * 0.57f, radius * (onTop ? 0.54f : 0.50f));
+        }
+
+        private static void PlaceServingOnion(FoodPiece piece, KroshkaPlate plate, Quaternion frame, float radius,
+            int meatCount, int index)
+        {
+            // Плоскость кольца зависит от осей импортированного меша.
+            Vector3 size = KroshkaPlate.ServingBounds(piece.transform, Quaternion.identity).size;
+            Vector3 normal = size.x < size.y && size.x < size.z ? Vector3.right
+                : size.z < size.y ? Vector3.forward : Vector3.up;
+            Vector3 lean = index == 0 ? new Vector3(-0.38f, 0.86f, 0.34f) : new Vector3(0.40f, 0.74f, -0.53f);
+            Quaternion angle = Quaternion.FromToRotation(normal, lean.normalized);
+            Vector3 offset = new Vector3(index == 0 ? 0.20f : 0.49f, 0f, index == 0 ? -0.02f : 0.04f);
+            Vector3 spot = plate.Surface(plate.Center() + frame * (radius * offset));
+            if (meatCount >= 2) spot.y += radius * (index == 0 ? 0.07f : 0.16f);
+            FitServingPiece(piece, spot, frame, angle, radius * 0.35f, radius * 0.35f);
+        }
+
+        private static float FitServingPiece(FoodPiece piece, Vector3 spot, Quaternion frame, Quaternion angle, float width, float depth)
+        {
+            Transform tr = piece.transform;
+            Bounds bounds = KroshkaPlate.ServingBounds(tr, angle);
+            float fitX = width / Mathf.Max(0.001f, bounds.size.x);
+            float fitZ = depth / Mathf.Max(0.001f, bounds.size.z);
+            float scale = Mathf.Min(1f, Mathf.Min(fitX, fitZ));
+            Vector3 bottom = new Vector3(bounds.center.x, bounds.min.y, bounds.center.z);
+            Quaternion rotation = frame * angle;
+            tr.localScale *= scale;
+            tr.SetPositionAndRotation(spot + frame * (Vector3.up * 0.003f - bottom * scale), rotation);
+            Rigidbody body = piece.GetComponent<Rigidbody>();
+            if (body != null) { body.position = tr.position; body.rotation = rotation; }
+            return spot.y + 0.003f + bounds.size.y * scale;
         }
 
         /// <summary>Дымок от жарящегося мяса (у каждого игрока свой, по жару с сервера).</summary>

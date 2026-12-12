@@ -1,19 +1,27 @@
 using System.Collections.Generic;
 using FishNet;
+using FishNet.Managing;
 using FishNet.Object;
 using UnityEngine;
+#if UNITY_EDITOR
+using UnityEngine.SceneManagement;
+#endif
+#if ENABLE_INPUT_SYSTEM
+using UnityEngine.InputSystem;
+#endif
 
 namespace CatCooks.Food.Tools
 {
     /// <summary>
     /// ВРЕМЕННЫЙ ТЕСТ КОСТРА И КАСТРЮЛИ. Только хост. Удалить, когда не нужен.
     ///
+    ///   Ctrl+F10 — казан на огонь / обратно. U управляет крышкой
     ///   F9  — СКОВОРОДУ на огонь; ещё раз — обратно на место спавна
     ///   F10 — кастрюлю на огонь (в точку Pot Dock костра); ещё раз — обратно на место спавна
     ///   F11 — накидать доски
     ///   F12 — поджечь
     ///   F3  — раздуть (воздух)
-    ///   U   — крышка кастрюли
+    ///   U   — крышка посуды на огне
     ///   O   — ДУХОВКУ на огонь (в ту же точку костра); ещё раз — обратно на место спавна
     ///   L   — крышка духовки: откинуть / закрыть
     ///   I   — люк на крышке духовки: открыть / закрыть
@@ -29,6 +37,34 @@ namespace CatCooks.Food.Tools
     /// </summary>
     public sealed class BonfireTestKeys : MonoBehaviour
     {
+        public const KeyCode DefaultKazanKey = KeyCode.F10;
+        public static KeyCode EffectiveKazanKey(KeyCode configured) =>
+            configured is KeyCode.Insert or KeyCode.RightBracket or KeyCode.F8 ? DefaultKazanKey : configured;
+
+#if UNITY_EDITOR
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
+        private static void RegisterLocalTestKeys()
+        {
+            SceneManager.sceneLoaded -= EnsureLocalTestKeys;
+            SceneManager.sceneLoaded += EnsureLocalTestKeys;
+        }
+
+        private static void EnsureLocalTestKeys(Scene scene, LoadSceneMode mode)
+        {
+            if (!SteamLobby.IsEditorKitchenTest) return;
+            foreach (BonfireTestKeys keys in FindObjectsByType<BonfireTestKeys>(FindObjectsSortMode.None))
+                if (keys.isActiveAndEnabled && keys.gameObject.scene == scene) return;
+            foreach (BonfirePit pit in FindObjectsByType<BonfirePit>(FindObjectsSortMode.None))
+            {
+                if (!pit.isActiveAndEnabled || pit.gameObject.scene != scene || pit.PotDock == null) continue;
+                BonfireTestKeys keys = pit.gameObject.AddComponent<BonfireTestKeys>();
+                keys._bonfire = pit;
+                keys._dock = pit.PotDock;
+                return;
+            }
+        }
+#endif
+
         [Header("Что тестируем (пусто — найдётся само)")]
         [Tooltip("Костёр. Пусто — на этом объекте или ближайший к игроку.")]
         [SerializeField] private BonfirePit _bonfire;
@@ -38,8 +74,12 @@ namespace CatCooks.Food.Tools
         [SerializeField] private Cookware _pot;
         [Tooltip("Сковорода. Пусто — ближайшая тара «Сковорода» (Def плоская или в названии pan/сковор).")]
         [SerializeField] private Cookware _pan;
+        [Tooltip("Казан для плова. Пусто — ближайшая тара с Plov Pot.")]
+        [SerializeField] private Cookware _kazan;
 
         [Header("Клавиши")]
+        [Tooltip("Клавиша для постановки и снятия казана. Нажимается с Ctrl.")]
+        [SerializeField] private KeyCode _kazanSetupKey = DefaultKazanKey;
         [Tooltip("Сковороду на огонь / обратно на место")]
         [SerializeField] private KeyCode _panKey = KeyCode.F9;
         [SerializeField] private KeyCode _potKey = KeyCode.F10;
@@ -77,27 +117,61 @@ namespace CatCooks.Food.Tools
         private float _autoAt;
         private bool _autoDone;
         private string _last = "";
+        private float _kazanStatusUntil;
+        private static int _lastKazanKeyFrame = -1;
+        private static bool TestServerStarted => NetworkManager.Instances.Count > 0 && InstanceFinder.IsServerStarted;
+        // Старые сцены и экземпляры префабов могут хранить прежнее значение.
+        private KeyCode KazanKey => EffectiveKazanKey(_kazanSetupKey);
 
         private void Start() => _autoAt = Time.time + _autoDelay;
 
         private void Update()
         {
-            if (!InstanceFinder.IsServerStarted) { _homesTaken = false; return; }
+            bool kazanPressed = Down(KazanKey);
+            bool toggleKazan = kazanPressed && (ReadKey(KeyCode.LeftControl, false) || ReadKey(KeyCode.RightControl, false));
+            if (toggleKazan) _kazanStatusUntil = Time.unscaledTime + 4f;
+            if (!TestServerStarted)
+            {
+                _homesTaken = false;
+                if (toggleKazan || Down(_panKey) || Down(_potKey) || Down(_fillKey) ||
+                    Down(_igniteKey) || Down(_airKey) || Down(_lidKey) || Down(_allKey) ||
+                    Down(_ovenKey) || Down(_ovenLidKey) || Down(_ovenHatchKey) || Down(_breadKey))
+                    ReportNoServer();
+                return;
+            }
             if (!_homesTaken) TakeHomes();
 
             if (_autoOnStart && !_autoDone && Time.time >= _autoAt) { _autoDone = true; All(); }
 
-            if (Down(_panKey)) PanToFire();
-            if (Down(_potKey)) PotToFire();
-            if (Down(_fillKey)) Fill();
-            if (Down(_igniteKey)) Ignite();
-            if (Down(_airKey)) Blow();
-            if (Down(_allKey)) All();
-            if (Down(_lidKey)) ToggleLid(Pot());
-            if (Down(_ovenKey)) OvenToFire();
-            if (Down(_ovenLidKey)) ToggleOvenLid();
-            if (Down(_ovenHatchKey)) ToggleHatch();
-            if (Down(_breadKey)) SpawnBread(Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift));
+            if (toggleKazan && _lastKazanKeyFrame != Time.frameCount)
+            {
+                _lastKazanKeyFrame = Time.frameCount;
+                ToggleKazan();
+            }
+            bool TestKey(KeyCode key) => (!toggleKazan || key != KazanKey) && Down(key);
+            if (TestKey(_panKey)) PanToFire();
+            if (TestKey(_potKey)) PotToFire();
+            if (TestKey(_fillKey)) Fill();
+            if (TestKey(_igniteKey)) Ignite();
+            if (TestKey(_airKey)) Blow();
+            if (TestKey(_allKey)) All();
+            if (TestKey(_lidKey)) ToggleLid(CookwareOnFire() ?? Pot());
+            if (TestKey(_ovenKey)) OvenToFire();
+            if (TestKey(_ovenLidKey)) ToggleOvenLid();
+            if (TestKey(_ovenHatchKey)) ToggleHatch();
+            if (TestKey(_breadKey)) SpawnBread(ReadKey(KeyCode.LeftShift, false) || ReadKey(KeyCode.RightShift, false));
+        }
+
+        private void ReportNoServer() => Say(NetworkManager.Instances.Count > 0 && InstanceFinder.IsClientStarted
+            ? "этот экземпляр игры — клиент. Отладочные команды выполняет хост"
+            : "FishNet-сервер не запущен. Для локальной проверки открой «Плов → Запустить тест кухни без Steam»");
+
+        public string TestToggleKazan()
+        {
+            if (!TestServerStarted) { ReportNoServer(); return _last; }
+            if (!_homesTaken) TakeHomes();
+            ToggleKazan();
+            return _last;
         }
 
         // ───────────────────────── хлеб по кнопке ─────────────────────────
@@ -136,7 +210,39 @@ namespace CatCooks.Food.Tools
             Say($"хлеб «{prefab.name}» — испечённый (Shift+{_breadKey} — другой вид)");
         }
 
-        private static bool Down(KeyCode k) => k != KeyCode.None && Input.GetKeyDown(k);
+        private static bool Down(KeyCode key) => ReadKey(key, true);
+
+        private static bool ReadKey(KeyCode key, bool pressed)
+        {
+            if (key == KeyCode.None) return false;
+#if ENABLE_LEGACY_INPUT_MANAGER
+            if (pressed ? Input.GetKeyDown(key) : Input.GetKey(key)) return true;
+#endif
+#if ENABLE_INPUT_SYSTEM
+            Keyboard keyboard = Keyboard.current;
+            if (keyboard == null) return false;
+            if (!System.Enum.TryParse(InputSystemKeyName(key), out Key inputKey)) return false;
+            var control = keyboard[inputKey];
+            return pressed ? control.wasPressedThisFrame : control.isPressed;
+#else
+            return false;
+#endif
+        }
+
+#if ENABLE_INPUT_SYSTEM
+        private static string InputSystemKeyName(KeyCode key)
+        {
+            if ((int)key >= (int)KeyCode.Alpha0 && (int)key <= (int)KeyCode.Alpha9)
+                return "Digit" + ((int)key - (int)KeyCode.Alpha0);
+            return key switch
+            {
+                KeyCode.Return => "Enter",
+                KeyCode.LeftControl => "LeftCtrl",
+                KeyCode.RightControl => "RightCtrl",
+                _ => key.ToString().Replace("Keypad", "Numpad")
+            };
+        }
+#endif
 
         private void All() { PotToFire(); Fill(); Ignite(); }
 
@@ -146,13 +252,13 @@ namespace CatCooks.Food.Tools
 
         private BonfirePit Pit()
         {
-            if (_bonfire != null) return _bonfire;
+            if (_bonfire != null && _bonfire.isActiveAndEnabled) return _bonfire;
             BonfirePit own = GetComponentInParent<BonfirePit>();
-            if (own != null) return own;
+            if (own != null && own.isActiveAndEnabled) return own;
             BonfirePit best = null; float bd = float.MaxValue;
             foreach (BonfirePit p in BonfirePit.All)
             {
-                if (p == null) continue;
+                if (p == null || !p.isActiveAndEnabled) continue;
                 float d = (p.transform.position - Me).sqrMagnitude;
                 if (d < bd) { bd = d; best = p; }
             }
@@ -161,10 +267,16 @@ namespace CatCooks.Food.Tools
 
         private CookwareDock Dock(BonfirePit pit)
         {
-            if (_dock != null) return _dock;
-            if (pit == null) return null;
-            CookwareDock d = pit.PotDock;
-            return d != null ? d : pit.GetComponentInChildren<CookwareDock>();
+            if (pit != null)
+            {
+                CookwareDock d = pit.PotDock;
+                if (d != null && d.isActiveAndEnabled) return d;
+                if (_dock != null && _dock.isActiveAndEnabled && _dock.transform.IsChildOf(pit.transform)) return _dock;
+                foreach (CookwareDock candidate in pit.GetComponentsInChildren<CookwareDock>())
+                    if (candidate.isActiveAndEnabled) return candidate;
+                return null;
+            }
+            return _dock != null && _dock.isActiveAndEnabled && _dock.gameObject.scene == gameObject.scene ? _dock : null;
         }
 
         private Cookware Pot()
@@ -174,7 +286,7 @@ namespace CatCooks.Food.Tools
             foreach (Cookware c in Cookware.All)
             {
                 if (c == null || c.GetComponent<CookwareHeat>() == null || c.GetComponent<BakeOven>() != null || IsPan(c)) continue;
-                if (c.GetComponent<MixerDough>() != null || BakeOven.Holds(c)) continue;
+                if (c.GetComponent<MixerDough>() != null || c.GetComponent<PlovPot>() != null || BakeOven.Holds(c)) continue;
                 float d = (c.transform.position - Me).sqrMagnitude;
                 if (d < bd) { bd = d; best = c; }
             }
@@ -192,6 +304,36 @@ namespace CatCooks.Food.Tools
                 if (d < bd) { bd = d; best = c; }
             }
             return best;
+        }
+
+        private Cookware Kazan()
+        {
+            if (_kazan != null && _kazan.isActiveAndEnabled && _kazan.TryGetComponent<PlovPot>(out _) &&
+                _kazan.gameObject.scene == gameObject.scene) return _kazan;
+            CookwareDock dock = Dock(Pit());
+            Cookware best = null;
+            float nearest = float.PositiveInfinity;
+            Vector3 viewer = Me;
+            foreach (Cookware c in Cookware.All)
+            {
+                if (c == null || !c.IsServerInitialized || c.gameObject.scene != gameObject.scene ||
+                    !c.TryGetComponent<PlovPot>(out _) || BakeOven.Holds(c)) continue;
+                if (OnFire(c, dock)) return c;
+                float distance = (c.transform.position - viewer).sqrMagnitude;
+                if (distance >= nearest) continue;
+                nearest = distance;
+                best = c;
+            }
+            return best;
+        }
+
+        private Cookware CookwareOnFire()
+        {
+            CookwareDock dock = Dock(Pit());
+            if (dock == null) return null;
+            foreach (Cookware c in Cookware.All)
+                if (OnFire(c, dock)) return c;
+            return dock.Current;
         }
 
         /// <summary>Сковорода: Def плоская (Flat) или «Сковорода», или в имени объекта pan / skovorod / сковор.</summary>
@@ -233,9 +375,15 @@ namespace CatCooks.Food.Tools
         private static bool OnFire(Cookware c, CookwareDock dock)
         {
             if (c == null || dock == null) return false;
+            if (c.TryGetComponent(out PlovPot kazan)) return kazan.IsSeatedAt(dock);
             Rigidbody rb = c.GetComponent<Rigidbody>();
-            if (rb != null && dock.HasCraneClaim(rb)) return true;
-            return dock.Current == c;
+            return rb != null ? dock.HasCraneClaim(rb) : dock.Current == c;
+        }
+
+        private static bool HeldByPlayer(Cookware c)
+        {
+            var item = c.GetComponent<InteractableItem>();
+            return item != null && (item.ServerHolder != null || item.IsHeldNet);
         }
 
         /// <summary>Вернуть на место спавна: отпустить из точек огня, снять духовку с огня, поставить как было при старте.</summary>
@@ -273,13 +421,23 @@ namespace CatCooks.Food.Tools
         }
 
         /// <summary>Убрать с огня: на место спавна, а если его нет — вбок.</summary>
-        private void Clear(Cookware c, Vector3 seat, int i)
+        private bool Clear(Cookware c, Vector3 seat, int i, float clearance = 0f)
         {
-            if (c == null) return;
-            if (GoHome(c.transform)) return;
+            if (c == null) return true;
+            if (c.TryGetComponent(out PlovPot kazan) && kazan.FindSeatedDock() != null)
+            {
+                bool removed = kazan.TryRemoveFromFire(out string message, clearance + i * .8f);
+                Say(message);
+                return removed;
+            }
+            PhysicsStability.MeasureItem(c, out _, out float radius, out _);
+            float distance = Mathf.Max(2.5f, clearance, radius * 2.15f);
+            if (_home.TryGetValue(c.transform, out Home home) &&
+                Vector3.ProjectOnPlane(home.Pos - seat, Vector3.up).sqrMagnitude >= distance * distance &&
+                GoHome(c.transform)) return true;
             Vector3 side = Vector3.ProjectOnPlane(Camera.main != null ? Camera.main.transform.right : Vector3.right, Vector3.up).normalized;
             if (side.sqrMagnitude < 0.01f) side = Vector3.right;
-            Vector3 to = seat + side * (2.5f + i * 0.8f) + Vector3.up * 0.5f;
+            Vector3 to = CookwareDock.FindParkingSpot(c, seat, side, distance + i * 0.8f);
             Rigidbody orb = c.GetComponent<Rigidbody>();
             if (orb != null)
             {
@@ -288,7 +446,10 @@ namespace CatCooks.Food.Tools
                 orb.isKinematic = false; orb.useGravity = true; orb.position = to; orb.linearVelocity = Vector3.zero; orb.angularVelocity = Vector3.zero;
             }
             c.transform.position = to;
+            _home[c.transform] = new Home { Pos = to, Rot = c.transform.rotation, Kin = false };
+            Physics.SyncTransforms();
             Say($"«{c.name}» убрана с огня вбок");
+            return true;
         }
 
         // ───────────────────────── действия ─────────────────────────
@@ -320,6 +481,18 @@ namespace CatCooks.Food.Tools
             Toggle(pan, "сковорода");
         }
 
+        private void ToggleKazan()
+        {
+            Cookware kazan = Kazan();
+            if (kazan == null) { Say("казан не найден — запусти «Плов → 2а. Настроить казан»"); return; }
+            if (!kazan.IsServerInitialized)
+            {
+                Say("Казан найден, но FishNet его не зарегистрировал. Перенастрой казан в сцене и сохрани её.");
+                return;
+            }
+            Toggle(kazan, "казан");
+        }
+
         /// <summary>Не на огне — поставить; уже на огне — вернуть на место спавна.</summary>
         private void Toggle(Cookware c, string what)
         {
@@ -327,12 +500,11 @@ namespace CatCooks.Food.Tools
             CookwareDock dock = Dock(Pit());
             if (OnFire(c, dock))
             {
-                NetworkObject nob = c.NetworkObject;
-                if (nob != null && nob.Owner.IsValid) { Say($"{what} у игрока в руках — положи её (G) и нажми ещё раз"); return; }
-                if (!GoHome(c.transform)) Clear(c, dock.transform.position, 0);
+                if (HeldByPlayer(c)) { Say($"{what} у игрока в руках — положи её (G) и нажми ещё раз"); return; }
+                Clear(c, dock.transform.position, 0, dock.MagnetRadius + .4f);
                 return;
             }
-            PlaceOnFire(c);
+            PlaceOnFire(c, dock);
         }
 
         private void OvenToFire()
@@ -359,24 +531,28 @@ namespace CatCooks.Food.Tools
                 if (new Vector2(d.x, d.z).magnitude > 1.5f || Mathf.Abs(d.y) > 2f) continue;
                 near.Add(c);
             }
-            foreach (Cookware c in near) Clear(c, seat.position, moved++);
+            foreach (Cookware c in near)
+                if (!Clear(c, seat.position, moved++)) return;
             oven.ServerPlaceAt(seat);
             Say($"духовка → на огонь («{seat.name}»)");
         }
 
-        /// <summary>Поставить тару в точку костра: магнит дальше сам выровняет.</summary>
-        private void PlaceOnFire(Cookware pot)
+        /// <summary>Поставить тару в точку костра.</summary>
+        private bool PlaceOnFire(Cookware pot, CookwareDock dock)
         {
-            BonfirePit pit = Pit();
-            CookwareDock dock = Dock(pit);
-            if (dock == null) { Say("нет точки Pot Dock у костра"); return; }
-            if (pot == null) { Say("тара не найдена"); return; }
+            if (dock == null) { Say("нет точки Pot Dock у костра"); return false; }
+            if (pot == null) { Say("тара не найдена"); return false; }
 
-            NetworkObject nob = pot.NetworkObject;
-            if (nob != null && nob.Owner.IsValid)
+            if (HeldByPlayer(pot))
             {
-                Say("кастрюля у игрока в руках — положи её (G) и нажми ещё раз");
-                return;
+                Say($"«{pot.name}» в руках — положи её (G) и нажми ещё раз");
+                return false;
+            }
+            if (pot.TryGetComponent(out PlovPot kazan) &&
+                !kazan.CanSeatBowl(pot.GetComponent<Rigidbody>(), out string bowlError))
+            {
+                Say(bowlError);
+                return false;
             }
 
             // На огне стоит духовка — её на место спавна (иначе тара встанет в неё).
@@ -384,17 +560,22 @@ namespace CatCooks.Food.Tools
             if (ov != null && ov.IsSeated && BakeOven.SeatedAt(dock.transform.position))
                 if (!GoHome(ov.transform)) { ov.ServerUnseat(); Say("духовка снята с огня"); }
             // В точке уже стоит другая тара (кастрюля, когда ставим сковороду) — на её место спавна.
-            Cookware other = dock.Current;
-            if (other != null && other != pot) Clear(other, dock.transform.position, 0);
+            PhysicsStability.MeasureItem(pot, out _, out float incomingRadius, out _);
+            float clearance = dock.MagnetRadius + incomingRadius + .4f;
+            int parked = 0;
             foreach (Cookware c in Cookware.All)
             {
-                if (c == null || c == pot || c == other) continue;
-                Rigidbody crb = c.GetComponent<Rigidbody>();
-                if (crb != null && dock.HasCraneClaim(crb)) Clear(c, dock.transform.position, 1);
+                if (c == null || c == pot || HeldByPlayer(c) || !OnFire(c, dock)) continue;
+                if (!Clear(c, dock.transform.position, parked++, clearance)) return false;
             }
             // Точка сама ставит ровно: дном вниз, на подставку, центр дна — в точке, и фиксирует.
-            if (!dock.ServerPlace(pot)) { Say("не получилось поставить"); return; }
-            Say($"«{pot.name}» → на огонь (стоит ровно)");
+            if (pot.TryGetComponent(out Rigidbody body))
+                foreach (CookwareDock previous in FindObjectsByType<CookwareDock>(FindObjectsSortMode.None))
+                    if (previous != dock && previous.HasCraneClaim(body)) previous.ReleaseForCrane(body);
+            if (!dock.ServerPlace(pot, out string failure, reportPlacement: true)) { Say(failure); return false; }
+            if (pot.TryGetComponent<PlovPot>(out _)) _last = $"«{pot.name}» → {dock.name}. Проверка постановки в Console.";
+            else Say($"«{pot.name}» → на огонь (стоит ровно)");
+            return true;
         }
 
         private void Fill()
@@ -465,17 +646,35 @@ namespace CatCooks.Food.Tools
                 {
                     // Положить рядом, а не на кастрюлю — чтобы не мешала.
                     Vector3 side = Vector3.ProjectOnPlane(Camera.main != null ? Camera.main.transform.right : Vector3.right, Vector3.up).normalized;
+                    if (side.sqrMagnitude < .01f) side = Vector3.right;
                     Vector3 at = pot.transform.position + side * 0.9f + Vector3.up * 0.3f;
+                    if (pot.GetComponent<PlovPot>() != null && pot.TryGetComponent(out CookwareCavity cavity))
+                        at = sock.Socket.position + side * (cavity.HalfAt(1f).x * 2.2f + .2f);
                     off.transform.position = at;
                     Rigidbody lrb = off.GetComponent<Rigidbody>();
-                    if (lrb != null) { lrb.position = at; lrb.linearVelocity = Vector3.zero; lrb.angularVelocity = Vector3.zero; }
+                    if (lrb != null)
+                    {
+                        lrb.position = at;
+                        if (!lrb.isKinematic) { lrb.linearVelocity = Vector3.zero; lrb.angularVelocity = Vector3.zero; }
+                    }
+                    if (off.TryGetComponent(out ItemBodyGuard guard)) guard.ServerRememberReleasePose();
                 }
                 Say("крышка снята");
                 return;
             }
 
+            CloseLid(pot, sock, assignedOnly: pot.GetComponent<PlovPot>() != null);
+        }
+
+        private void CloseLid(Cookware pot, PotLidSocket sock, bool assignedOnly)
+        {
             // Своя крышка кастрюли (Pot Lid Socket → Assigned Lid) — её в первую очередь.
             PotLidItem best = sock.AssignedLid;
+            if (assignedOnly && (best == null || best.NetworkObject == null || !best.NetworkObject.IsSpawned))
+            {
+                Say("казан на костре, его крышка не назначена или ещё не появилась в сети");
+                return;
+            }
             if (best != null && (best.IsAttached || (best.NetworkObject != null && best.NetworkObject.Owner.IsValid)))
             {
                 Say($"своя крышка «{best.name}» сейчас {(best.IsAttached ? "на другой кастрюле" : "в руках")}");
@@ -516,12 +715,12 @@ namespace CatCooks.Food.Tools
             bool ok = sock.ServerAttach(best);
             if (ok)
             {
-                sock.GetLidPose(out Vector3 lp, out Quaternion lr);
+                sock.GetLidPose(best, out Vector3 lp, out Quaternion lr);
                 best.transform.SetPositionAndRotation(lp, lr);
                 Bounds b = default(Bounds); bool any = false;
                 foreach (Renderer r in best.GetComponentsInChildren<Renderer>())
                 { if (!any) { b = r.bounds; any = true; } else b.Encapsulate(r.bounds); }
-                Say($"кастрюля накрыта крышкой «{best.name}» · точка {lp:F2} · размер крышки {(any ? b.size.ToString("F2") : "НЕТ МЕША")}");
+                Say($"«{sock.name}» под крышкой «{best.name}» · точка {lp:F2} · размер крышки {(any ? b.size.ToString("F2") : "НЕТ МЕША")}");
             }
             else Say("не получилось накрыть");
         }
@@ -551,13 +750,18 @@ namespace CatCooks.Food.Tools
 
         private void OnGUI()
         {
+            if (Time.unscaledTime < _kazanStatusUntil && !string.IsNullOrEmpty(_last))
+            {
+                float width = Mathf.Min(620f, Screen.width - 20f);
+                GUI.Box(new Rect(10f, Screen.height * .72f, width, 30f), _last);
+            }
             // F4 прячет и аналитик, и эту панель — одна кнопка на весь отладочный экран кухни
             if (!_hud || !CookwareAnalyzerHud.Visible || !CookwareAnalyzerHud.TestPanel) return;   // v33: Shift+F4
             if (_style == null)
                 _style = new GUIStyle(GUI.skin.box) { alignment = TextAnchor.UpperLeft, fontSize = 13, wordWrap = true };
 
             string text;
-            if (!InstanceFinder.IsServerStarted) text = "Тест костра: только у хоста";
+            if (!TestServerStarted) text = string.IsNullOrEmpty(_last) ? "Тест костра: только у хоста" : _last;
             else
             {
                 BonfirePit pit = Pit();
@@ -567,7 +771,8 @@ namespace CatCooks.Food.Tools
                 CookwareHeat panHeat = pan != null ? pan.GetComponent<CookwareHeat>() : null;
                 BakeOven oven = Oven();
                 text = $"ТЕСТ КУХНИ (F4 скрыть) · тара под прицелом: J +ведро воды · Shift+J до полной · K опустошить\n" +
-                       $"Костёр: {_fillKey} доски · {_igniteKey} поджечь · {_airKey} раздуть · Кастрюля: {_potKey} на огонь/на место · {_lidKey} крышка · Сковорода: {_panKey} на огонь/на место\n" +
+                       $"Костёр: {_fillKey} доски · {_igniteKey} поджечь · {_airKey} раздуть · {_lidKey} крышка\n" +
+                       $"Казан: Ctrl+{KazanKey} поставить/снять · {_panKey} сковорода · {_potKey} кастрюля\n" +
                        $"Духовка: {_ovenKey} на огонь/на место · {_ovenLidKey} открыть/закрыть · {_ovenHatchKey} люк · Хлеб: {_breadKey} (Shift — другой)" +
                        (oven != null ? $"  — {oven.TemperatureC:0}°C, {(oven.DoorOpen ? "открыта" : oven.VentOpen ? "люк открыт" : "закрыта")}, печётся {oven.BakingCount}, давление {oven.Pressure01 * 100f:0}%\n" : "  — духовки нет\n") +
                        (pit != null

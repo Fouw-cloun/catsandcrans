@@ -172,7 +172,8 @@ public class PlayerHand : NetworkBehaviour
         // v19.3: как оружие в шутере — рядом нет тары/продуктов → предмет рисуется поверх мира,
         // стоит ровно в руке (не упирается и не отъезжает к лицу). Рядом рабочая цель → в мире, как раньше.
         bool overlay = false;
-        if (_viewModelOverlay && !work && _view != null && item.UseHeldBlocking && _view.Available)
+        bool holdingCod = item is CatCooks.Food.TongsItem tongs && tongs.HoldingCod;
+        if (_viewModelOverlay && !work && !holdingCod && _view != null && item.UseHeldBlocking && _view.Available)
             overlay = !_view.NearWork(item.transform);
         if (_view != null) _view.Tick(item, overlay);
 

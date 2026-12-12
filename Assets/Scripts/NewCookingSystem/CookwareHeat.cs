@@ -126,6 +126,7 @@ namespace CatCooks.Food
         private Cookware _cw;
         private CookwareLiquidVisual _lv;
         private PotLidSocket _lid;
+        private SurfaceHeatGlow _surfaceGlow;
 
         // сервер
         private float _t = 20f;
@@ -139,6 +140,7 @@ namespace CatCooks.Food
 
         /// <summary>Температура огня под дном, °C (сервер). 0 — не на огне.</summary>
         public float FireC { get; private set; }
+        internal bool KvassHeating { get; private set; }
         /// <summary>Порций жидкости внутри (сервер).</summary>
         public int LiquidPortions { get; private set; }
         /// <summary>Надбавка к точке кипения от давления под крышкой, °C (ставит CookwarePressure, сервер).</summary>
@@ -152,7 +154,9 @@ namespace CatCooks.Food
         public float TemperatureC => base.IsServerInitialized ? _t : _tempNet.Value;
 
         /// <summary>Кипит ли (жидкость и ≥ кипения; карамель — с 160 °C).</summary>
-        public bool IsBoiling => TemperatureC >= BoilNowC - 0.6f && (SyrupOnly || HasLiquidShown());
+        public bool IsBoiling => !HasCodFryingOil && TemperatureC >= BoilNowC - 0.6f && (SyrupOnly || HasLiquidShown());
+        private CodOilPan _codOilPan;
+        private bool HasCodFryingOil => _codOilPan != null && _codOilPan.isActiveAndEnabled && _codOilPan.HasPureOil;
 
         // ───────── карамель («сироп») ─────────
         // Карамель — не вода: не упирается в 100 °C, кипит с Caramel From (160 °C), ниже — не кипит.
@@ -221,8 +225,10 @@ namespace CatCooks.Food
         private void Awake()
         {
             _cw = GetComponent<Cookware>();
+            _codOilPan = GetComponent<CodOilPan>();
             _lv = GetComponentInChildren<CookwareLiquidVisual>(true);
             _lid = GetComponent<PotLidSocket>();
+            _surfaceGlow = GetComponent<SurfaceHeatGlow>();
             _t = _ambientC;
             if (GetComponent("PotThermal") != null)
                 Debug.LogWarning($"[Нагрев] «{name}»: на кастрюле ещё старый PotThermal — убери его, иначе костёр греет через него, а не через CookwareHeat", this);
@@ -289,7 +295,10 @@ namespace CatCooks.Food
             if (flat)                                                             // v40: сковорода греется плавно (металл), не рывком
                 k = (target > _t ? _panHeatSpeed : _coolSpeed * 0.7f) / (1f + total / (_portionsPerMass * 2f));
             float wasT = _t;
-            _t = Mathf.Lerp(_t, target, 1f - Mathf.Exp(-k * dt));
+            KvassHeating = false;
+            _t = CookRecipeBook.Kvass.UsesDrumHeat(_cw)
+                ? NextKvassTemperature(fire, onFire, total, dt)
+                : Mathf.Lerp(_t, target, 1f - Mathf.Exp(-k * dt));
             if (liquid > 0 && _t > boilAt) _t = boilAt;     // вода выше кипения не греется (под крышкой — выше)
             if (liquid == 0 && _fatN > 0 && _t > _fatSmokeC)                      // v40: масло дымит, выше не идёт
             {
@@ -387,6 +396,25 @@ namespace CatCooks.Food
             _wasBoiling = boiling;
         }
 
+        private float NextKvassTemperature(float fire, bool onFire, int portions, float dt)
+        {
+            bool glowActive = _surfaceGlow != null && _surfaceGlow.isActiveAndEnabled;
+            bool anotherSource = onFire && (!glowActive || fire > _surfaceGlow.ContentFireC + 1f);
+            KvassHeating = _cw.HeatOn || (glowActive && _surfaceGlow.HasActiveJet) || anotherSource;
+
+            float mass = 1f + 0.13f * Mathf.Sqrt(portions / (float)FoodUnits.Bucket);
+            float source = KvassHeating ? Mathf.Max(fire, _ambientC + 10f) : _ambientC;
+            if (KvassHeating && source > _t)
+            {
+                float strength = Mathf.InverseLerp(_ambientC, _stoveC, source);
+                float rate = Mathf.Lerp(0.46f, 0.86f, strength) / mass;
+                return Mathf.MoveTowards(_t, source, rate * dt);
+            }
+
+            // После горелки металл ещё светится. Содержимое уже остывает своим темпом.
+            return Mathf.Lerp(_t, source, 1f - Mathf.Exp(-0.018f * dt / mass));
+        }
+
         /// <summary>Сколько порций жидкости в таре (сервер).</summary>
         private int CountLiquid()
         {
@@ -436,6 +464,20 @@ namespace CatCooks.Food
             bool liquid = HasLiquidShown() || syrup;
             float bc = BoilNowC;
             HeatAirFx(dt, t, liquid);
+
+            if (HasCodFryingOil)
+            {
+                _shownPrev = t;
+                _bubbleAcc = _steamAcc = 0f;
+                if (_lv != null) _lv.SetBoil(_codOilPan.Sizzling ? .22f : 0f);
+                if (t >= CodOilPan.SmokeTemperature)
+                {
+                    _smokeAcc += dt * _smokePerSecond;
+                    if (_smokeAcc >= 1f) { _smokeAcc -= 1f; EmitDrySmoke(.55f, true); }
+                }
+                else _smokeAcc = 0f;
+                return;
+            }
 
             // Налили в раскалённую пустую кастрюлю — шипение, пар столбом.
             if (liquid && !syrup && _shownPrev > _drySmokeFromC && t <= _boilC + 5f)
@@ -487,7 +529,7 @@ namespace CatCooks.Food
         private void UpdateBoilSurface()
         {
             if (_fx == null) return;
-            bool liquid = HasLiquidShown() && !(_lid != null && _lid.HasLid);
+            bool liquid = !HasCodFryingOil && HasLiquidShown() && !(_lid != null && _lid.HasLid);
             float t = TemperatureC;
             bool syrup = SyrupOnly;
             float bc = BoilNowC;
@@ -597,12 +639,13 @@ namespace CatCooks.Food
             else _lightWispAcc = 0f;
         }
 
-        private void EmitDrySmoke(float k)
+        private void EmitDrySmoke(float k, bool fromOil = false)
         {
             Vector3 c = _cw.MouthPoint;
             float r = _lv != null ? _lv.RadiusAtRimWorld * 0.6f : 0.1f;
             Vector2 d = Random.insideUnitCircle * r;
             Vector3 at = c + new Vector3(d.x, -_bottomDepth * _fxScale, d.y);
+            if (fromOil && _lv != null && _lv.TryGetSurfaceY(at, out float y)) at.y = y + .08f;
             Color col = Color.Lerp(_smokeColor, _smokeColor * 0.55f, k);
             col.a = 1f;
             Puff(at, new Vector3(Random.Range(-0.04f, 0.04f), Random.Range(0.15f, 0.35f), Random.Range(-0.04f, 0.04f)),

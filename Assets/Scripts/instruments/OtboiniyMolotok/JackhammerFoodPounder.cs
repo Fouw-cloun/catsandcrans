@@ -81,6 +81,7 @@ public class JackhammerFoodPounder : NetworkBehaviour
     [SerializeField] private bool _debugGizmo = true;
 
     private JackhammerItem _tool;
+    private JackhammerGrinder _grinder;
     private Transform _probe;
 
     private float _pending;
@@ -104,6 +105,7 @@ public class JackhammerFoodPounder : NetworkBehaviour
     private void Awake()
     {
         _tool = GetComponent<JackhammerItem>();
+        _grinder = GetComponent<JackhammerGrinder>();
 
         if (_tool == null)
             Debug.LogError($"[Толчение] «{name}»: рядом нет JackhammerItem. " +
@@ -332,7 +334,7 @@ public class JackhammerFoodPounder : NetworkBehaviour
 
     private void OnGUI()
     {
-        if (!_debugHud || !base.IsOwner) return;
+        if (!_debugHud || !base.IsOwner || (_grinder != null && _grinder.PressingFruit)) return;
 
         GUIStyle st = new GUIStyle(GUI.skin.box)
         {

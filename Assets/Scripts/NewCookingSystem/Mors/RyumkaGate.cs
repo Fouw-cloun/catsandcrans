@@ -43,6 +43,21 @@ namespace CatCooks.Food
 
         private readonly SyncVar<byte> _state = new SyncVar<byte>();
         private readonly SyncVar<bool> _flowing = new SyncVar<bool>();
+        private readonly SyncVar<int> _pomegranateLoad = new SyncVar<int>();
+        private readonly SyncVar<int> _pomegranateHits = new SyncVar<int>();
+
+        // Выход из сита, которому пока нет места в основном объёме тары.
+        private readonly SyncVar<int> _sieveJuice = new();
+        private readonly SyncVar<int> _sievePeel = new();
+        internal int SieveJuice => _sieveJuice.Value;
+        internal int SievePeel => _sievePeel.Value;
+
+        internal void ServerChangeSieve(int juice, int peel)
+        {
+            if (!IsServerInitialized) return;
+            if (juice != 0) _sieveJuice.Value += juice;
+            if (peel != 0) _sievePeel.Value += peel;
+        }
 
         private Cookware _cw;
         private Quaternion _flapBase, _leverBase;
@@ -54,6 +69,25 @@ namespace CatCooks.Food
 
         public GateState State => (GateState)_state.Value;
         private Cookware Cw => _cw != null ? _cw : (_cw = GetComponent<Cookware>());
+        internal int PomegranateLoad => _pomegranateLoad.Value;
+        internal int PomegranateHits => _pomegranateHits.Value;
+
+        public override void OnStartNetwork()
+        {
+            base.OnStartNetwork();
+            if (Cw != null && !TryGetComponent<SherbetPress>(out _)) gameObject.AddComponent<SherbetPress>();
+        }
+
+        internal void ServerSetPomegranateLoad(int count, int hits)
+        {
+            if (!IsServerInitialized) return;
+            if (_pomegranateLoad.Value != count)
+            {
+                _pomegranateLoad.Value = count;
+                if (_log) Debug.Log($"[Шербет] гранатов в чаше: {count}, осталось ударов: {hits}", this);
+            }
+            if (_pomegranateHits.Value != hits) _pomegranateHits.Value = hits;
+        }
 
         public Vector3 Outlet
         {
@@ -107,6 +141,14 @@ namespace CatCooks.Food
             ushort pid = 0; FoodState st = FoodState.None;
             if (pulp != null && cw.CountOf(pulp.Id) > 0) { pid = pulp.Id; st = pulp.StartState; n = cw.ServerTake(pulp.Id, cw.CountOf(pulp.Id)); }
             else if (crushed != null && cw.CountOf(crushed.Id) > 0) { pid = crushed.Id; st = crushed.StartState; n = cw.ServerTake(crushed.Id, cw.CountOf(crushed.Id)); }
+            if (n == 0 && SherbetAssets.Get is SherbetAssets art && art.Pomace != null)
+            {
+                pid = art.Pomace.Id;
+                st = FoodState.Pieces;
+                n = cw.ServerTake(pid, cw.CountOf(pid));
+                n += SievePeel;
+                ServerChangeSieve(0, -SievePeel);
+            }
             if (n <= 0) { RpcClank(point); if (_log) Debug.Log("[Затвор рюмки] бум! жмыха в рюмке нет", this); return; }
             Vector3 o = Outlet;
             Cookware below = TaraBelow(o);
@@ -330,7 +372,8 @@ namespace CatCooks.Food
             string next = State == GateState.Closed ? (nc > 0 ? "F — наполовину: стечёт сок" : "F — наполовину")
                         : State == GateState.Half ? (_flowing.Value ? "течёт сок…" : np > 0 ? "сок стёк — F ещё раз: открыть" : "F — открыть")
                         : (np > 0 || nc > 0 ? "бей КУВАЛДОЙ по рюмке — жмых упадёт" : "F — закрыть");
-            string text = $"Затвор: {st}  ·  давленая {nc} · сок {nj} · жмых {np}  ·  {next}";
+            string sherbet = cw.TryGetComponent(out SherbetPress press) ? press.DescribeGate() : null;
+            string text = sherbet != null ? $"Затвор: {st} · {sherbet}" : $"Затвор: {st}  ·  давленая {nc} · сок {nj} · жмых {np}  ·  {next}";
             if (_style == null) _style = new GUIStyle(GUI.skin.box) { alignment = TextAnchor.MiddleCenter, fontSize = 13, richText = true };
             Vector2 size = _style.CalcSize(new GUIContent(text));
             GUI.Box(new Rect(sp.x - size.x * 0.5f - 4f, Screen.height - sp.y - size.y, size.x + 8f, size.y + 4f), text, _style);

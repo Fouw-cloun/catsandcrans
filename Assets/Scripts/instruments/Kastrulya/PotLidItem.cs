@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using FishNet.Component.Transforming;
 using FishNet.Object;
 using FishNet.Object.Synchronizing;
 using UnityEngine;
@@ -40,10 +41,13 @@ public class PotLidItem : InteractableItem
 
     [SerializeField] private bool _logSeat = true;
 
+    [SerializeField] private bool _dynamicWhenDetached;
+
     /// <summary>Гнездо, к которому прицеплены. Null — лежим сами по себе.</summary>
     private readonly SyncVar<NetworkObject> _socketOwner = new SyncVar<NetworkObject>();
 
     private PotLidSocket _socket;
+    private PotLidSocket _removedFrom;
     private bool _wasKinematic;
     private bool _physicsParked;
 
@@ -52,6 +56,8 @@ public class PotLidItem : InteractableItem
     private Collider[] _own;
 
     public bool IsAttached => _socketOwner.Value != null;
+    internal bool IsAttachedTo(PotLidSocket socket) =>
+        socket != null && _socketOwner.Value != null && _socketOwner.Value == socket.NetworkObject;
 
     protected override void Awake()
     {
@@ -77,7 +83,7 @@ public class PotLidItem : InteractableItem
     {
         // У ХОСТА OnChange приходит дважды: asServer = true, потом false.
         if (asServer && base.IsClientInitialized) return;
-        Refresh(next);
+        Refresh(_socketOwner.Value);
     }
 
     /// <summary>Локальная реакция на прицепку: физику глушим у ВСЕХ, иначе
@@ -109,7 +115,12 @@ public class PotLidItem : InteractableItem
         {
             _physicsParked = false;
             RestoreCollisions();
-            if (_rb != null) { _rb.isKinematic = _wasKinematic; _rb.WakeUp(); }
+            if (_rb != null)
+            {
+                _rb.isKinematic = _wasKinematic && !_dynamicWhenDetached;
+                if (_dynamicWhenDetached) _rb.useGravity = true;
+                _rb.WakeUp();
+            }
         }
     }
 
@@ -149,17 +160,20 @@ public class PotLidItem : InteractableItem
 
     private void OnDestroy() => RestoreCollisions();
 
-    /// <summary>
-    /// Ведём крышку к гнезду каждый кадр. LateUpdate — чтобы кастрюлю уже
-    /// успели передвинуть носильщики, иначе крышка отставала бы на кадр
-    /// и заметно дрожала при переносе.
-    /// </summary>
-    private void LateUpdate()
+    private void FixedUpdate()
     {
-        if (_socket == null) return;
-
-        _socket.GetLidPose(this, out Vector3 pos, out Quaternion rot);
-        transform.SetPositionAndRotation(pos, rot);
+        if (!_dynamicWhenDetached || _socket == null || _own == null) return;
+        // PickupItem temporarily disables the pot colliders. Restore the ignored
+        // pairs when those colliders come back on after carrying the pot.
+        foreach (Collider own in _own)
+        {
+            if (own == null || !own.enabled || !own.gameObject.activeInHierarchy) continue;
+            foreach (Collider other in _ignored)
+            {
+                if (other == null || !other.enabled || !other.gameObject.activeInHierarchy) continue;
+                if (!Physics.GetIgnoreCollision(own, other)) Physics.IgnoreCollision(own, other, true);
+            }
+        }
     }
 
     // ───────────────────────── ПОСАДКА (ось модели) ─────────────────────────
@@ -302,6 +316,7 @@ public class PotLidItem : InteractableItem
     {
         if (socket == null) return;
         _socketOwner.Value = socket.NetworkObject;
+        Refresh(socket.NetworkObject);
 
         // Владение снимаем: прицепленная крышка ничья, её ведёт гнездо.
         NetworkObject.RemoveOwnership();
@@ -329,7 +344,7 @@ public class PotLidItem : InteractableItem
     /// </summary>
     public override void ServerPrimaryUse(UseContext ctx)
     {
-        if (IsAttached) return;
+        if (IsAttached || ctx.Hand == null || ctx.Hand.HeldItem != this) return;
 
         PotLidSocket socket = FindTargetSocket(ctx);
         if (socket == null)
@@ -341,51 +356,81 @@ public class PotLidItem : InteractableItem
         if (socket.HasLid) { Debug.Log("[Крышка] кастрюля уже накрыта", this); return; }
 
         // Из руки крышка уходит: держать её и одновременно накрывать нельзя.
-        if (ctx.Hand != null && ctx.Hand.HeldItem == this)
-            ctx.Hand.ServerDrop(Vector3.zero, 0f);
-
+        ctx.Hand.ServerDrop(Vector3.zero, 0f);
         socket.ServerAttach(this);
     }
 
     /// <summary>
-    /// Кастрюля, которую накрываем: сначала по лучу (сквозь себя и мелочь), потом —
-    /// ближайшее гнездо у линии взгляда. Большая кастрюля дальше 2.5 м — тоже достаём.
+    /// Цель накрытия — видимая посуда под прицелом.
     /// </summary>
     private PotLidSocket FindTargetSocket(UseContext ctx)
     {
         float reach = Mathf.Max(_reach, 12f);
-        RaycastHit[] hits = Physics.RaycastAll(ctx.Origin, ctx.Direction, reach, _potMask, QueryTriggerInteraction.Ignore);
+        Vector3 origin = ctx.Hand.ServerAimFresh ? ctx.Hand.ServerAimOrigin : ctx.Origin;
+        Vector3 direction = ctx.Hand.ServerAimFresh ? ctx.Hand.ServerAimDir : ctx.Direction;
+        RaycastHit[] hits = Physics.RaycastAll(origin, direction, reach, ~0, QueryTriggerInteraction.Collide);
         System.Array.Sort(hits, (a, b) => a.distance.CompareTo(b.distance));
         foreach (RaycastHit h in hits)
         {
-            if (h.collider == null || h.collider.transform.IsChildOf(transform)) continue;
-            PotLidSocket s = h.collider.GetComponentInParent<PotLidSocket>();
-            if (s != null) return s;
+            Collider hit = h.collider;
+            if (hit == null || hit.transform.IsChildOf(transform) || hit.transform.IsChildOf(ctx.Hand.transform)) continue;
+            PotLidSocket socket = hit.GetComponentInParent<PotLidSocket>();
+            bool matchingLayer = (_potMask.value & (1 << hit.gameObject.layer)) != 0;
+            if (hit.isTrigger)
+            {
+                if (matchingLayer && socket != null && socket.TryGetComponent(out CatCooks.Food.Cookware vessel)
+                    && vessel.InsideVolume == hit) return socket;
+                continue;
+            }
+            return matchingLayer ? socket : null;
         }
-
-        // Луч мимо — ближайшее гнездо у линии взгляда.
-        PotLidSocket best = null; float bd = float.MaxValue;
-        foreach (PotLidSocket s in FindObjectsByType<PotLidSocket>(FindObjectsSortMode.None))
-        {
-            Vector3 v = s.Socket.position - ctx.Origin;
-            float along = Vector3.Dot(v, ctx.Direction);
-            if (along < 0f || along > reach) continue;
-            float off = (v - ctx.Direction * along).magnitude;
-            if (off > Mathf.Max(1.5f, along * 0.35f)) continue;
-            if (off < bd) { bd = off; best = s; }
-        }
-        return best;
+        return null;
     }
 
     /// <summary>Подобрали руками — значит отцепилась от кастрюли.</summary>
     public override void ServerOnPickup(PlayerHand hand)
     {
-        if (IsAttached)
-        {
-            PotLidSocket s = _socketOwner.Value != null
-                ? _socketOwner.Value.GetComponent<PotLidSocket>() : null;
-            if (s != null) s.ServerDetach();
-        }
+        DetachFromSocket();
         base.ServerOnPickup(hand);
+    }
+
+    public override void ServerOnDrop(PlayerHand hand, Vector3 tossDirection, float force = 0f)
+    {
+        DetachFromSocket();
+        if (_dynamicWhenDetached && hand != null && _rb != null && hand.ServerAimFresh)
+        {
+            Vector3 eye = hand.ServerAimOrigin;
+            bool stillAtRim = _removedFrom != null &&
+                (transform.position - _removedFrom.Socket.position).sqrMagnitude < .04f;
+            if (stillAtRim || (transform.position - eye).sqrMagnitude > 9f)
+            {
+                PhysicsStability.MeasureItem(this, out _, out float radius, out _);
+                Vector3 position = eye + hand.ServerAimDir * Mathf.Clamp(.65f + radius * .6f, .7f, 2.4f);
+                transform.position = position;
+                _rb.position = position;
+                Physics.SyncTransforms();
+            }
+        }
+        base.ServerOnDrop(hand, tossDirection, force);
+        _removedFrom = null;
+        if (!_dynamicWhenDetached) return;
+        if (TryGetComponent(out ItemBodyGuard guard)) guard.ServerRememberReleasePose();
+        if (TryGetComponent(out NetworkTransform sync)) sync.Teleport();
+    }
+
+    private void DetachFromSocket()
+    {
+        NetworkObject owner = _socketOwner.Value;
+        PotLidSocket socket = owner != null ? owner.GetComponent<PotLidSocket>() : _socket;
+        if (socket != null)
+        {
+            _removedFrom = socket;
+            if (socket.Lid == NetworkObject)
+            {
+                socket.ServerDetach();
+                return;
+            }
+        }
+        if (owner != null || _physicsParked) ServerDetach();
     }
 }

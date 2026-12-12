@@ -52,6 +52,7 @@ public class PickupItem : InteractableItem
     [Tooltip("Множитель скорости, пока предмет в руках. 1 — без штрафа.\n\n" +
              "Ставь меньше единицы для громоздкого: палено, мешок, доска.")]
     [Range(0.2f, 1f)][SerializeField] private float _carrySpeed = 1f;
+    [SerializeField] private bool _preserveDisabledColliders;
 
     /// <summary>Кто держит. Нужен, чтобы погасить коллайдеры у ВСЕХ, а не
     /// только на сервере.</summary>
@@ -65,6 +66,7 @@ public class PickupItem : InteractableItem
     protected override void Awake()
     {
         base.Awake();
+        if (_preserveDisabledColliders && _col != null && !_col.enabled) _col = null;
         CacheSolidColliders();
     }
 
@@ -119,6 +121,7 @@ public class PickupItem : InteractableItem
         foreach (Collider c in all)
         {
             if (c == null || c.isTrigger) continue;
+            if (_preserveDisabledColliders && (!c.enabled || !c.gameObject.activeInHierarchy)) continue;
             solid.Add(c);
         }
         _solid = solid.ToArray();

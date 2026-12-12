@@ -48,7 +48,7 @@ MeshRenderer:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 3812869266695806334}
-  m_Enabled: 1
+  m_Enabled: 0
   m_CastShadows: 1
   m_ReceiveShadows: 1
   m_DynamicOccludee: 1
@@ -138,7 +138,7 @@ MeshRenderer:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 5292010484787798141}
-  m_Enabled: 1
+  m_Enabled: 0
   m_CastShadows: 1
   m_ReceiveShadows: 1
   m_DynamicOccludee: 1
@@ -195,6 +195,11 @@ GameObject:
   - component: {fileID: 4221440657466449940}
   - component: {fileID: 5137042523437479403}
   - component: {fileID: 2566471696973502798}
+  - component: {fileID: 4771425968087203559}
+  - component: {fileID: 8048494080446671947}
+  - component: {fileID: 5730569156929602328}
+  - component: {fileID: 3403938896640761916}
+  - component: {fileID: 8591421964115669851}
   m_Layer: 7
   m_Name: Bread_Loaf
   m_TagString: Untagged
@@ -419,3 +424,142 @@ MonoBehaviour:
   _rate: 4
   _color: {r: 1, g: 1, b: 1, a: 0.5}
   _size: 1.3
+--- !u!33 &4771425968087203559
+MeshFilter:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 6585085586447328178}
+  m_Mesh: {fileID: 4300000, guid: 74c83cd6c91ab56478cd678dca5b91d9, type: 2}
+--- !u!23 &8048494080446671947
+MeshRenderer:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 6585085586447328178}
+  m_Enabled: 1
+  m_CastShadows: 1
+  m_ReceiveShadows: 1
+  m_DynamicOccludee: 1
+  m_StaticShadowCaster: 0
+  m_MotionVectors: 1
+  m_LightProbeUsage: 1
+  m_ReflectionProbeUsage: 1
+  m_RayTracingMode: 2
+  m_RayTraceProcedural: 0
+  m_RayTracingAccelStructBuildFlagsOverride: 0
+  m_RayTracingAccelStructBuildFlags: 1
+  m_SmallMeshCulling: 1
+  m_ForceMeshLod: -1
+  m_MeshLodSelectionBias: 0
+  m_RenderingLayerMask: 1
+  m_RendererPriority: 0
+  m_Materials:
+  - {fileID: 2100000, guid: 473054fdc1b63f848b9a0206caf22208, type: 2}
+  - {fileID: 2100000, guid: 473054fdc1b63f848b9a0206caf22208, type: 2}
+  m_StaticBatchInfo:
+    firstSubMesh: 0
+    subMeshCount: 0
+  m_StaticBatchRoot: {fileID: 0}
+  m_ProbeAnchor: {fileID: 0}
+  m_LightProbeVolumeOverride: {fileID: 0}
+  m_ScaleInLightmap: 1
+  m_ReceiveGI: 1
+  m_PreserveUVs: 0
+  m_IgnoreNormalsForChartDetection: 0
+  m_ImportantGI: 0
+  m_StitchLightmapSeams: 1
+  m_SelectedEditorRenderState: 3
+  m_MinimumChartSize: 4
+  m_AutoUVMaxDistance: 0.5
+  m_AutoUVMaxAngle: 89
+  m_LightmapParameters: {fileID: 0}
+  m_GlobalIlluminationMeshLod: 0
+  m_SortingLayerID: 0
+  m_SortingLayer: 0
+  m_SortingOrder: 0
+  m_MaskInteraction: 0
+  m_AdditionalVertexStreams: {fileID: 0}
+--- !u!114 &5730569156929602328
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 6585085586447328178}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: c0bb3961b7a644949c85cbc34e407fa6, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::CatCooks.Food.FoodWholeSlicer
+  _componentIndexCache: 255
+  _addedNetworkObject: {fileID: 2843043940787007527}
+  _networkObjectCache: {fileID: 0}
+  _slicePrefabs:
+  - {fileID: 2088662320333561873, guid: bba21535c7c41ae41953213291c13d68, type: 3}
+  _firstSlicePrefab: {fileID: 6017056272320710931, guid: b9a3fb8a1d7de524f817c82e4cd0b5f7, type: 3}
+  _lastSlicePrefab: {fileID: 7541129150047501440, guid: fea14f289dab0a14489530c4306b590c, type: 3}
+  _sliceProduct: {fileID: 0}
+  _sliceCount: 6
+  _keepWholeCount: 1
+  _scaleLikeOnion: 0
+  _model: {fileID: 1168281942763236873}
+  _axis: {x: 0, y: 0, z: 1}
+  _lengthMeshes: []
+  _process: 20
+  _onlyPeeled: 0
+  _secondsPerSlice: 0.5
+  _sliceImpulse: 0.8
+  _log: 1
+--- !u!114 &3403938896640761916
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 6585085586447328178}
+  m_Enabled: 0
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a9feefb1ba144480acdbeeac7b86a797, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::CatCooks.Food.FoodStateVisual
+  _renderers:
+  - {fileID: 8048494080446671947}
+  _meshTarget: {fileID: 0}
+  _localLooks:
+  - State: 142
+    Material: {fileID: 2100000, guid: 60268f58b992a6643b0d0a217e74adad, type: 2}
+    Slot: 0
+    Mesh: {fileID: 0}
+  _spoiledTint: 0.75
+  _progressGlow: 0.25
+  _glowCurve: 2
+  _heatTint: 0
+  _heatTintStrength: 1
+  _dirtyTint: 0
+--- !u!114 &8591421964115669851
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 6585085586447328178}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 259d9bbc888940d9a8a255ae4f9d7946, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::CatCooks.Food.KvassBreadLook
+  _mesh: {fileID: 4771425968087203559}
+  _renderer: {fileID: 8048494080446671947}
+  _wholeCrustSlots: 2
+  _fresh:
+    Crumb: {fileID: 2100000, guid: a82bdb08dc3aba7449591a1992c6b733, type: 2}
+    Crust: {fileID: 2100000, guid: 473054fdc1b63f848b9a0206caf22208, type: 2}
+  _toasted:
+    Crumb: {fileID: 2100000, guid: 0caaddc0c98cd2046b516ba2413c9d56, type: 2}
+    Crust: {fileID: 2100000, guid: 60268f58b992a6643b0d0a217e74adad, type: 2}
+  _burnt:
+    Crumb: {fileID: 2100000, guid: 95115914d665eb54fa15e5a5e5d1bc97, type: 2}
+    Crust: {fileID: 2100000, guid: f4b2cb51151b74b43806e31cdbefe6f6, type: 2}

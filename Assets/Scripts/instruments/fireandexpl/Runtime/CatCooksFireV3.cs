@@ -270,6 +270,58 @@ public sealed class CatCooksFireV3 : MonoBehaviour
         obstacleHeight = Mathf.Max(0.01f, height);
     }
     public void ClearObstacle() => hasObstacle = false;
+
+    // The visual clearance includes the displaced mesh and the tilt of its axes.
+    float visualCeilingY = float.PositiveInfinity;
+    Bounds flameBounds;
+    bool flameFits = true;
+    public void ClearFlameCeiling()
+    {
+        visualCeilingY = float.PositiveInfinity;
+        SetFlameFits(true);
+    }
+    public Vector3 LimitFlameScale(Vector3 scale, float ceilingY)
+    {
+        visualCeilingY = ceilingY;
+        Bounds bounds = flameBounds.size.y > 0f ? flameBounds :
+            new Bounds(Vector3.up * Height * .8f, new Vector3(footprint.x, Height * 1.6f, footprint.y));
+        Transform parent = transform.parent;
+        Quaternion rotation = transform.localRotation;
+        Vector3 x = rotation * Vector3.right;
+        Vector3 y = rotation * Vector3.up;
+        Vector3 z = rotation * Vector3.forward;
+        if (parent != null)
+        {
+            x = parent.TransformVector(x);
+            y = parent.TransformVector(y);
+            z = parent.TransformVector(z);
+        }
+        Vector3 low = bounds.min, high = bounds.max;
+        float sideRise = Mathf.Max(low.x * x.y * scale.x, high.x * x.y * scale.x) +
+                         Mathf.Max(low.z * z.y * scale.z, high.z * z.y * scale.z);
+        float topPerScale = Mathf.Max(.001f, Mathf.Max(low.y * y.y, high.y * y.y));
+        float maxY = (ceilingY - transform.position.y - sideRise) / topPerScale;
+        SetFlameFits(maxY > .001f);
+        scale.y = Mathf.Min(scale.y, Mathf.Max(.001f, maxY));
+        return scale;
+    }
+
+    void SetFlameFits(bool fits)
+    {
+        if (fits == flameFits) return;
+        flameFits = fits;
+        if (bodyRenderer != null) bodyRenderer.enabled = fits && currentIntensity > .002f;
+        if (fits)
+        {
+            visible = true;
+            hiddenFrames = 0;
+        }
+        else
+        {
+            if (fragmentsRenderer != null) fragmentsRenderer.enabled = false;
+            if (sparksRenderer != null) sparksRenderer.enabled = false;
+        }
+    }
     public void Blow(Vector3 worldDirection, float strength = 1)
     {
         if (!IsBuilt || currentIntensity < .01f || !Finite(worldDirection)) return;
@@ -461,6 +513,9 @@ public sealed class CatCooksFireV3 : MonoBehaviour
         // Matches the bounded vertex displacement, independent of camera and time.
         body.Commit(effectBounds, 0);
         visibleBounds = body.mesh.bounds;
+        body.mesh.RecalculateBounds();
+        flameBounds = body.mesh.bounds;
+        flameBounds.Expand((maxH * .4f + maxR * .55f) * 2);
         Bounds expanded = visibleBounds;
         expanded.Expand((maxH * .4f + maxR * .55f) * 2);
         body.mesh.bounds = expanded;
@@ -601,7 +656,7 @@ public sealed class CatCooksFireV3 : MonoBehaviour
             bodyMat.SetVector("_ObstacleShape", new Vector4(obstacleHeight / s, obstacleSpread, obstacleLick, 1));
         }
         else bodyMat.SetVector("_ObstacleShape", Vector4.zero);
-        bodyRenderer.enabled = currentIntensity > .002f;
+        bodyRenderer.enabled = currentIntensity > .002f && flameFits;
         // Fragments remain alive briefly after the source is extinguished.
         smokeMat.SetColor("_Tint", smokeColour); smokeMat.SetFloat("_Opacity", Mathf.Clamp(smokeOpacity, 0, .7f));
         sparkMat.SetFloat("_Emission", Mathf.Clamp(emission, .3f, 2));
@@ -628,12 +683,17 @@ public sealed class CatCooksFireV3 : MonoBehaviour
     {
         if (motes == null) return;
         fragments.Clear(); sparks.Clear();
+        bool capped = !float.IsPositiveInfinity(visualCeilingY);
+        Matrix4x4 localToWorld = transform.localToWorldMatrix;
+        float verticalScale = Mathf.Abs(localToWorld.m10) + Mathf.Abs(localToWorld.m11) + Mathf.Abs(localToWorld.m12);
         for (int i = 0; i < liveCount; i++)
         {
             var p = motes[i]; float age = p.age / p.life, fade = Fade(p);
             if (p.kind == 0)
             {
                 float size = p.size * Mathf.Lerp(1, .35f, age);
+                if (capped && (!flameFits ||
+                    localToWorld.MultiplyPoint3x4(p.position).y + size * 2.7f * verticalScale > visualCeilingY)) continue;
                 fragments.Add(fragmentTemplate, p.position, new Vector3(size, size * 2.3f, size),
                     Quaternion.Euler(0, p.phase * 18 + p.age * 55, 0),
                     new Vector4(p.phase, size, size * 2.3f, 1), new Color(1, 1, 1, fade));
@@ -642,6 +702,8 @@ public sealed class CatCooksFireV3 : MonoBehaviour
             {
                 Vector3 axis = p.velocity.sqrMagnitude > .001f ? p.velocity.normalized : Vector3.up;
                 float len = Mathf.Clamp(p.velocity.magnitude * .035f, p.size * 2, p.size * 9);
+                if (capped && (!flameFits ||
+                    localToWorld.MultiplyPoint3x4(p.position).y + (len * .5f + p.size) * verticalScale > visualCeilingY)) continue;
                 Color c = Color.Lerp(core, middle, age); c.a = fade;
                 sparks.Add(sparkTemplate, p.position - axis * len * .5f, new Vector3(p.size, len, p.size),
                     Quaternion.FromToRotation(Vector3.up, axis), new Vector4(p.phase, 0, age, 0), c);

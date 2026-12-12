@@ -16,6 +16,11 @@ namespace CatCooks.Food
     ///   • иначе по содержимому: готовое блюдо по рецепту — 5, ошибка повара (варёный/кислый морс, пюре с комочками…) — 2–3,
     ///     сырое — 1, «Бурда» — 0 (среднее по порциям);
     ///   • специи: пересол −1 (море −2) — «дайте воды!»; пресно −1; переперчено −1 (огонь −2) — живот урчит.
+    /// v183 — ОБЩАЯ ОЦЕНКА УЖИНА:
+    ///   • тарелка набора 1 (шашлык + крошка-картошка на одной тарелке): каждое блюдо оценивается ОТДЕЛЬНО звёздами своей
+    ///     тарелки (ShashlikPlate, KroshkaPlate), оценка тарелки — среднее. Шашлык без гарнира — гарнир 0★;
+    ///   • кот копит оценки всех блюд ужина (горячее, гарнир, десерт, напиток) и, когда съел ВСЕ курсы ужина дня
+    ///     (по доставке; поле Courses — вручную), говорит итог: СРЕДНЯЯ по блюдам. В счёт смены идёт этот итог (один на кота).
     /// Общий счёт смены (все коты) — в углу экрана. Анимация процедурная (у модели нет своих клипов): кости DEF-* .
     /// Вешается меню CatCooks → Коты-едоки → 1 (выдели модель кота).
     /// </summary>
@@ -36,6 +41,8 @@ namespace CatCooks.Food
         [SerializeField] private float _reactSeconds = 4.5f;
         [Tooltip("Насколько далеко перед котом засчитывать поставленную тарелку (доля роста)")]
         [SerializeField] private float _giveRadiusK = 0.6f;
+        [Tooltip("v183: сколько тарелок (курсов) в ужине кота. 0 — по ужину дня доставки (горячее/десерт/напиток, что есть)")]
+        [SerializeField] private int _courses = 0;
         [SerializeField] private bool _hud = true;
         [SerializeField] private bool _log = true;
 
@@ -61,13 +68,19 @@ namespace CatCooks.Food
         private readonly List<FoodPiece> _bits = new List<FoodPiece>();
         private readonly List<Vector3> _bitOffsets = new List<Vector3>();
         private int _startPortions;
-        private Cookware _lastPlate;
+        private KroshkaPlate _servingPlate;
+        // v183: ужин кота — оценки блюд по тарелкам, итог после всех курсов
+        private readonly List<string> _mealNames = new List<string>();
+        private readonly List<int> _mealStars = new List<int>();
+        private readonly List<string> _dishNames = new List<string>();
+        private readonly List<int> _dishStars = new List<int>();
+        private int _mealPlates;
         private float _scanAt, _earFlickAt, _earFlickT = -10f;
         private int _earSide;
 
         // ── счёт смены (у всех, по Rpc)
         public static int Served { get; private set; }
-        public static int StarsSum { get; private set; }
+        public static float StarsSum { get; private set; }
         private static int _hudFrame = -1;
         private static GUIStyle _bubble, _corner;
 
@@ -125,7 +138,7 @@ namespace CatCooks.Food
 
         private bool _net;
         public override void OnStartNetwork() { base.OnStartNetwork(); _net = true; }
-        public override void OnStopNetwork() { base.OnStopNetwork(); _net = false; }
+        public override void OnStopNetwork() { base.OnStopNetwork(); _net = false; ReleaseServingPlate(); }
         private bool Server => _net && IsServerInitialized;
 
         private void Update()
@@ -156,9 +169,11 @@ namespace CatCooks.Food
         {
             if (c == null || c.Def == null) return false;
             if (c.GetComponent<CookwareStomp>() != null) return false;
-            if (c.GetComponent<CutletPlate>() != null) return true;
+            if (c.GetComponent<CutletPlate>() != null || FishServingPlate.Accepts(c)) return true;
             string t = (c.Def.Title ?? "").ToLowerInvariant();
-            return (t.Contains("тарел") || t.Contains("миск") || t.Contains("кружк") || t.Contains("стакан") || t.Contains("пиал")) && c.Def.Capacity <= 40;
+            if ((t.Contains("тарел") || t.Contains("миск") || t.Contains("кружк") || t.Contains("стакан") || t.Contains("пиал")) && c.Def.Capacity <= 40)
+                return true;
+            return ChurrosServing.IsPlate(c) && ChurrosServing.Count(c) > 0;
         }
 
         private static bool IsHeldByPlayer(Cookware c)
@@ -179,8 +194,15 @@ namespace CatCooks.Food
                 if (!IsServingWare(c)) continue;
                 Vector3 d = c.transform.position - g;
                 if (new Vector2(d.x, d.z).magnitude > rad || d.y > _h || d.y < -0.6f) continue;
-                if (c == _lastPlate && c.TotalCount <= 0) continue;               // свою пустую не берёт
-                List<FoodPiece> bits = PattiesOn(c);
+                KroshkaPlate serving = c.GetComponent<KroshkaPlate>();
+                if (serving != null && serving.InUse) continue;
+                int fries = FriesServingPortion.CountOn(c);
+                if (fries > 0 && fries < FriesRecipe.SticksPerServing) continue;
+                if (ChurrosServing.Count(c) > 0 && !ChurrosServing.Ready(c)) continue;
+                if (SuissaAssets.NeedsIceOrDrink(c)) continue;
+                int plov = PlovKitchenAssets.OnPlate(c);
+                if (plov > 0 && plov < PlovKitchenAssets.PlatePortions) continue;
+                List<FoodPiece> bits = BitsOn(c);
                 if (c.TotalCount <= 0 && bits.Count == 0) continue;
                 if (IsHeldByPlayer(c)) continue;
                 Take(c, bits);
@@ -204,6 +226,31 @@ namespace CatCooks.Food
             return list;
         }
 
+        /// <summary>v183: что лежит на тарелке собой — котлеты, куски шашлыка и лук, крошка-картошка.</summary>
+        private static List<FoodPiece> BitsOn(Cookware c)
+        {
+            List<FoodPiece> list = PattiesOn(c);
+            ChurrosServing.Collect(c, list);
+            ShashlikPlate shashlik = c.GetComponent<ShashlikPlate>();
+            if (shashlik != null) shashlik.CollectPieces(list);
+            NetworkObject nob = c.NetworkObject;
+            if (nob != null)
+            {
+                foreach (KroshkaPotato k in KroshkaPotato.All)
+                    if (k != null && k.PlateNob == nob && k.Food != null && !k.Food.IsHeld && !k.Food.IsConsumed && !list.Contains(k.Food)) list.Add(k.Food);
+                foreach (CodFillet fish in CodFillet.All)
+                    if (fish != null && fish.Plate == nob && fish.Piece != null && !fish.Piece.IsHeld && !fish.Piece.IsConsumed)
+                        list.Add(fish.Piece);
+                foreach (FriesServingPortion fries in FriesServingPortion.All)
+                    if (fries != null && fries.Plate == nob && fries.Piece != null && !fries.Piece.IsConsumed)
+                        list.Add(fries.Piece);
+                foreach (TatinPortion tart in TatinPortion.All)
+                    if (tart != null && tart.Plate == nob && tart.Piece != null && !tart.Piece.IsHeld && !tart.Piece.IsConsumed)
+                        list.Add(tart.Piece);
+            }
+            return list;
+        }
+
         private static Bounds WareBounds(Cookware c)
         {
             Bounds b = new Bounds(c.transform.position, Vector3.zero);
@@ -223,8 +270,10 @@ namespace CatCooks.Food
         private void Take(Cookware c, List<FoodPiece> bits)
         {
             // оценить СРАЗУ (что дали — то и оцениваем)
-            Judge(c, bits, out _verdictStars, out _verdictMood, out _verdictText);
+            Judge(c, bits, out _verdictStars, out _verdictMood, out _verdictText, _dishNames, _dishStars);
             _plate = c;
+            _servingPlate = c.GetComponent<KroshkaPlate>();
+            if (_servingPlate != null) _servingPlate.InUse = true;
             _plateRb = c.GetComponent<Rigidbody>();
             if (c.NetworkObject != null) c.NetworkObject.RemoveOwnership();
             if (_plateRb != null) { _plateWasKinematic = _plateRb.isKinematic; _plateRb.isKinematic = true; _plateRb.linearVelocity = Vector3.zero; }
@@ -274,20 +323,47 @@ namespace CatCooks.Food
             while (_plate.ViewCount > 0 && guard-- > 0) { BagView v = _plate.GetView(0); if (v.Count <= 0) break; _plate.ServerTake(v.Product, v.Count); }
             foreach (FoodPiece fp in _bits)
                 if (fp != null && !fp.IsConsumed && fp.ServerTryConsume() && fp.NetworkObject != null && fp.NetworkObject.IsSpawned) fp.NetworkObject.Despawn();
+            _plate.ServedShashlik.Clear();
             _bits.Clear(); _bitOffsets.Clear();
             PutPlateDown();
             _phase.Value = (byte)Phase.React;
             _phaseAt.Value = Time.time;
             _mood.Value = (byte)_verdictMood;
-            _say.Value = new string('★', _verdictStars) + new string('☆', 5 - _verdictStars) + "  " + _verdictText;
-            RpcServed((byte)_verdictStars);
-            if (_log) Debug.Log($"[Кот-едок] «{name}»: {_verdictStars}★ — {_verdictText}", this);
+            string plateSay = new string('★', _verdictStars) + new string('☆', 5 - _verdictStars) + "  " + _verdictText;
+            if (_log) Debug.Log($"[Кот-едок] «{name}»: тарелка {_verdictStars}★ — {_verdictText}", this);
+
+            // v183: ужин — копим блюда; все курсы съедены — итог (средняя по блюдам)
+            for (int i = 0; i < _dishNames.Count; i++) { _mealNames.Add(_dishNames[i]); _mealStars.Add(_dishStars[i]); }
+            _mealPlates++;
+            int need = ExpectedCourses();
+            if (_mealPlates < need)
+            {
+                _say.Value = plateSay + $"   · съел {_mealPlates} из {need} — жду ещё";
+                return;
+            }
+            float sum = 0f;
+            var sb = new StringBuilder();
+            for (int i = 0; i < _mealStars.Count; i++)
+            {
+                sum += _mealStars[i];
+                if (_mealStars.Count > 1) sb.Append(i > 0 ? " · " : "").Append(_mealNames[i]).Append(' ').Append(_mealStars[i]).Append('★');
+            }
+            float avg = _mealStars.Count > 0 ? sum / _mealStars.Count : _verdictStars;
+            int full = Mathf.Clamp(Mathf.RoundToInt(avg), 0, 5);
+            _say.Value = _mealStars.Count > 1 || _mealPlates > 1
+                ? $"УЖИН {avg:0.0} " + new string('★', full) + new string('☆', 5 - full) + "  (" + sb + ")"
+                : plateSay;
+            if (_mealPlates > 1 || _mealStars.Count > 1) _mood.Value = (byte)(full >= 4 ? Mood.Happy : full >= 2 ? Mood.Meh : Mood.Disgust);
+            RpcServed((byte)Mathf.Clamp(Mathf.RoundToInt(avg * 10f), 0, 50));
+            if (_log) Debug.Log($"[Кот-едок] «{name}»: УЖИН съеден ({_mealPlates} тар.) — средняя {avg:0.00}★: {sb}", this);
+            _mealNames.Clear(); _mealStars.Clear(); _mealPlates = 0;
         }
 
         private void Abort(string why)
         {
             _bits.Clear(); _bitOffsets.Clear();
             if (_plate != null && _plateRb != null) _plateRb.isKinematic = _plateWasKinematic;
+            ReleaseServingPlate();
             _plate = null;
             _phase.Value = (byte)Phase.React; _phaseAt.Value = Time.time;
             _mood.Value = (byte)Mood.Disgust; _say.Value = "Эй! " + why;
@@ -298,15 +374,35 @@ namespace CatCooks.Food
             if (_plate == null) return;
             _plate.transform.position = PutDownPoint;
             if (_plateRb != null) { _plateRb.position = PutDownPoint; _plateRb.isKinematic = _plateWasKinematic; _plateRb.linearVelocity = Vector3.zero; }
-            _lastPlate = _plate;
+            ReleaseServingPlate();
             _plate = null;
         }
 
+        private void ReleaseServingPlate()
+        {
+            if (_servingPlate != null) _servingPlate.InUse = false;
+            _servingPlate = null;
+        }
+
+        /// <summary>v183: сколько тарелок в ужине кота — поле Courses или курсы ужина дня (горячее/десерт/напиток, что выбрано).</summary>
+        private int ExpectedCourses()
+        {
+            if (_courses > 0) return _courses;
+            CatCooks.Food.Supply.SupplyDelivery d = CatCooks.Food.Supply.SupplyDelivery.Instance;
+            if (d == null) return 1;
+            int n = 0;
+            if (!string.IsNullOrEmpty(d.HotTitle)) n++;
+            if (!string.IsNullOrEmpty(d.DessertTitle)) n++;
+            if (!string.IsNullOrEmpty(d.DrinkTitle)) n++;
+            return Mathf.Max(1, n);
+        }
+
+        /// <summary>Кот доел весь ужин: в счёт смены — средняя по блюдам (×10, 0–50).</summary>
         [ObserversRpc(RunLocally = false)]
-        private void RpcServed(byte stars)
+        private void RpcServed(byte starsX10)
         {
             Served++;
-            StarsSum += stars;
+            StarsSum += starsX10 / 10f;
         }
 
         // ───────────────────────── ОЦЕНКА ─────────────────────────
@@ -339,14 +435,114 @@ namespace CatCooks.Food
             return 3;
         }
 
-        private static void Judge(Cookware c, List<FoodPiece> bits, out int stars, out Mood mood, out string text)
+        /// <summary>v183: название блюда тарелки — самый большой продукт в ней.</summary>
+        private static string MainTitle(Cookware c)
+        {
+            FoodDatabase db = FoodDatabase.Instance;
+            string t = c.Def != null ? c.Def.Title : c.name;
+            int best = 0;
+            for (int i = 0; i < c.ViewCount && db != null; i++)
+            {
+                BagView v = c.GetView(i);
+                ProductDef d = v.Count > best ? db.Get(v.Product) : null;
+                if (d != null) { best = v.Count; t = d.Title; }
+            }
+            return t;
+        }
+
+        private static void Judge(Cookware c, List<FoodPiece> bits, out int stars, out Mood mood, out string text, List<string> dishN, List<int> dishS)
         {
             var sb = new StringBuilder();
             float cook;
             float salt = 1f, pepper = 1f;
             bool haveTaste = false;
+            dishN.Clear(); dishS.Clear();
             CutletPlate cp = c.GetComponent<CutletPlate>();
-            if (bits.Count > 0 && cp != null)
+            ShashlikPlate shp = c.GetComponent<ShashlikPlate>();
+            KroshkaPlate krp = c.GetComponent<KroshkaPlate>();
+            if (shp != null) shp.RefreshRating();
+            if (krp != null) krp.RefreshRating();
+            bool hasShashlik = shp != null && shp.Meat > 0;
+            bool hasKroshka = krp != null && krp.Count > 0;
+            CodFillet cod = null;
+            foreach (FoodPiece bit in bits) if (bit.TryGetComponent(out cod)) break;
+            TatinPortion dessert = null;
+            foreach (FoodPiece bit in bits) if (bit.TryGetComponent(out dessert)) break;
+            int plov = PlovKitchenAssets.Stars(c);
+            int suissa = SuissaAssets.Rating(c);
+            if (plov > 0)
+            {
+                cook = plov;
+                dishN.Add(PlovKitchenAssets.Dish);
+                dishS.Add(plov);
+                sb.Append(PlovKitchenAssets.Dish).Append(" · ").Append(plov).Append('★');
+            }
+            else if (suissa > 0)
+            {
+                cook = suissa;
+                dishN.Add(SuissaAssets.Title);
+                dishS.Add(suissa);
+                string drink = c.CountOf(SuissaAssets.Get.Bitter.Id) > 0 ? SuissaAssets.BitterTitle :
+                    c.CountOf(SuissaAssets.Get.Stale.Id) > 0 ? SuissaAssets.StaleTitle : SuissaAssets.Title;
+                sb.Append(drink).Append(" · ").Append(suissa).Append('★');
+            }
+            else if (hasShashlik || hasKroshka)
+            {
+                // v183: набор 1 — каждое блюдо своими звёздами, тарелка — среднее
+                if (hasShashlik) { dishN.Add("шашлык"); dishS.Add(shp.Stars); }
+                if (hasKroshka) { dishN.Add("крошка-картошка"); dishS.Add(krp.Stars); }
+                else { dishN.Add("гарнир"); dishS.Add(0); }                        // шашлык без крошки-картошки
+                float sum = 0f;
+                for (int i = 0; i < dishS.Count; i++)
+                {
+                    sum += dishS[i];
+                    sb.Append(i > 0 ? " · " : "").Append(dishN[i]).Append(' ').Append(dishS[i]).Append('★');
+                }
+                if (!hasKroshka) sb.Append(" — без гарнира!");
+                else
+                {
+                    if (krp.Count < CookRecipeBook.Kroshka.PotatoesPerServing)
+                        sb.Append($" — картошка {krp.Count}/{CookRecipeBook.Kroshka.PotatoesPerServing}");
+                    if (krp.Stars == 0) sb.Append(" — картошка не дофарширована");
+                }
+                if (!hasShashlik) sb.Append(" — а где шашлык?");
+                cook = sum / dishS.Count;
+            }
+            else if (cod != null || FriesServingPortion.On(c) != null)
+            {
+                if (cod != null)
+                {
+                    sb.Append("Треска в кляре · ").Append(cod.Stars).Append('★');
+                    dishN.Add("треска в кляре");
+                    dishS.Add(cod.Stars);
+                }
+                FriesServingPortion fries = FriesServingPortion.On(c);
+                if (fries != null)
+                {
+                    int rating = fries.Stars(c);
+                    if (cod != null) sb.Append(" · ");
+                    sb.Append("Картофель фри · ").Append(rating).Append('★');
+                    dishN.Add("картофель фри");
+                    dishS.Add(rating);
+                }
+                cook = dishS.Count == 2 ? (dishS[0] + dishS[1]) * .5f : dishS[0];
+            }
+            else if (dessert != null)
+            {
+                cook = dessert.Stars;
+                sb.Append("Тарт Татен · ").Append(FoodStateInfo.NameOf(dessert.Piece.State)).Append(" · ").Append(dessert.Stars).Append('★');
+                dishN.Add("тарт татен");
+                dishS.Add(dessert.Stars);
+            }
+            else if (ChurrosServing.Count(c) > 0)
+            {
+                int rating = ChurrosServing.Stars(c);
+                cook = rating;
+                sb.Append(ChurrosFinishAssets.DessertTitle).Append(" · ").Append(rating).Append('★');
+                dishN.Add(ChurrosFinishAssets.DessertTitle);
+                dishS.Add(rating);
+            }
+            else if (bits.Count > 0 && cp != null)
             {
                 cook = cp.Stars;
                 CutletPatty best = null;
@@ -399,6 +595,7 @@ namespace CatCooks.Food
             }
             stars = Mathf.Clamp(st, 0, 5);
             if (stars <= 1 && mood != Mood.Thirsty && mood != Mood.Belly) mood = Mood.Disgust;
+            if (dishN.Count == 0) { dishN.Add(bits.Count > 0 && cp != null ? "котлеты" : MainTitle(c)); dishS.Add(stars); }
             text = verdict + (sb.Length > 0 ? " (" + sb + ")" : "") + spice;
         }
 

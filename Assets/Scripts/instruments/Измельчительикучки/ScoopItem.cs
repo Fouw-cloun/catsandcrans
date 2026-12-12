@@ -1,4 +1,4 @@
-using CatCooks.Food;
+﻿using CatCooks.Food;
 using FishNet.Object;
 using FishNet.Object.Synchronizing;
 using UnityEngine;
@@ -31,8 +31,23 @@ namespace CatCooks.Food.Tools
     ///     на нём FoodHeapRenderer (Shape = Fill, Footprint = полотно, Max Height ~0.1).
     ///   Heap Prefab — тот же префаб FoodHeap, что у измельчителя.
     /// </summary>
-    public class ScoopItem : PickupItem
+    public partial class ScoopItem : PickupItem, CatCooks.Food.IFiloLoad
     {
+    // CatCooks filo 247
+        public bool Fill247(ushort id)
+        {
+            if(!IsServerInitialized || !IsEmpty || id==0)return false;
+            Load(id,CatCooks.Food.FiloFinish.State(id),1,0,100);return true;
+        // CatCooks finish 249
+
+        }
+        public bool Spend247(ushort id)
+        {
+            if(!IsServerInitialized || _loadProduct.Value!=id || _loadCount.Value<1)return false;
+            _loadCount.Value=(byte)(_loadCount.Value-1);return true;
+        }
+
+        internal bool CanLiftChurros => ServerHolder != null && IsEmpty && _capacity > FoodUnits.Trowel;
         /// <summary>v39: кто-то забирает ЛКМ лопаты (котлета: перевернуть / отскрести). true — не черпать.</summary>
         public static System.Func<Camera, bool> ClaimLmb;
         /// <summary>v42: кто-то забирает ПКМ лопаты (котлета: перевернуть по дуге). true — не кидать.</summary>
@@ -95,11 +110,12 @@ namespace CatCooks.Food.Tools
         private float _localCharge;
         private byte _sentCharge;
         private float _nextScoop;
+        private float _nextFishStrike;
 
         // ───────── визуал ─────────
         private FoodHeapRenderer _bladeHeap;
         private float _shownCharge;
-        private readonly RaycastHit[] _hits = new RaycastHit[16];
+        private readonly RaycastHit[] _hits = new RaycastHit[48];
 
         // ── рёбра: растереть специи (ЛКМ зажать и водить мышью) ──
         private readonly HeldToolLook _look = new HeldToolLook();
@@ -108,6 +124,30 @@ namespace CatCooks.Food.Tools
 
         public int LoadCount => _loadCount.Value;
         public bool IsEmpty => _loadCount.Value == 0;
+        internal bool HasFriesLoad => !IsEmpty && FriesRecipe.IsCookedProduct(_loadProduct.Value);
+        internal bool HasServingSalt => !IsEmpty && CodAssets.Get?.Salt?.Id == _loadProduct.Value;
+        internal bool HasChurrosCondiment => !IsEmpty && ChurrosFinishAssets.Get != null &&
+            ChurrosFinishAssets.Get.IsCondiment(_loadProduct.Value);
+        private readonly SyncVar<string> _servingNotice = new("");
+        internal string ServingNotice => _servingNotice.Value;
+        private float FishStrikeReach => ToolRay.Reach(_range);
+
+        internal bool CanAimFishStrike(Transform aim)
+        {
+            return aim != null &&
+                CodAssets.Aim(new Ray(aim.position, aim.forward), transform, FishStrikeReach, out RaycastHit hit) &&
+                hit.collider.GetComponentInParent<CodWhole>() is CodWhole fish && fish.CanBeStunned;
+        }
+
+        public override void ServerPrimaryUse(UseContext ctx)
+        {
+            if (ctx.Hand == null || ctx.Hand.HeldItem != this || Time.time < _nextFishStrike) return;
+            if (!CodAssets.Aim(ctx, transform, FishStrikeReach, out RaycastHit hit) ||
+                !(hit.collider.GetComponentInParent<CodWhole>() is CodWhole fish) || !fish.CanBeStunned) return;
+
+            _nextFishStrike = Time.time + _scoopCooldown;
+            fish.ServerHammerHit(hit.point, ctx.Direction);
+        }
 
         protected override void Awake()
         {
@@ -196,6 +236,12 @@ namespace CatCooks.Food.Tools
 
         private void RefreshBlade()
         {
+            if(_blade!=null && CatCooks.Food.FiloFinish.Blade(_blade,_loadProduct.Value,_loadCount.Value))
+            {
+                ShowBladePiece(null);
+                if(_bladeHeap!=null)_bladeHeap.Show(0,Color.white,0);
+                return;
+            }
             if (_bladeHeap == null) return;
             FoodDatabase db = FoodDatabase.Instance;
             ProductDef d = db != null ? db.Get(_loadProduct.Value) : null;
@@ -206,9 +252,37 @@ namespace CatCooks.Food.Tools
             bool potatoServing = PotatoSurface.Single(d, (FoodState)_loadState.Value).Stage != PotatoStage.None;
             bool asPiece = _loadCount.Value > 0 && !potatoServing && SpongePiece.TryGetPrefab(_loadProduct.Value, out piecePrefab);
             ShowBladePiece(asPiece ? piecePrefab : null);
+            if (ShowFriesOnBlade()) { _bladeHeap.Show(0, c, seed); return; }
             if (asPiece) { _bladeHeap.Show(0, c, seed); return; }
             if (_loadCount.Value > 0) FoodHeapLook.Apply(_bladeHeap, d, (FoodState)_loadState.Value);
             _bladeHeap.Show(_loadCount.Value, c, seed);
+        }
+
+        private MeshRenderer _friesOnBlade;
+
+        private bool ShowFriesOnBlade()
+        {
+            var assets = HasFriesLoad ? FriesAssets.Get : null;
+            if (assets == null || assets.LotMesh == null || _blade == null)
+            {
+                if (_friesOnBlade != null) _friesOnBlade.enabled = false;
+                return false;
+            }
+            if (_friesOnBlade == null)
+            {
+                var bundle = new GameObject("Картофель на лопате");
+                bundle.transform.SetParent(_blade, false);
+                bundle.AddComponent<MeshFilter>().sharedMesh = assets.LotMesh;
+                _friesOnBlade = bundle.AddComponent<MeshRenderer>();
+                Vector3 scale = _blade.lossyScale;
+                bundle.transform.localScale = new Vector3(
+                    1f / Mathf.Max(.001f, Mathf.Abs(scale.x)), 1f / Mathf.Max(.001f, Mathf.Abs(scale.y)),
+                    1f / Mathf.Max(.001f, Mathf.Abs(scale.z)));
+            }
+            _friesOnBlade.sharedMaterial = (FoodState)_loadState.Value == FoodState.Burnt ? assets.Burnt :
+                _loadCook.Value <= 2 * 51 ? assets.Pale : assets.Gold;
+            _friesOnBlade.enabled = true;
+            return true;
         }
 
         private Transform _bladePiece;
@@ -250,15 +324,33 @@ namespace CatCooks.Food.Tools
         private void HandleOwnerInput()
         {
             Camera cam = Camera.main;
-            if (cam == null) return;
+            if (cam == null) { EndPlovInput(true); return; }
             Ray ray = cam.ViewportPointToRay(new Vector3(0.5f, 0.5f, 0f));
+            if (PlovInput(cam, ray)) return;
+            bool primaryDown = Input.GetMouseButtonDown(0);
+            if (primaryDown && Time.time >= _nextScoop && CondensedMilkCan.Aim(ray, _range, transform, out Vector3 canPoint) is CondensedMilkCan can)
+            {
+                _nextScoop = Time.time + _scoopCooldown;
+                CmdPunctureMilk(can.NetworkObject, canPoint);
+                return;
+            }
+            Transform aim = primaryDown ? cam.GetComponentInParent<PlayerInteractor>()?.AimOrigin : null;
+            bool strikingFish = primaryDown && CanAimFishStrike(aim != null ? aim : cam.transform);
+            bool scoopingFromOil = false;
+            if (primaryDown && !strikingFish && IsEmpty && Time.time >= _nextScoop &&
+                FindFryingPan(ray, out Vector3 oilPoint) is NetworkObject fryingPan)
+            {
+                _nextScoop = Time.time + _scoopCooldown;
+                CmdScoop(fryingPan, oilPoint);
+                scoopingFromOil = true;
+            }
 
             // ── рёбра: ЛКМ зажал на рёбрах со специями — растирать (камера стоит, мышь водит по мясу) ──
-            bool rubbing = RubInput(cam);
-            if (!rubbing && ClaimLmb != null && ClaimLmb(cam)) rubbing = true;     // v39: целишься в котлету — ЛКМ у неё (перевернуть / отскрести)
+            bool rubbing = !strikingFish && !scoopingFromOil && RubInput(cam);
+            if (!strikingFish && !scoopingFromOil && !rubbing && ClaimLmb != null && ClaimLmb(cam)) rubbing = true;     // v39: целишься в котлету — ЛКМ у неё (перевернуть / отскрести)
 
             // ── ЛКМ: зачерпнуть ──
-            if (!rubbing && Input.GetMouseButtonDown(0) && Time.time >= _nextScoop && _loadCount.Value < _capacity)
+            if (!strikingFish && !scoopingFromOil && !rubbing && primaryDown && Time.time >= _nextScoop && _loadCount.Value < _capacity)
             {
                 _nextScoop = Time.time + _scoopCooldown;
                 NetworkObject target = FindScoopTarget(ray, out Vector3 hitPoint);
@@ -267,7 +359,13 @@ namespace CatCooks.Food.Tools
             }
 
             // ── ПКМ: бросок / рогатка ──  (v42: целишься в котлету — ПКМ переворачивает её, не кидает)
-            if (ClaimRmb != null && ClaimRmb(cam)) { _rmbDown = false; _localCharge = 0f; return; }
+            bool serving = HasPlovLoad || HasFriesLoad || (HasServingSalt && (Input.GetMouseButtonDown(1) || _rmbDown) &&
+                FishServingPlate.Aim(ray, _tossMaxDistance, transform) != null);
+            if (!serving && !IsEmpty && SuissaAssets.Get is SuissaAssets drink)
+                serving = drink.IsDrink(_loadProduct.Value) || _loadProduct.Value == drink.Ice.Id;
+            if (!serving && HasChurrosCondiment && (Input.GetMouseButtonDown(1) || _rmbDown))
+                serving = FishServingPlate.Aim(ray, _tossMaxDistance, transform, forChurros: true) != null;
+            if (!serving && ClaimRmb != null && ClaimRmb(cam)) { _rmbDown = false; _localCharge = 0f; return; }
             if (Input.GetMouseButtonDown(1))
             {
                 _rmbDown = true;
@@ -278,7 +376,7 @@ namespace CatCooks.Food.Tools
             if (_rmbDown && Input.GetMouseButton(1) && !_firedThisPress)
             {
                 _rmbTime += Time.deltaTime;
-                if (_rmbTime > _tapTime && !IsEmpty)
+                if (_rmbTime > _tapTime && !IsEmpty && !serving)
                 {
                     _localCharge = Mathf.Clamp01((_rmbTime - _tapTime) / _chargeTime);
                     SendCharge(_localCharge);
@@ -298,7 +396,7 @@ namespace CatCooks.Food.Tools
                 _rmbDown = false;
                 if (!_firedThisPress && !IsEmpty)
                 {
-                    if (_rmbTime <= _tapTime) CmdToss(ray.origin, ray.direction);
+                    if (_rmbTime <= _tapTime || serving) CmdToss(ray.origin, ray.direction);
                     else CmdShoot(ray.direction, _localCharge);
                 }
                 _localCharge = 0f;
@@ -347,7 +445,16 @@ namespace CatCooks.Food.Tools
 
         private void LateUpdate()
         {
-            if (base.IsOwner) _look.Late(_stroke.Active, _stroke.Active);
+            if (base.IsOwner)
+            {
+                bool engaged = _stroke.Active || _plovLocalVessel != null;
+                _look.Late(engaged, engaged);
+            }
+            else if (_plovLocalVessel != null)
+            {
+                EndPlovInput(false);
+                _look.Release();
+            }
         }
 
         /// <summary>Ближайшее под лучом — источник (IScoopSource), из которого можно взять?</summary>
@@ -369,7 +476,27 @@ namespace CatCooks.Food.Tools
                 if (h.distance >= best) continue;
                 best = h.distance; nearest = h; any = true;
             }
+            if (IsEmpty)
+            {
+                float reach = any ? Mathf.Min(best + .055f, _range) : _range;
+                TatinPan edge = TatinPan.AimedEdge(ray, reach, out Vector3 edgePoint);
+                if (edge != null)
+                {
+                    point = edgePoint;
+                    return edge.NetworkObject;
+                }
+            }
             if (!any) return null;
+            Cookware vessel = nearest.collider.GetComponentInParent<Cookware>();
+            if (vessel != null && IsEmpty &&
+                (TatinDough.IsIn(vessel) || (vessel.TryGetComponent(out TatinPan pan) && pan.HasSheet) ||
+                 (vessel.TryGetComponent(out ChurrosDoughPot dough) && dough.WantsStir) ||
+                 (vessel.TryGetComponent(out ChurrosFinishVat finish) && finish.WantsStir()) ||
+                 vessel.HasCookedFries || (vessel.TryGetComponent(out CodOilPan oil) && oil.CanScoopFries)))
+            {
+                point = nearest.point;
+                return vessel.NetworkObject;
+            }
             IScoopSource s = nearest.collider.GetComponentInParent<IScoopSource>();
             if (s == null || s.NetworkObject == null) return null;
             if (!s.PeekScoop(out ushort p, out FoodState st) || !CanTake(p, st)) return null;
@@ -434,6 +561,61 @@ namespace CatCooks.Food.Tools
             CmdSetCharge(b);
         }
 
+        private NetworkObject FindFryingPan(Ray ray, out Vector3 point)
+        {
+            point = default;
+            if (FriesAssets.Get?.Product == null && ChurrosAssets.Get?.PiecePrefab == null) return null;
+            float reach = ToolRay.Reach(_range);
+            int count = Physics.RaycastNonAlloc(ray, _hits, reach, ~0, QueryTriggerInteraction.Collide);
+            CodOilPan pan = null;
+            CodOilPan blockingPan = null;
+            float best = float.PositiveInfinity;
+            float blocker = float.PositiveInfinity;
+            for (int i = 0; i < count; i++)
+            {
+                RaycastHit hit = _hits[i];
+                Collider collider = hit.collider;
+                if (collider == null || collider.transform.IsChildOf(transform) ||
+                    collider.GetComponentInParent<PlayerInteractor>() != null) continue;
+                CodOilPan hitPan = collider.GetComponentInParent<CodOilPan>();
+                if (hitPan != null && (hitPan.CanScoopFries || hitPan.HasChurros) && hit.distance < best)
+                {
+                    pan = hitPan;
+                    best = hit.distance;
+                }
+                if (!collider.isTrigger && hit.distance < blocker &&
+                    !PotatoChipPiece.IsRawStick(collider.GetComponentInParent<FoodPiece>()))
+                {
+                    blocker = hit.distance;
+                    blockingPan = hitPan;
+                }
+            }
+
+            if (pan != null && (pan == blockingPan || best <= blocker + .07f))
+            {
+                point = pan.HasChurros && pan.TryAimChurros(ray, reach, out float oilDepth) ?
+                    ray.GetPoint(oilDepth) : ray.GetPoint(best);
+                return pan.NetworkObject;
+            }
+
+            // The oil mesh has no collider. Check its surface before the rim or floor.
+            float surfaceReach = Mathf.Min(reach, blocker + .07f);
+            pan = null;
+            foreach (Cookware vessel in Cookware.All)
+            {
+                if (vessel == null || !vessel.TryGetComponent(out CodOilPan candidate)) continue;
+                float distance;
+                bool aimed = candidate.HasChurros ? candidate.TryAimChurros(ray, surfaceReach, out distance) :
+                    candidate.TryAimFries(ray, surfaceReach, out distance);
+                if (!aimed) continue;
+                surfaceReach = distance;
+                pan = candidate;
+            }
+            if (pan == null) return null;
+            point = ray.GetPoint(surfaceReach);
+            return pan.NetworkObject;
+        }
+
         private NetworkObject FindScoopTarget(Ray ray, out Vector3 point)
         {
             point = ray.origin + ray.direction * _range;
@@ -454,7 +636,8 @@ namespace CatCooks.Food.Tools
                     best = h.distance; found = heap.NetworkObject; point = h.point; continue;
                 }
                 Cookware cw = h.collider.GetComponentInParent<Cookware>();
-                if (cw != null && !cw.IsEmpty)
+                if (cw != null && (!cw.IsEmpty ||
+                    (cw.TryGetComponent(out CodOilPan pan) && pan.CanScoopFries)))
                 {
                     best = h.distance; found = cw.NetworkObject; point = h.point;
                     // Попали в стенку/коллайдер тары — ямку ставим на поверхность содержимого по лучу.
@@ -492,6 +675,15 @@ namespace CatCooks.Food.Tools
         private void CmdSetCharge(byte c) => _chargeNet.Value = c;
 
         [ServerRpc(RequireOwnership = true)]
+        private void CmdPunctureMilk(NetworkObject target, Vector3 contact)
+        {
+            if (ServerHolder == null || target == null || (contact - transform.position).sqrMagnitude > (_range + 1.2f) * (_range + 1.2f) ||
+                !target.TryGetComponent(out CondensedMilkCan can)) return;
+            if (can.ServerTap(contact, false)) RpcScoopMark(target, contact);
+            _servingNotice.Value = can.Hint;
+        }
+
+        [ServerRpc(RequireOwnership = true)]
         private void CmdScoop(NetworkObject target, Vector3 hitPoint)
         {
             if (target == null) return;
@@ -508,8 +700,41 @@ namespace CatCooks.Food.Tools
                 return;
             }
 
+            if (TryScoopPlov(nearCw)) return;
+            if (nearCw != null && IsEmpty && nearCw.TryGetComponent(out ChurrosDoughPot dough) &&
+                dough.WantsStir && dough.ServerStir(.35f))
+            {
+                RpcScoopMark(nearCw.NetworkObject, hitPoint);
+                return;
+            }
+            if (nearCw != null && IsEmpty && nearCw.TryGetComponent(out ChurrosFinishVat finish) &&
+                finish.WantsStir() && finish.ServerStir(.35f))
+            {
+                RpcScoopMark(nearCw.NetworkObject, hitPoint);
+                return;
+            }
+            if (nearCw != null && IsEmpty && nearCw.TryGetComponent(out CodOilPan churrosPan) && churrosPan.HasChurros)
+            {
+                if (!CanLiftChurros) _servingNotice.Value = "Чуррос из масла вылавливают пустой лопатой.";
+                else if (churrosPan.ServerLiftChurro(this, hitPoint, me)) _servingNotice.Value = "";
+                return;
+            }
+            if (nearCw != null && TryScoopFries(nearCw, hitPoint)) return;
+            if (nearCw != null && ChurrosServing.Count(nearCw) > 0) return;
+            if (HasFriesLoad) return;
             int room = _capacity - _loadCount.Value;
             if (room <= 0) { if (_log) Debug.Log($"[Лопата] полная ({_loadCount.Value}/{_capacity}) — сначала выложи (ПКМ)", this); return; }
+
+            if (nearCw != null && nearCw.TryGetComponent(out TatinPan tart) && tart.HasSheet)
+            {
+                if (IsEmpty) tart.ServerTuck(hitPoint);
+                return;
+            }
+            if (nearCw != null && IsEmpty && TatinDough.IsIn(nearCw))
+            {
+                TatinDough.TryDraw(nearCw, nearCw.MouthPoint, transform.position - nearCw.MouthPoint);
+                return;
+            }
 
             // Источник (мешок): берём прямо из него, горка в горловине — только вид.
             IScoopSource src = target.GetComponent<IScoopSource>();
@@ -536,6 +761,22 @@ namespace CatCooks.Food.Tools
             Cookware cw = nearCw != null ? nearCw : CookwareLookup.Of(target, transform.position);
             if (cw != null)
             {
+                SuissaAssets suissa = SuissaAssets.Get;
+                if (suissa != null && suissa.In(cw) > 0)
+                {
+                    for (int i = 0; i < cw.ViewCount; i++)
+                    {
+                        BagView view = cw.GetView(i);
+                        if (!suissa.IsDrink(view.Product) || !CanTake(view.Product, view.State)) continue;
+                        int drink = cw.ServerTake(view.Product, room);
+                        if (drink > 0)
+                        {
+                            Load(view.Product, view.State, drink, view.Cook, 100);
+                            RpcScoopMark(cw.NetworkObject, hitPoint);
+                            return;
+                        }
+                    }
+                }
                 // Из тары берём только то, что совпадает с уже набранным.
                 int took = cw.ServerTakeTop(room, out ushort product, out FoodState state, out byte cook);
                 if (took <= 0) { if (_log) Debug.Log($"[Лопата] в «{(cw.Def != null ? cw.Def.Title : cw.name)}» нечего взять сверху", this); return; }
@@ -574,9 +815,29 @@ namespace CatCooks.Food.Tools
             if (lv != null) lv.Dent(point);
         }
 
+        private bool TryScoopFries(Cookware vessel, Vector3 hitPoint)
+        {
+            bool fromOil = vessel.TryGetComponent(out CodOilPan pan) && pan.CanScoopFries;
+            if (!fromOil && !vessel.HasCookedFries) return false;
+            if (!IsEmpty) return true;
+            ushort product;
+            FoodState state;
+            byte cook;
+            bool taken = fromOil
+                ? pan.ServerScoopFries(out product, out state, out cook)
+                : vessel.ServerTakeFries(out product, out state, out cook);
+            if (taken)
+            {
+                Load(product, state, FriesRecipe.SticksPerShovel, cook, 100);
+                RpcScoopMark(vessel.NetworkObject, hitPoint);
+            }
+            return true;
+        }
+
         private void Load(ushort product, FoodState state, int count, byte cook, byte clean)
         {
             if (count <= 0) return;
+            _servingNotice.Value = "";
             int before = _loadCount.Value;
             int total = before + count;
             _loadProduct.Value = product;
@@ -603,6 +864,7 @@ namespace CatCooks.Food.Tools
             dir.Normalize();
             Vector3 from = LaunchPoint();
             Ray ray = new Ray(origin, dir);
+            if (TryTossChurros(ray, from) || TryTossOnServingPlate(ray, from)) return;
             int n = Physics.RaycastNonAlloc(ray, _hits, _tossMaxDistance, _aimMask, QueryTriggerInteraction.Collide);
             float best = float.MaxValue;
             RaycastHit hit = default;
@@ -625,6 +887,19 @@ namespace CatCooks.Food.Tools
             int count = _loadCount.Value;
             byte cook = _loadCook.Value, clean = _loadClean.Value;
             Color tint = FoodColors.Of(FoodDatabase.Instance != null ? FoodDatabase.Instance.Get(product) : null, state);
+            if (HasPlovLoad)
+            {
+                Cookware plate = FishServingPlate.Aim(ray, _tossMaxDistance, transform);
+                TryServePlov(plate != null ? plate : any ? hit.collider.GetComponentInParent<Cookware>() : null, from, tint);
+                return;
+            }
+
+            if (HasFriesLoad)
+            {
+                Cookware tray = any ? FriesRecipe.AimedVessel(hit.collider) : null;
+                TossFries(tray, from, tint);
+                return;
+            }
 
             // Рёбра (и всё, что принимает мастерок): специи — горкой на мясо
             IScoopReceiver rcv = any ? hit.collider.GetComponentInParent<IScoopReceiver>() : null;
@@ -637,6 +912,12 @@ namespace CatCooks.Food.Tools
                     return;
                 }
                 int left = Mathf.Max(0, count - took);
+                if (left > 0 && HeapPrefab is FoodHeap excessPrefab)
+                {
+                    var excess = FoodHeap.ServerDropOnFloor(excessPrefab, product, state, left, cook, clean,
+                        point + normal * 0.02f, 0.2f, ~0);
+                    if (excess != null && excess.IsSpawned) left = 0;
+                }
                 _loadCount.Value = (byte)left;
                 if (left <= 0) { _loadClean.Value = 100; _loadCook.Value = 0; }
                 RpcTossFx(from, point, tint, false);
@@ -645,19 +926,61 @@ namespace CatCooks.Food.Tools
             }
 
             Cookware cw = any ? hit.collider.GetComponentInParent<Cookware>() : null;
+            bool salt = CodAssets.Get?.Salt?.Id == product;
+            SuissaAssets suissa = SuissaAssets.Get;
+            bool servingSuissa = suissa != null && (suissa.IsDrink(product) || product == suissa.Ice.Id);
+            if (cw == null && any && salt) cw = FriesRecipe.AimedVessel(hit.collider);
+            if (cw == null && any && servingSuissa)
+            {
+                Cookware candidate = CookwareLookup.Of(hit.collider.GetComponentInParent<NetworkObject>(), point);
+                if (candidate != null && (candidate.MouthPoint - point).sqrMagnitude <= 1f) cw = candidate;
+            }
             if (cw != null)
             {
-                int put = cw.ServerAddContent(product, state, count, cook, false);
+                if (servingSuissa && SuissaAssets.IsCup(cw))
+                {
+                    int drink = suissa.In(cw);
+                    int ice = cw.CountOf(suissa.Ice.Id);
+                    bool addingIce = product == suissa.Ice.Id;
+                    if (cw.TotalCount != drink + ice)
+                    {
+                        _servingNotice.Value = "Нужен чистый стакан.";
+                        return;
+                    }
+                    if (addingIce && drink < SuissaAssets.CupPortions)
+                    {
+                        _servingNotice.Value = "Сначала налей 4 порции лимонада.";
+                        return;
+                    }
+                    int amount = Mathf.Min(count, addingIce ? Mathf.Max(0, 2 - ice) : SuissaAssets.CupPortions - drink);
+                    if (amount <= 0)
+                    {
+                        _servingNotice.Value = addingIce ? "В стакане уже есть лёд." : "Стакан налит. Добавь лёд.";
+                        return;
+                    }
+                    int served = cw.ServerAddPinch(product, state, amount, cook, false);
+                    _loadCount.Value = (byte)(count - served);
+                    if (IsEmpty) { _loadClean.Value = 100; _loadCook.Value = 0; }
+                    _servingNotice.Value = "";
+                    if (addingIce) RpcTossFx(from, cw.MouthPoint, tint, true);
+                    else RpcSmallPour(from, cw.MouthPoint, tint);
+                    return;
+                }
+                bool seasonFries = salt && FriesServingPortion.On(cw) != null;
+                if (seasonFries && cw.TryGetComponent(out KroshkaPlate serving) && serving.InUse) return;
+                int put = cw.ServerAddContent(product, state, count, cook, spillOverflow: true);
                 if (put <= 0)
                 {
                     if (_log) Debug.Log($"[Лопата] «{(cw.Def != null ? cw.Def.Title : cw.name)}» полная — не влезло", this);
                     return;
                 }
-                int rest = Mathf.Max(0, count - put);
-                _loadCount.Value = (byte)Mathf.Min(rest, 255);
-                if (rest <= 0) { _loadClean.Value = 100; _loadCook.Value = 0; }
+                if (put < count) cw.ServerSpillOver(product, state, count - put, cook);
+                _loadCount.Value = 0;
+                _loadClean.Value = 100;
+                _loadCook.Value = 0;
                 cw.ServerAgitate(0.1f);
-                RpcTossFx(from, cw.MouthPoint, tint, true);
+                if (suissa != null && suissa.IsDrink(product)) RpcSmallPour(from, cw.MouthPoint, tint);
+                else RpcTossFx(from, cw.MouthPoint, tint, true);
                 if (_log) Debug.Log($"[Лопата] бросок в «{(cw.Def != null ? cw.Def.Title : cw.name)}»: {put} порц.", this);
                 return;
             }
@@ -685,7 +1008,108 @@ namespace CatCooks.Food.Tools
             if (_log) Debug.Log($"[Лопата] бросок на пол: {count} порц.", this);
         }
 
-        /// <summary>След броска: струйка/облачко от лопаты к точке (вид, у всех).</summary>
+        private bool TryTossChurros(Ray ray, Vector3 from)
+        {
+            if (!HasChurrosCondiment || ServerHolder == null ||
+                !((ray.origin - ServerHolder.transform.position).sqrMagnitude <= 16f)) return false;
+            Cookware plate = FishServingPlate.Aim(ray, _tossMaxDistance, transform, forChurros: true);
+            if (plate == null) return false;
+            int put = ChurrosServing.ServerTop(plate, _loadProduct.Value, _loadCount.Value, _loadCook.Value, out string issue);
+            _servingNotice.Value = issue ?? "";
+            if (put > 0)
+            {
+                _loadCount.Value -= (byte)put;
+                FoodState state = (FoodState)_loadState.Value;
+                ProductDef product = FoodDatabase.Instance != null ? FoodDatabase.Instance.Get(_loadProduct.Value) : null;
+                if (ChurrosFinishAssets.Get?.OwnsDip(_loadProduct.Value) == true)
+                    RpcSmallPour(from, plate.MouthPoint, new Color(.41f, .22f, .13f, 1f));
+                else RpcTossFx(from, plate.MouthPoint, FoodColors.Of(product, state), true);
+                if (IsEmpty) { _loadClean.Value = 100; _loadCook.Value = 0; }
+            }
+            return true;
+        }
+
+        [ObserversRpc]
+        private void RpcSmallPour(Vector3 from, Vector3 to, Color color)
+        {
+            Vector3 direction = to - from;
+            if (direction.sqrMagnitude < .0001f) return;
+            direction.Normalize();
+            for (int i = 1; i <= 4; i++)
+                LiquidFx.Splash(Vector3.Lerp(from, to, i / 5f), direction, color, 2, .027f, 1.15f);
+            LiquidFx.Splash(to + Vector3.up * .016f, Vector3.up, color, 4, .024f, .7f);
+        }
+
+        private bool TryTossOnServingPlate(Ray ray, Vector3 from)
+        {
+            if ((!HasFriesLoad && !HasServingSalt) || ServerHolder == null ||
+                (ray.origin - ServerHolder.transform.position).sqrMagnitude > 16f) return false;
+            Cookware plate = FishServingPlate.Aim(ray, _tossMaxDistance, transform);
+            if (plate == null) return false;
+
+            var db = FoodDatabase.Instance;
+            ProductDef product = db != null ? db.Get(_loadProduct.Value) : null;
+            Color tint = FoodColors.Of(product, (FoodState)_loadState.Value);
+            if (HasFriesLoad) TossFries(plate, from, tint);
+            else
+            {
+                string issue = FishServingPlate.PlacementIssue(plate);
+                if (issue == null && FriesServingPortion.On(plate) == null) issue = "Сначала положи фри на тарелку.";
+                if (issue == null)
+                {
+                    int put = plate.ServerAddPinch(_loadProduct.Value, (FoodState)_loadState.Value, _loadCount.Value, _loadCook.Value);
+                    _loadCount.Value -= (byte)put;
+                    if (IsEmpty) { _loadClean.Value = 100; _loadCook.Value = 0; }
+                    RpcTossFx(from, plate.MouthPoint, tint, true);
+                }
+                _servingNotice.Value = issue ?? "";
+            }
+            return true;
+        }
+
+        private void TossFries(Cookware vessel, Vector3 from, Color color)
+        {
+            if (vessel == null || !vessel.IsServerInitialized || _loadCount.Value != FriesRecipe.SticksPerShovel)
+            {
+                _servingNotice.Value = "Наведи лопату на обеденную тарелку или чистую тару.";
+                return;
+            }
+            if (vessel.TryGetComponent(out PotLidSocket lid) && lid.HasLid)
+            {
+                _servingNotice.Value = "Сначала сними крышку.";
+                return;
+            }
+
+            FoodState state = (FoodState)_loadState.Value;
+            if (CodFillet.IsServingPlate(vessel))
+            {
+                string issue = FriesServingPortion.TryServe(vessel, state, _loadCook.Value);
+                if (issue != null)
+                {
+                    _servingNotice.Value = issue;
+                    return;
+                }
+            }
+            else
+            {
+                if (vessel.GetComponent<CodOilPan>() != null || vessel.FreeSpace < FriesRecipe.SticksPerShovel ||
+                    vessel.HasLoosePieces || vessel.TotalCount != vessel.CountOf(_loadProduct.Value))
+                {
+                    _servingNotice.Value = "Нужна чистая тара с местом для шести брусков.";
+                    return;
+                }
+                int put = vessel.ServerAddContent(_loadProduct.Value, state, _loadCount.Value, _loadCook.Value, false);
+                if (put != FriesRecipe.SticksPerShovel) return;
+            }
+
+            _servingNotice.Value = "";
+            _loadCount.Value = 0;
+            _loadClean.Value = 100;
+            _loadCook.Value = 0;
+            RpcTossFx(from, vessel.MouthPoint, color, true);
+        }
+
+        /// <summary>Струйка или облачко от лопаты к точке.</summary>
         [ObserversRpc]
         private void RpcTossFx(Vector3 from, Vector3 to, Color color, bool intoCookware)
         {
@@ -729,6 +1153,7 @@ namespace CatCooks.Food.Tools
 
         private void Throw(Vector3 from, Vector3 velocity)
         {
+            if (HasFriesLoad) return;
             // кубик бисквита из рогатки — летит кубиком (на тарелку попадёт — тарелка проглотит)
             if (SpongePiece.TryGetPrefab(_loadProduct.Value, out GameObject piecePrefab))
             {
@@ -768,6 +1193,9 @@ namespace CatCooks.Food.Tools
         public override void ServerOnDrop(PlayerHand hand, Vector3 tossDirection, float force = 0f)
         {
             _chargeNet.Value = 0;
+            _plovVessel.Value = null;
+            EndPlovInput(false);
+            _servingNotice.Value = "";
             _look.Release();
             base.ServerOnDrop(hand, tossDirection, force);
         }
@@ -777,6 +1205,7 @@ namespace CatCooks.Food.Tools
             _look.Pose(handAnchor);
             // Базовая поза в руке — от PickupItem (его Hold Offset), к ней — наше движение.
             base.UpdateHeldPose(handAnchor);
+            if (SetPlovPose(handAnchor)) return;
             if (_stroke.Active) { _stroke.Pose(transform, 0.04f); return; }   // растираешь — мастерок по мясу
             Vector3 pos = transform.position;
             Quaternion rot = transform.rotation;

@@ -69,12 +69,17 @@ namespace CatCooks.Food.Tools
         private readonly RaycastHit[] _hits = new RaycastHit[16];
 
         private bool HasLiquid => _infinite || _left.Value > 0;
+        private CondensedMilkCan _sealedCan;
+        internal int CanContents => _left.Value;
+        internal bool IsCookingOil => CodAssets.IsVegetableOil(_product);
+        internal int StockCapacity => Mathf.Max(1, _capacity);
         private Transform Spout => _spout != null ? _spout : transform;
         private Color StreamColor => _color.a > 0.01f ? _color : (_product != null ? _product.BaseColor : new Color(0.95f, 0.92f, 0.75f));
 
         protected override void Awake()
         {
             base.Awake();
+            TryGetComponent(out _sealedCan);
             _canPickup = true;
             if (_spout == null) _spout = MakeSpout();
         }
@@ -83,6 +88,20 @@ namespace CatCooks.Food.Tools
         {
             base.OnStartServer();
             _left.Value = (ushort)Mathf.Clamp(_capacity, 0, ushort.MaxValue);
+        }
+
+        internal void ApplySupplyStock(int portions)
+        {
+            _infinite = false;
+            _capacity = Mathf.Clamp(portions, 1, ushort.MaxValue);
+        }
+
+        internal int ServerTakeFromCan(int count)
+        {
+            if (!IsServerInitialized || count <= 0) return 0;
+            int taken = Mathf.Min(count, _left.Value);
+            _left.Value = (ushort)(_left.Value - taken);
+            return taken;
         }
 
         private void OnDestroy()
@@ -105,6 +124,7 @@ namespace CatCooks.Food.Tools
 
         private void OwnerInput()
         {
+            if (_sealedCan != null && !_sealedCan.CanPour) return;
             if (!_pouring.Value) _aimCw = AimCookware();
             if (Input.GetMouseButtonDown(1) && !_pouring.Value)
             {
@@ -113,11 +133,21 @@ namespace CatCooks.Food.Tools
             }
         }
 
+        private bool IsCodSauce => _product != null && _product.Id == CodAssets.Get?.Sauce?.Id;
+
         private Cookware AimCookware()
         {
             Camera cam = Camera.main;
             if (cam == null) return null;
-            int n = Physics.RaycastNonAlloc(cam.transform.position, cam.transform.forward, _hits, _reach, _aimMask,
+            bool oil = IsCookingOil;
+            if (IsCodSauce)
+            {
+                Cookware plate = FishServingPlate.Aim(cam.ViewportPointToRay(new Vector3(.5f, .5f, 0f)),
+                    ToolRay.Reach(_reach), transform);
+                if (plate != null) return plate;
+            }
+            float range = oil ? ToolRay.Reach(_reach) : _reach;
+            int n = Physics.RaycastNonAlloc(cam.transform.position, cam.transform.forward, _hits, range, _aimMask,
                                             QueryTriggerInteraction.Collide);
             float best = float.MaxValue;
             Cookware res = null;
@@ -126,7 +156,8 @@ namespace CatCooks.Food.Tools
                 if (_hits[i].transform.IsChildOf(transform)) continue;
                 if (_hits[i].collider.GetComponentInParent<PlayerInteractor>() != null) continue;
                 Cookware cw = _hits[i].collider.GetComponentInParent<Cookware>();
-                if (cw == null || _hits[i].distance >= best) continue;
+                if (cw == null || _hits[i].distance >= best ||
+                    (_hits[i].distance > _reach && !cw.TryGetComponent(out CodOilPan _))) continue;
                 best = _hits[i].distance; res = cw;
             }
             return res;
@@ -135,7 +166,7 @@ namespace CatCooks.Food.Tools
         [ServerRpc(RequireOwnership = true)]
         private void CmdDose(NetworkObject target)
         {
-            if (_pouring.Value || !HasLiquid || _product == null) return;
+            if (_pouring.Value || !HasLiquid || _product == null || (_sealedCan != null && !_sealedCan.CanPour)) return;
             _target.Value = target;
             _pouring.Value = true;
             _doseT = 0f;
@@ -157,31 +188,60 @@ namespace CatCooks.Food.Tools
             if (!_delivered && _doseT >= _doseSeconds * 0.75f)
             {
                 _delivered = true;
-                int n = 0;
-                for (int i = 0; i < _portionsPerDose && HasLiquid; i++)
+                Cookware vessel = ResolveTarget();
+                bool fillsCodPan = vessel != null && IsCookingOil && vessel.TryGetComponent(out CodOilPan _);
+                int dose = fillsCodPan ? Mathf.Min(vessel.FreeSpace, FoodUnits.Bucket) : _portionsPerDose;
+                int taken = _infinite ? dose : Mathf.Min(dose, _left.Value);
+                bool ontoServing = IsCodSauce && CodFillet.IsServingPlate(vessel);
+                if (ontoServing)
                 {
-                    n++;
-                    if (!_infinite && _left.Value > 0) _left.Value = (ushort)(_left.Value - 1);
+                    if (CodFillet.ServerSeason(vessel, _product, taken) && !_infinite)
+                        _left.Value = (ushort)(_left.Value - taken);
                 }
-                Deliver(n);
+                else
+                {
+                    if (!_infinite) _left.Value = (ushort)(_left.Value - taken);
+                    Deliver(vessel, taken);
+                }
             }
             if (_doseT >= _doseSeconds) _pouring.Value = false;
         }
 
-        private void Deliver(int portions)
+        private Cookware ResolveTarget()
         {
-            if (portions <= 0) return;
-            Cookware cw = null;
             if (_target.Value != null)
             {
                 Cookware t = CookwareLookup.Of(_target.Value, Spout.position);
-                if (t != null && Vector3.Distance(t.MouthPoint, Spout.position) < Mathf.Max(1.5f, _aboveMouth * 4f)) cw = t;
+                if (t != null && IsCodSauce && CodFillet.IsServingPlate(t))
+                {
+                    float reach = ToolRay.Reach(_reach) + 1f;
+                    return ServerHolder != null && (t.MouthPoint - ServerHolder.transform.position).sqrMagnitude <= reach * reach
+                        ? t : null;
+                }
+                if (t != null && _sealedCan != null && ServerHolder != null &&
+                    (t.MouthPoint - ServerHolder.transform.position).sqrMagnitude <= (_reach + 1f) * (_reach + 1f))
+                    return t;
+                if (t != null && Vector3.Distance(t.MouthPoint, Spout.position) < Mathf.Max(1.5f, _aboveMouth * 4f))
+                    return t;
             }
-            if (cw == null && Trace(out Vector3 point, out Cookware direct))
-                cw = direct != null ? direct : NearestCookware(point);
+            return Trace(out Vector3 point, out Cookware direct) ?
+                (direct != null ? direct : NearestCookware(point)) : null;
+        }
+
+        private void Deliver(Cookware cw, int portions)
+        {
+            if (portions <= 0) return;
             if (cw == null)
             {
+                if (_sealedCan != null && LiquidPuddle.DefaultPrefab is LiquidPuddle puddle && Trace(out Vector3 spill, out _))
+                    LiquidPuddle.ServerAddAt(puddle, _product.Id, spill, portions);
                 if (_log) Debug.Log($"[Банка] {_product.Title} мимо тары", this);
+                return;
+            }
+            if (CodFillet.ServerSeason(cw, _product, portions)) return;
+            if (_sealedCan != null)
+            {
+                cw.ServerAddContent(_product.Id, FoodState.Poured, portions, 0, true);
                 return;
             }
             cw.ServerAddPinch(_product.Id, _product.StartState, portions, 0);
@@ -266,7 +326,9 @@ namespace CatCooks.Food.Tools
             Vector3 camFwd = cam != null ? cam.transform.forward : transform.forward;
             Cookware aimCw = _pouring.Value ? (_doseCw != null ? _doseCw : TargetCw()) : _aimCw;
             Vector3 aimPos;
-            if (aimCw != null) aimPos = aimCw.MouthPoint + Vector3.up * _aboveMouth;
+            CodFillet fish = IsCodSauce ? CodFillet.On(aimCw) : null;
+            if (fish != null) aimPos = fish.transform.position + Vector3.up * _aboveMouth;
+            else if (aimCw != null) aimPos = aimCw.MouthPoint + Vector3.up * _aboveMouth;
             else if (cam != null) aimPos = cam.transform.position + camFwd * _freeDistance + Vector3.down * 0.15f;
             else aimPos = transform.position;
 

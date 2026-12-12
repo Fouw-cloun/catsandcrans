@@ -221,6 +221,7 @@ namespace CatCooks.Food
                 case CookStepKind.Burn: return "пригорает (сильный огонь)";
                 case CookStepKind.SimmerStir: return "варить помешивая";
                 case CookStepKind.Pound: return "отбить кувалдой";
+                case CookStepKind.KvassMix: return "смешать сусло в барабане";
                 default: return k.ToString();
             }
         }

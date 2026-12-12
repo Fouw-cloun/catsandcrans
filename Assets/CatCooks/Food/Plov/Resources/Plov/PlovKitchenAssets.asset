@@ -1,0 +1,30 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 44f962f61263502983dd8b73f0049cae, type: 3}
+  m_Name: PlovKitchenAssets
+  m_EditorClassIdentifier: Assembly-CSharp::CatCooks.Food.PlovKitchenAssets
+  Rice: {fileID: 11400000, guid: 0fe0e388f94cd6749a04fcd02b9fa1d7, type: 2}
+  CleanRice: {fileID: 11400000, guid: d226e5403bd0526458b59a90fde13118, type: 2}
+  Water: {fileID: 11400000, guid: 6b6c5084bdb55ae4ca6130c1dc6c0e21, type: 2}
+  DirtyWater: {fileID: 11400000, guid: 1eca3af62ec383940a9c427bb4a36f72, type: 2}
+  Fat: {fileID: 11400000, guid: 0af19b4f45caed946a90436a6abf5de4, type: 2}
+  Oil: {fileID: 11400000, guid: 0a9a53a047f78ec44b30df2c79758a2d, type: 2}
+  Butter: {fileID: 11400000, guid: 937a21879cdc07442baec95c58d5e01e, type: 2}
+  Beef: {fileID: 11400000, guid: 4019d943db29734459bbdc1dcec0c9a1, type: 2}
+  BeefStrips: {fileID: 11400000, guid: 483d6d0cb2195fd47a5e50843f827dba, type: 2}
+  Onion: {fileID: 11400000, guid: 507aa0effe0ea4545af40432ea46cd28, type: 2}
+  Carrot: {fileID: 11400000, guid: 8e403ee76ba1d0f45bf63bc0059df9b1, type: 2}
+  Garlic: {fileID: 11400000, guid: a1743821896a2cc46a0a7af1b11bef21, type: 2}
+  Zira: {fileID: 11400000, guid: 3811362356c9d064ea7d9170df22a0fd, type: 2}
+  Barberry: {fileID: 11400000, guid: 2da4819b86990624f99885ad8662097e, type: 2}
+  Salt: {fileID: 11400000, guid: 0231f5b8db8dfe94d8bcdbbce6dbe7a8, type: 2}
+  Plov: {fileID: 11400000, guid: c93efe5acff1b3b4995d6616ef2555fd, type: 2}

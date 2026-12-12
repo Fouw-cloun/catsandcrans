@@ -23,7 +23,7 @@ namespace FishySteamworks.Client
         /// <summary>
         /// Socket to use.
         /// </summary>
-        private HSteamNetConnection _socket;
+        private HSteamNetConnection _socket = HSteamNetConnection.Invalid;
         /// <summary>
         /// Thread used to check for timeout.
         /// </summary>
@@ -145,19 +145,13 @@ namespace FishySteamworks.Client
             if (_timeoutThread != null && _timeoutThread.IsAlive)
                 _timeoutThread.Abort();
 
-            /* Try to close the socket before exiting early
-            * We never want to leave sockets open. */
-            if (_socket != HSteamNetConnection.Invalid)
+            HSteamNetConnection socket = _socket;
+            _socket = HSteamNetConnection.Invalid;
+            _onLocalConnectionStateCallback?.Dispose();
+            _onLocalConnectionStateCallback = null;
+            if (socket != HSteamNetConnection.Invalid && Transport is FishySteamworks steam && steam.IsNetworkAccessAvailable())
             {
-                //Reset callback.
-                if (_onLocalConnectionStateCallback != null)
-                {
-                    _onLocalConnectionStateCallback.Dispose();
-                    _onLocalConnectionStateCallback = null;
-                }
-
-                SteamNetworkingSockets.CloseConnection(_socket, 0, string.Empty, false);
-                _socket = HSteamNetConnection.Invalid;
+                SteamNetworkingSockets.CloseConnection(socket, 0, string.Empty, false);
             }
 
             if (base.GetLocalConnectionState() == LocalConnectionState.Stopped || base.GetLocalConnectionState() == LocalConnectionState.Stopping)

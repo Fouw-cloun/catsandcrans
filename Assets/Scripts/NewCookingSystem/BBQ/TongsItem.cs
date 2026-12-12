@@ -25,9 +25,18 @@ namespace CatCooks.Food
         private readonly SyncVar<NetworkObject> _holding = new SyncVar<NetworkObject>(null);
         private Quaternion _jawARest, _jawBRest;
         private float _jaw;
+        private readonly SyncVar<string> _fishNotice = new(string.Empty);
+        private CodFillet HeldFish() => _holding.Value != null ? _holding.Value.GetComponent<CodFillet>() : null;
+        internal string CodHint()
+        {
+            var fish = HeldFish();
+            return fish != null ? fish.Hint() + (string.IsNullOrEmpty(_fishNotice.Value) ? "" : "\n" + _fishNotice.Value) : null;
+        }
 
         public Transform Tip => _tip != null ? _tip : transform;
         public bool Holding => _holding.Value != null;
+        internal bool HoldingCod => HeldFish() != null;
+        internal float FishReach => ToolRay.Reach(_reach);
 
         protected override void Awake()
         {
@@ -56,6 +65,18 @@ namespace CatCooks.Food
         /// <summary>ЛКМ: перевернуть рёбра / поставить взятые.</summary>
         public override void ServerPrimaryUse(UseContext ctx)
         {
+            CodFillet fish = HeldFish();
+            if (fish != null)
+            {
+                CodAssets.Aim(ctx, transform, FishReach, out RaycastHit target);
+                Cookware plate = ctx.Hand != null && (ctx.Origin - ctx.Hand.transform.position).sqrMagnitude <= 16f &&
+                    ctx.Direction.sqrMagnitude > .5f && fish.ReadyToPlate
+                    ? FishServingPlate.Aim(new Ray(ctx.Origin, ctx.Direction.normalized), FishReach, transform, fish.transform)
+                    : null;
+                _fishNotice.Value = fish.ServerUseTongs(this, target, plate) ?? "";
+                if (!fish.IsHeldBy(this)) _holding.Value = null;
+                return;
+            }
             RibsRack held = HeldRack();
             if (held != null)
             {
@@ -77,6 +98,29 @@ namespace CatCooks.Food
         /// <summary>ПКМ: взять / отпустить.</summary>
         public override void ServerSecondaryUse(UseContext ctx)
         {
+            CodFillet fish = HeldFish();
+            if (fish != null)
+            {
+                fish.ServerRelease();
+                _holding.Value = null;
+                _fishNotice.Value = "";
+                return;
+            }
+            if (!Holding && CodAssets.Aim(ctx, transform, FishReach, out RaycastHit target))
+            {
+                CodFillet aimed = target.collider.GetComponentInParent<CodFillet>();
+                if (aimed == null && target.collider.GetComponentInParent<CodOilPan>() is CodOilPan pan)
+                    aimed = pan.ServerAimAtFillet(ctx, target, FishReach);
+                if (aimed != null)
+                {
+                    if (aimed.ServerGrab(this))
+                    {
+                        _holding.Value = aimed.NetworkObject;
+                        _fishNotice.Value = "";
+                    }
+                    return;
+                }
+            }
             RibsRack held = HeldRack();
             if (held != null)
             {
@@ -101,9 +145,24 @@ namespace CatCooks.Food
 
         public override void ServerOnDrop(PlayerHand hand, Vector3 tossDirection, float force = 0f)
         {
+            ReleaseFish();
             RibsRack held = HeldRack();
             if (held != null) { held.ServerRelease(); _holding.Value = null; }
             base.ServerOnDrop(hand, tossDirection, force);
+        }
+
+        public override void ServerReleaseOrphan()
+        {
+            ReleaseFish();
+            base.ServerReleaseOrphan();
+        }
+
+        private void ReleaseFish()
+        {
+            if (!(HeldFish() is CodFillet fish)) return;
+            fish.ServerRelease();
+            _holding.Value = null;
+            _fishNotice.Value = "";
         }
 
         private void LateUpdate()

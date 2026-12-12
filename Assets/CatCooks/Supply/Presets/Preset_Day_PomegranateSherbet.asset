@@ -1,0 +1,40 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a84abaeba55425d47ae73643551a223e, type: 3}
+  m_Name: Preset_Day_PomegranateSherbet
+  m_EditorClassIdentifier: Assembly-CSharp::CatCooks.Food.Supply.SupplyPreset
+  Title: "\u0413\u0440\u0430\u043D\u0430\u0442\u043E\u0432\u044B\u0439 \u0448\u0435\u0440\u0431\u0435\u0442"
+  Course: 2
+  IsDessert: 0
+  InMenu: 0
+  Portions: 12
+  ScaleTestByPlayers: 0
+  BaseServings: 3
+  ReservePercent: 0
+  LimitedStock: 1
+  Lines:
+  - Product: {fileID: 11400000, guid: 2b5c7ad830f39fb4da90694fda0322d3, type: 2}
+    Amount: 2
+    Unit: 0
+    Note: "\u0420\u0430\u0441\u043F\u0438\u043B\u0438\u0442\u044C \u043F\u043E\u043F\u043E\u043B\u0430\u043C
+      \u0438 \u0434\u0430\u0432\u0438\u0442\u044C \u0432 \u0440\u044E\u043C\u043A\u0435"
+  - Product: {fileID: 11400000, guid: 2ede0d439b882e94f8ec1c731feab443, type: 2}
+    Amount: 2
+    Unit: 1
+    Note: "\u0412 \u0433\u0440\u0430\u043D\u0430\u0442\u043E\u0432\u044B\u0439 \u0441\u043E\u043A"
+  - Product: {fileID: 11400000, guid: 6aad0549ad1c9f545a18a02b31615465, type: 2}
+    Amount: 2
+    Unit: 0
+    Note: "\u0420\u0430\u0437\u0431\u0438\u0442\u044C \u043F\u0430\u043B\u043E\u0447\u043A\u0438
+      \u0432 \u043F\u043E\u0440\u043E\u0448\u043E\u043A, \u0434\u043E\u0431\u0430\u0432\u043B\u044F\u0442\u044C
+      \u043F\u043E \u0440\u0435\u0446\u0435\u043F\u0442\u0443"
+  Sides: []

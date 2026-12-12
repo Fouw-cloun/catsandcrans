@@ -55,11 +55,13 @@ namespace CatCooks.Food
         private readonly SyncVar<NetworkObject> _plate = new SyncVar<NetworkObject>();
         private readonly SyncVar<Vector3> _plateLocal = new SyncVar<Vector3>();
         private readonly SyncVar<Quaternion> _plateRot = new SyncVar<Quaternion>();
+        private readonly SyncVar<Vector3> _plateBaseScale = new SyncVar<Vector3>();
 
         /// <summary>v182: все картофелины (тарелки ищут свои).</summary>
         public static readonly List<KroshkaPotato> All = new List<KroshkaPotato>();
         private Collider[] _cols;
         private bool _colsOff;
+        private bool _scaledForServing;
 
         private FoodPiece _food;
         private Rigidbody _rb;
@@ -108,6 +110,7 @@ namespace CatCooks.Food
         public FoodPiece Food => _food;
         /// <summary>v182: тарелка, на которой лежит (NetworkObject тарелки) или null.</summary>
         public NetworkObject PlateNob => _plate.Value;
+        internal int ServingSlot { get; private set; } = -1;
 
         /// <summary>Пила режет НАДРЕЗ (а не кружки): картошка печёная.</summary>
         public bool WantsCut
@@ -143,6 +146,13 @@ namespace CatCooks.Food
         {
             base.OnStartNetwork();
             RefreshLook();
+        }
+
+        public override void OnStopNetwork()
+        {
+            RestoreServingScale();
+            ServingSlot = -1;
+            base.OnStopNetwork();
         }
 
         // ───────────────────────── сервер: надрез ─────────────────────────
@@ -279,7 +289,7 @@ namespace CatCooks.Food
 
         // ───────────────────────── мастерок: бросок масла и сыра (сервер) ─────────────────────────
 
-        /// <summary>ПКМ мастерком с маслом / тёртым сыром по раскрытой картошке — берём 1 порцию, остальное остаётся в мастерке.</summary>
+        /// <summary>ПКМ мастерком с маслом или тёртым сыром высыпает набранное по раскрытой картошке.</summary>
         public int ServerReceiveScoop(ushort product, FoodState state, int count, Vector3 point, Vector3 normal, out string why)
         {
             why = null;
@@ -291,22 +301,22 @@ namespace CatCooks.Food
 
             if (s_butter != null && product == s_butter.Id)
             {
-                _butter.Value = (byte)Mathf.Min(255, _butter.Value + 1);
+                _butter.Value = (byte)Mathf.Min(255, _butter.Value + count);
                 if (_butter.Value > KR.MaxButter) { _flags.Value = (byte)(_flags.Value | FlagOily); Say($"✖ масла {_butter.Value} — «{KR.Oily}», плывёт"); }
                 else Say(_butter.Value == 1 ? "масло в мякоти — ПКМ мастерком: размять (3 раза)" : $"масла {_butter.Value} порции — хватит");
                 Check();
-                return 1;
+                return count;
             }
             if (s_cheese != null && product == s_cheese.Id)
             {
                 if (state != FoodState.Grated) { why = "сыр нужен ТЁРТЫЙ: дольку — в измельчитель"; return 0; }
-                _cheese.Value = (byte)Mathf.Min(255, _cheese.Value + 1);
+                _cheese.Value = (byte)Mathf.Min(255, _cheese.Value + count);
                 bool hot = Time.time - _hotAt <= KR.HotSeconds;
                 if (!hot) { _flags.Value = (byte)(_flags.Value | FlagCold); Say($"✖ картошка остыла — «{KR.ColdCheese}» (начинять горячей, сразу из духовки)"); }
                 else Say("сыр на горячей мякоти — плавится");
                 if (!Mashed) _flags.Value = (byte)(_flags.Value | FlagCheeseBeforeMash);
                 Check();
-                return 1;
+                return count;
             }
             why = "в мастерке не масло и не тёртый сыр — в крошку-картошку это не кладут";
             return 0;
@@ -367,9 +377,23 @@ namespace CatCooks.Food
         {
             if (_food == null || _food.IsConsumed || _rb == null) { _mode = ModeFree; return; }
             PlayerHand hand = _food.ServerHolder;
-            if (hand != null) { _lastHand = hand; _mode = ModeHeld; if (_plate.Value != null) _plate.Value = null; return; }
+            if (hand != null)
+            {
+                _lastHand = hand;
+                _mode = ModeHeld;
+                if (_plate.Value != null) { RestoreServingScale(); _plate.Value = null; }
+                ServingSlot = -1;
+                return;
+            }
             if (_plate.Value != null) { _mode = ModePlated; return; }             // на тарелке — едет с ней (LateUpdate)
-            if (_mode == ModePlated) { _mode = ModeFree; _rb.isKinematic = false; StartSettle(); return; }   // тарелку убрали
+            if (_mode == ModePlated)
+            {
+                RestoreServingScale();
+                ServingSlot = -1;
+                _rb.isKinematic = false;
+                StartSettle();
+                return;
+            }
             if (!IsKroshka || _food.IsStacked || Carried() || KroshkaOvenNests.IsPinnedAnywhere(_food))
             {
                 _lastHand = null; _mode = ModeFree; return;
@@ -423,6 +447,11 @@ namespace CatCooks.Food
         /// <summary>Отпустил G — картошка встаёт перед котом надрезом вверх, вдоль взгляда.</summary>
         private bool PlaceInFront(PlayerHand hand)
         {
+            if (hand.ServerAimFresh && (_done.Value || _open.Value))
+            {
+                Cookware aimed = ShashlikPlate.AimedPlate(hand.ServerAimOrigin, hand.ServerAimDir, ToolRay.Reach(3f), transform);
+                if (aimed != null && PlaceOnPlate(KroshkaPlate.GetOrAdd(aimed))) return true;
+            }
             Vector3 eye = PhysicsStability.EyeOf(hand);
             if (eye == Vector3.zero) return false;
             Transform root = hand.transform.root;
@@ -438,11 +467,11 @@ namespace CatCooks.Food
             if (_done.Value || _open.Value)                                      // v182: тарелка рядом — кладём НА неё
             {
                 KroshkaPlate plate = KroshkaPlate.Near(top, 0.55f, eye.y);
-                if (plate != null && PlaceOnPlate(plate, dir)) return true;
+                if (plate != null && PlaceOnPlate(plate)) return true;
             }
             if (!FirstHit(top, Vector3.down, 3f, root, out RaycastHit floor)) return false;
             KroshkaPlate under = floor.collider != null ? floor.collider.GetComponentInParent<KroshkaPlate>() : null;
-            if (under != null && PlaceOnPlate(under, dir)) return true;
+            if (under != null && PlaceOnPlate(under)) return true;
             Place(floor.point, dir);
             return true;
         }
@@ -459,7 +488,7 @@ namespace CatCooks.Food
             if (FirstHit(c + Vector3.up * 0.25f, Vector3.down, 1.2f, null, out RaycastHit floor))
             {
                 KroshkaPlate under = floor.collider != null ? floor.collider.GetComponentInParent<KroshkaPlate>() : null;   // v182: долетела до тарелки
-                if (under != null && PlaceOnPlate(under, along)) return;
+                if (under != null && PlaceOnPlate(under)) return;
                 Place(floor.point, along);
             }
             else StartSettle();                                                  // под ней пусто — пусть падает дальше
@@ -471,6 +500,11 @@ namespace CatCooks.Food
             if (_alongX) rot = rot * Quaternion.Euler(0f, -90f, 0f);             // длинная ось X — тоже вдоль взгляда
             Vector3 bottom = Vector3.Scale(transform.lossyScale, new Vector3(_lc.x, _lc.y - _le.y, _lc.z));
             Vector3 pos = point + Vector3.up * 0.003f - rot * bottom;
+            PlacePose(pos, rot);
+        }
+
+        private void PlacePose(Vector3 pos, Quaternion rot)
+        {
             if (!_rb.isKinematic) { _rb.linearVelocity = Vector3.zero; _rb.angularVelocity = Vector3.zero; }
             _rb.isKinematic = true;
             _rb.position = pos;
@@ -480,23 +514,59 @@ namespace CatCooks.Food
             _supportAt = Time.time + 0.4f;
         }
 
-        /// <summary>v182: на свободное место тарелки, надрезом вверх; дальше едет с тарелкой.</summary>
-        private bool PlaceOnPlate(KroshkaPlate plate, Vector3 flatAlong)
+        /// <summary>v184: ЛКМ готовой картошкой по тарелке кладёт гарнир надрезом вверх.</summary>
+        internal bool ServerServeHeld(UseContext ctx)
+        {
+            if (!base.IsServerInitialized || !(_done.Value || _open.Value) || ctx.Hand == null || ctx.Hand.HeldItem != _food) return false;
+            Cookware aimed = ShashlikPlate.AimedPlate(ctx.Origin, ctx.Direction, ToolRay.Reach(3f), transform);
+            if (aimed == null) return false;
+            KroshkaPlate plate = KroshkaPlate.GetOrAdd(aimed);
+            if (!plate.CanServe()) { Tell(ctx.Hand.Owner, "поставь свободную тарелку на стол"); return true; }
+            if (plate.FreePotatoSlot(this) < 0) { Tell(ctx.Hand.Owner, $"на тарелке уже {KR.PotatoesPerServing} картофелины"); return true; }
+            ctx.Hand.ServerDrop(ctx.Direction);
+            PlaceOnPlate(plate);
+            return true;
+        }
+
+        private bool PlaceOnPlate(KroshkaPlate plate)
         {
             NetworkObject nob = plate.Net;
-            if (nob == null) return false;
-            Vector3 spot = plate.FreeSpot(this);
-            Vector3 surface = spot;
-            if (FirstHit(spot + Vector3.up * 0.3f, Vector3.down, 0.6f, null, out RaycastHit h) &&
-                h.collider != null && h.collider.GetComponentInParent<KroshkaPlate>() == plate) surface = h.point;
-            Place(surface, flatAlong);
+            if (_rb == null || !plate.CanServe()) return false;
+            int slot = plate.FreePotatoSlot(this);
+            if (slot < 0) return false;
+
+            RestoreServingScale();
+            Quaternion frame = plate.ServingRotation();
+            Quaternion angle = Quaternion.Euler(0f, (slot == 0 ? 80f : 100f) - (_alongX ? 90f : 0f), 0f);
+            float radius = plate.Radius();
+            Bounds bounds = KroshkaPlate.ServingBounds(transform, angle);
+            float fitX = radius * 0.70f / Mathf.Max(0.001f, bounds.size.x);
+            float fitZ = radius * 0.55f / Mathf.Max(0.001f, bounds.size.z);
+            float scale = Mathf.Min(1f, Mathf.Min(fitX, fitZ));
+            Vector3 spot = plate.Surface(plate.PotatoSpot(slot, frame, radius));
+            Vector3 bottom = new Vector3(bounds.center.x, bounds.min.y, bounds.center.z);
+            _plateBaseScale.Value = transform.localScale;
+            transform.localScale *= scale;
+            _scaledForServing = true;
+            PlacePose(spot + frame * (Vector3.up * 0.003f - bottom * scale), frame * angle);
             Transform pt = nob.transform;
             _plateLocal.Value = pt.InverseTransformPoint(transform.position);
             _plateRot.Value = Quaternion.Inverse(pt.rotation) * transform.rotation;
+            ServingSlot = slot;
             _plate.Value = nob;
+            _lastHand = null;
             _mode = ModePlated;
+            plate.RefreshRating();
             Say($"на тарелке «{plate.name}» — {(_done.Value ? "звёзды над тарелкой" : "ещё не дофарширована")}");
             return true;
+        }
+
+        private void RestoreServingScale()
+        {
+            if (!_scaledForServing) return;
+            Vector3 scale = _plateBaseScale.Value;
+            if (scale.sqrMagnitude > 0f) transform.localScale = scale;
+            _scaledForServing = false;
         }
 
         /// <summary>v182: тара спрашивает, глотать ли. Тарелка крошки-картошки — нет: лежит собой (флаги ошибок целы).</summary>
@@ -511,11 +581,13 @@ namespace CatCooks.Food
         private void LateUpdate()
         {
             NetworkObject nob = _plate.Value;
-            if (nob == null || _food == null || _food.IsHeld)
+            if (nob == null || _food == null || _food.IsHeld || _food.IsHeldNet)
             {
-                if (_colsOff) { if (_food != null && _food.IsHeld) _colsOff = false; else SetCols(true); }   // в руке коллайдеры ведёт FoodPiece
+                RestoreServingScale();
+                if (_colsOff) { if (_food != null && (_food.IsHeld || _food.IsHeldNet)) _colsOff = false; else SetCols(true); }   // в руке коллайдеры ведёт FoodPiece
                 return;
             }
+            _scaledForServing = true;
             Transform pt = nob.transform;
             Quaternion lr = _plateRot.Value;
             if (lr.x * lr.x + lr.y * lr.y + lr.z * lr.z + lr.w * lr.w < 0.5f) lr = Quaternion.identity;
@@ -852,7 +924,7 @@ namespace CatCooks.Food
         {
             string Mark(bool ok) => ok ? "✔" : "·";
             string line = $"{Mark(_butter.Value > 0)} масло {_butter.Value}/1   {Mark(Mashed)} размять {Mathf.Min(_mash.Value, KR.MashPresses)}/{KR.MashPresses}   {Mark(_cheese.Value > 0)} сыр {_cheese.Value}/1";
-            string next = _done.Value ? $"✔ «{KR.Done}» — неси на тарелку"
+            string next = _done.Value ? $"✔ «{KR.Done}» — ЛКМ по тарелке с картошкой в руке"
                         : _butter.Value == 0 ? "мастерок: ЛКМ по ведру с маслом (сливки → вибратор) · ПКМ по картошке — кинуть"
                         : !Mashed ? "ПКМ мастерком по картошке — размять мякоть с маслом"
                         : "мастерок: ЛКМ по таре с тёртым сыром (долька → измельчитель) · ПКМ по картошке — кинуть";

@@ -1,0 +1,23 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a151defdb1bf57340ab8bfdf4329bf26, type: 3}
+  m_Name: SuissaAssets
+  m_EditorClassIdentifier: Assembly-CSharp::CatCooks.Food.SuissaAssets
+  Lime: {fileID: 11400000, guid: d30a41507545a464db9cc972d398eb77, type: 2}
+  Half: {fileID: 11400000, guid: b17c749686853f845bdd987481c6c2de, type: 2}
+  Sugar: {fileID: 11400000, guid: b128facffd950224980d7a2a3036c3ad, type: 2}
+  Water: {fileID: 11400000, guid: 6b6c5084bdb55ae4ca6130c1dc6c0e21, type: 2}
+  Milk: {fileID: 11400000, guid: 2a36b58aefa3d8146803af5f12e8c3ab, type: 2}
+  Ice: {fileID: 11400000, guid: 401f9b6b3b26eff46b03a0e74e68229d, type: 2}
+  Drink: {fileID: 11400000, guid: d8f415a022170284e9d142acad9f3bcd, type: 2}
+  Bitter: {fileID: 11400000, guid: 742871288638e404196959760cbb59b0, type: 2}
+  Stale: {fileID: 11400000, guid: 8fb50d5de8f00a4488fad8a15ada88a3, type: 2}

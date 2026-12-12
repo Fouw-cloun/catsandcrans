@@ -1,0 +1,71 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a84abaeba55425d47ae73643551a223e, type: 3}
+  m_Name: Preset_Set2_Friture_Churros
+  m_EditorClassIdentifier: Assembly-CSharp::CatCooks.Food.Supply.SupplyPreset
+  Title: "\u0427\u0443\u0440\u0440\u043E\u0441 \u0441 \u0448\u043E\u043A\u043E\u043B\u0430\u0434\u043E\u043C"
+  Course: 1
+  IsDessert: 0
+  InMenu: 0
+  Portions: 12
+  ScaleTestByPlayers: 0
+  BaseServings: 4
+  ReservePercent: 0
+  LimitedStock: 1
+  Lines:
+  - Product: {fileID: 11400000, guid: 6b6c5084bdb55ae4ca6130c1dc6c0e21, type: 2}
+    Amount: 12
+    Unit: 1
+    Note: "\u0412\u043E\u0434\u0430 \u0434\u043B\u044F \u0442\u0435\u0441\u0442\u0430."
+  - Product: {fileID: 11400000, guid: 937a21879cdc07442baec95c58d5e01e, type: 2}
+    Amount: 10
+    Unit: 1
+    Note: "\u0421\u043B\u0438\u0432\u043E\u0447\u043D\u043E\u0435 \u043C\u0430\u0441\u043B\u043E
+      \u0434\u043B\u044F \u0442\u0435\u0441\u0442\u0430, \u0448\u043E\u043A\u043E\u043B\u0430\u0434\u043D\u043E\u0439
+      \u043F\u0430\u0441\u0442\u044B \u0438 \u0448\u043E\u043A\u043E\u043B\u0430\u0434\u043D\u043E\u0439
+      \u043C\u0430\u0441\u0441\u044B."
+  - Product: {fileID: 11400000, guid: 0231f5b8db8dfe94d8bcdbbce6dbe7a8, type: 2}
+    Amount: 3
+    Unit: 1
+    Note: "\u0421\u043E\u043B\u044C \u0434\u043B\u044F \u0442\u0435\u0441\u0442\u0430."
+  - Product: {fileID: 11400000, guid: 31d85b30bd4eef1478b09b47183a64e1, type: 2}
+    Amount: 12
+    Unit: 1
+    Note: "\u041F\u0448\u0435\u043D\u0438\u0447\u043D\u0430\u044F \u043C\u0443\u043A\u0430,
+      \u043F\u043E 3 \u0447\u0443\u0440\u0440\u043E\u0441\u0430 \u043D\u0430 \u043A\u0430\u0436\u0434\u043E\u0433\u043E
+      \u043A\u043E\u0442\u0430."
+  - Product: {fileID: 11400000, guid: 6aad0549ad1c9f545a18a02b31615465, type: 2}
+    Amount: 1
+    Unit: 0
+    Note: "\u0414\u0440\u043E\u0431\u0438\u0442\u0441\u044F \u043A\u0443\u0432\u0430\u043B\u0434\u043E\u0439
+      \u043D\u0430 \u0434\u0432\u0435 \u0434\u043E\u0437\u044B."
+  - Product: {fileID: 11400000, guid: b128facffd950224980d7a2a3036c3ad, type: 2}
+    Amount: 18
+    Unit: 1
+    Note: "\u0421\u0430\u0445\u0430\u0440 \u0434\u043B\u044F \u043F\u043E\u0441\u044B\u043F\u043A\u0438
+      \u0438 \u0448\u043E\u043A\u043E\u043B\u0430\u0434\u043D\u043E\u0439 \u043F\u0430\u0441\u0442\u044B."
+  - Product: {fileID: 11400000, guid: 82feab1496a985e4caa2dfc2428ced2f, type: 2}
+    Amount: 1
+    Unit: 0
+    Note: "\u041A\u0430\u043A\u0430\u043E-\u0431\u043E\u0431 \u0434\u043B\u044F \u0448\u043E\u043A\u043E\u043B\u0430\u0434\u043D\u043E\u0439
+      \u043F\u0430\u0441\u0442\u044B \u0438 \u043C\u0430\u0441\u0441\u044B."
+  - Product: {fileID: 11400000, guid: bd5ec5da35656fd41970e7d50fbf456b, type: 2}
+    Amount: 8
+    Unit: 1
+    Note: "\u041C\u043E\u043B\u043E\u043A\u043E \u0434\u043B\u044F \u0433\u0443\u0441\u0442\u043E\u0433\u043E
+      \u0448\u043E\u043A\u043E\u043B\u0430\u0434\u0430."
+  - Product: {fileID: 11400000, guid: 6cf1d2990867daa4aaba30e2cfcf2c20, type: 2}
+    Amount: 1
+    Unit: 1
+    Note: "\u041A\u0440\u0430\u0445\u043C\u0430\u043B \u0432 \u0445\u043E\u043B\u043E\u0434\u043D\u0443\u044E
+      \u0441\u043C\u0435\u0441\u044C."
+  Sides: []

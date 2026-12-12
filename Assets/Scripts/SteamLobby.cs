@@ -3,6 +3,10 @@ using FishNet.Managing.Scened;
 using FishNet.Transporting;
 using Steamworks;
 using UnityEngine;
+#if UNITY_EDITOR
+using FishNet.Managing.Transporting;
+using FishNet.Transporting.Tugboat;
+#endif
 
 /// <summary>
 /// Центральный скрипт сетевого слоя. Живёт в 00_Bootstrap, помечен
@@ -64,7 +68,55 @@ public class SteamLobby : MonoBehaviour
     [SerializeField] private string _devScene = "02_Game";
 
     /// <summary>True, если сейчас сработает dev-пропуск меню (для GameBootstrap).</summary>
-    public bool WillDevSkip => _devSkipToGame && Application.isEditor;
+    public bool WillDevSkip => (_devSkipToGame || IsEditorKitchenTest) && Application.isEditor;
+
+    public const string KitchenTestSessionKey = "CatCooks.KitchenTest.LocalPlay";
+    public static bool IsEditorKitchenTest
+    {
+        get
+        {
+#if UNITY_EDITOR
+            return _editorLocalKitchen || UnityEditor.SessionState.GetBool(KitchenTestSessionKey, false);
+#else
+            return false;
+#endif
+        }
+    }
+
+#if UNITY_EDITOR
+    private static bool _editorLocalKitchen;
+    private Tugboat _kitchenTransport;
+    private bool _kitchenClientPending;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetKitchenTransport() => _editorLocalKitchen = false;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
+    private static void PrepareKitchenTransport()
+    {
+        bool requested = UnityEditor.SessionState.GetBool(KitchenTestSessionKey, false);
+        foreach (SteamLobby lobby in FindObjectsByType<SteamLobby>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+        {
+            if (!requested && !lobby._devSkipToGame) continue;
+            _editorLocalKitchen = true;
+            if (lobby._networkManager == null ||
+                !lobby._networkManager.TryGetComponent(out TransportManager manager)) continue;
+            Tugboat local = lobby._networkManager.GetComponent<Tugboat>();
+            if (local == null) local = lobby._networkManager.gameObject.AddComponent<Tugboat>();
+            if (manager.Transport != null && manager.Transport != local) manager.Transport.enabled = false;
+            local.enabled = true;
+            local.SetServerBindAddress("127.0.0.1", IPAddressType.IPv4);
+            local.SetServerBindAddress("::1", IPAddressType.IPv6);
+            local.SetClientAddress("127.0.0.1");
+            local.SetPort(0);
+            manager.Transport = local;
+            lobby._kitchenTransport = local;
+            return;
+        }
+        if (IsEditorKitchenTest)
+            Debug.LogError("[Тест кухни] В 00_Bootstrap не найден настроенный NetworkManager.");
+    }
+#endif
 
     /// <summary>Доступна ли сетевая игра. False, если Steam не поднялся —
     /// кнопки «Создать лобби» и «Пригласить» в меню стоит по этому флагу
@@ -108,6 +160,26 @@ public class SteamLobby : MonoBehaviour
         // и если бы мы вышли раньше, сервер стартовал бы, а сцена не грузилась.
         _networkManager.ServerManager.OnServerConnectionState += OnServerConnectionState;
         _subscribed = true;
+
+#if UNITY_EDITOR
+        if (IsEditorKitchenTest)
+        {
+            if (_kitchenTransport == null)
+            {
+                Debug.LogError("[Тест кухни] Не удалось подготовить локальный транспорт до запуска FishNet.");
+                return;
+            }
+            _sceneOnServerStart = UnityEditor.SessionState.GetBool(KitchenTestSessionKey, false) ? _gameScene : _devScene;
+            _kitchenClientPending = true;
+            if (!_networkManager.ServerManager.StartConnection())
+            {
+                _sceneOnServerStart = null;
+                _kitchenClientPending = false;
+                Debug.LogError("[Тест кухни] FishNet не запустил локальный сервер.");
+            }
+            return;
+        }
+#endif
 
         // Dev-режим: в редакторе сразу поднимаем хост в указанном уровне.
         // Steam для этого тоже не нужен.
@@ -246,6 +318,28 @@ public class SteamLobby : MonoBehaviour
 
     private void OnServerConnectionState(ServerConnectionStateArgs args)
     {
+#if UNITY_EDITOR
+        if (_kitchenClientPending && args.ConnectionState == LocalConnectionState.Stopped)
+        {
+            _sceneOnServerStart = null;
+            _kitchenClientPending = false;
+            Debug.LogError("[Тест кухни] Локальный сервер остановился до подключения.");
+        }
+        if (_kitchenClientPending && args.ConnectionState == LocalConnectionState.Started)
+        {
+            _kitchenClientPending = false;
+            ushort port = _kitchenTransport.GetPort();
+            if (port == 0)
+            {
+                _sceneOnServerStart = null;
+                Debug.LogError("[Тест кухни] Локальный сервер не получил порт.");
+                return;
+            }
+            _kitchenTransport.SetPort(port);
+            if (!_networkManager.ClientManager.StartConnection())
+                Debug.LogError("[Тест кухни] Не удалось подключить локального игрока.");
+        }
+#endif
         if (args.ConnectionState == LocalConnectionState.Started &&
             !string.IsNullOrEmpty(_sceneOnServerStart))
         {

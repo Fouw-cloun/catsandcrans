@@ -75,9 +75,6 @@ namespace CatCooks.Food
         [Tooltip("Поднять/опустить духовку над точкой посадки, м")]
         [SerializeField] private float _seatLift = 0f;
 
-        [Header("Пар")]
-        [SerializeField] private Color _steamColor = new Color(1f, 1f, 1f, 0.55f);
-
         [Header("Отладка")]
         [SerializeField] private bool _log = true;
 
@@ -106,7 +103,7 @@ namespace CatCooks.Food
         private OvenHingedLid _hinged;
         private OvenVentHatch _ventHatch;
         private Rigidbody _rb;
-        private float _t = 20f, _press, _steamAcc, _scanAt, _scanLast, _logAt, _rattleAt;
+        private float _t = 20f, _press, _scanAt, _scanLast, _logAt, _rattleAt;
         private readonly HashSet<Cookware> _heldCw = new HashSet<Cookware>();
         private readonly List<Cookware> _cwTmp = new List<Cookware>();
         private readonly HashSet<FoodPiece> _foodTmp = new HashSet<FoodPiece>();
@@ -150,6 +147,10 @@ namespace CatCooks.Food
 
         private void Awake()
         {
+            // Полость нужна для замера выпечки. В старой сцене у её BoxCollider мог остаться выключен Is Trigger.
+            if (_chamber is BoxCollider || _chamber is SphereCollider || _chamber is CapsuleCollider ||
+                _chamber is MeshCollider { convex: true })
+                _chamber.isTrigger = true;
             _hinged = GetComponentInChildren<OvenHingedLid>(true);
             _ventHatch = GetComponentInChildren<OvenVentHatch>(true);
             _rb = GetComponent<Rigidbody>();
@@ -171,6 +172,8 @@ namespace CatCooks.Food
         }
 
         // ───────────────────────── ЧТО ВНУТРИ ─────────────────────────
+
+        internal bool IsChamberCollider(Collider collider) => collider == _chamber;
 
         /// <summary>Внутри ли духовки точка (в полости).</summary>
         public bool IsInside(Vector3 p)
@@ -339,7 +342,6 @@ namespace CatCooks.Food
         private void Update()
         {
             if (base.IsServerInitialized) ServerTick(Mathf.Min(Time.deltaTime, 0.1f));
-            SteamTick(Time.deltaTime);
             SmokeTick(Time.deltaTime);
         }
 
@@ -586,20 +588,6 @@ namespace CatCooks.Food
         }
 
         // ───────────────────────── ВИД ─────────────────────────
-
-        /// <summary>Пар наружу: из открытой духовки или из люка, пока внутри что-то печётся.</summary>
-        private void SteamTick(float dt)
-        {
-            int n = _baking.Value;
-            bool open = DoorOpen, vent = !open && VentOpen;
-            if (n <= 0 || (!open && !vent)) { _steamAcc = 0f; return; }
-            _steamAcc += dt * (2f + n);
-            if (_steamAcc < 1f) return;
-            _steamAcc -= 1f;
-            Vector3 at = vent ? _ventHatch.VentPoint
-                       : _chamber != null ? _chamber.bounds.center + Vector3.up * _chamber.bounds.extents.y : transform.position;
-            CCRuntimeParticles.Burst(at, Vector3.up, _steamColor, _steamColor * 0.85f, 3, CCRuntimeParticles.Look.Dust.Scaled(vent ? 1.4f : 2.2f));
-        }
 
         private void OnDrawGizmosSelected()
         {

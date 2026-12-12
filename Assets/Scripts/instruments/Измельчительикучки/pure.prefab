@@ -14,6 +14,7 @@ GameObject:
   - component: {fileID: 6842377852343506102}
   - component: {fileID: 1773411195814982575}
   - component: {fileID: 6435760531039838050}
+  - component: {fileID: 2826875719710148930}
   m_Layer: 7
   m_Name: pure
   m_TagString: Untagged
@@ -214,6 +215,18 @@ MonoBehaviour:
   _puddlePrefab: {fileID: 0}
   _floorLifetime: 0
   _log: 1
+--- !u!114 &2826875719710148930
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1395114639018508291}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 0bc1ed0f046a524ab0a94a8ec64f8308, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::CatCooks.Food.SherbetPomaceHeapLook
 --- !u!1 &2530148513932375724
 GameObject:
   m_ObjectHideFlags: 0
@@ -281,6 +294,7 @@ MonoBehaviour:
   _trayChaos: 0
   _maxHeight: 0.35
   _aboveRim: 0.6
+  _flareTop: 1
   _grainSize: 0.0367
   _grainsPerPortion: 24
   _maxGrains: 1500

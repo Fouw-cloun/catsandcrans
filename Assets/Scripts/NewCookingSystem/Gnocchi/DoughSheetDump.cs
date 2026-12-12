@@ -1,3 +1,4 @@
+﻿// CatCooks Baklava 243.1
 using FishNet;
 using UnityEngine;
 
@@ -74,6 +75,7 @@ namespace CatCooks.Food
             kind = DoughKind.Pelmeni;
             if (p == null || string.IsNullOrEmpty(p.Title)) return false;
             string t = p.Title.Trim().ToLowerInvariant();
+            if (t == "тесто фило") { kind = DoughKind.Baklava; return true; }
             if (t == "тесто для пельменей") { kind = DoughKind.Pelmeni; return true; }
             if (t == "тесто для ньокки") { kind = DoughKind.Gnocchi; return true; }
             return false;
@@ -143,7 +145,9 @@ namespace CatCooks.Food
         {
             if (cw == null || !IsSheetDough(product, FoodState.Kneaded, out DoughKind kind)) return 0;
             if (BallPrefab == null) { WarnNoPrefab(cw); return 0; }
-            int have = cw.CountOf(product), per = PortionsPerBall;
+            int have = cw.CountOf(product), per = kind == DoughKind.Baklava ? 4 : PortionsPerBall;
+            // CatCooks filo 247
+            if(kind==DoughKind.Baklava)per=255;
             int n = have < per * 3 / 2 ? have : per;
             int took = cw.ServerTake(product, n);
             if (took <= 0) return 0;
@@ -158,7 +162,8 @@ namespace CatCooks.Food
         /// <returns>Сколько порций НЕ вывалилось (нет префабов) — вернуть в тару.</returns>
         private static int ServerSpawnBalls(DoughKind kind, ushort product, int total, Vector3 from, Vector3 side, string who)
         {
-            int per = PortionsPerBall;
+            int per = kind == DoughKind.Baklava ? 4 : PortionsPerBall;
+            if(kind==DoughKind.Baklava)per=255;
             Vector3 at = from;
             int guard = 0;
             while (total > 0 && guard++ < 8)

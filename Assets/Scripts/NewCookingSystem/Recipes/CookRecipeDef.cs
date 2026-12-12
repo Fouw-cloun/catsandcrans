@@ -24,6 +24,7 @@ namespace CatCooks.Food
         [InspectorName("Пригорает на сильном огне (уваривание)")] Burn = 15,
         [InspectorName("Варить помешивая (на огне; миксером мешать, иначе комки)")] SimmerStir = 16,
         [InspectorName("Отбить (кувалдой по таре: удары)")] Pound = 17,
+        [InspectorName("Смешать сусло (барабан бетоновоза)")] KvassMix = 18,
     }
 
     /// <summary>Кто выполняет обработки рецепта.</summary>

@@ -1,0 +1,50 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 94171a219f17423583b1f3d0a8ca39fc, type: 3}
+  m_Name: Substance_Ice
+  m_EditorClassIdentifier: Assembly-CSharp::CatCooks.Food.FoodSubstance
+  Title: "\u0414\u0440\u043E\u0431\u043B\u0451\u043D\u044B\u0439 \u043B\u0451\u0434"
+  Look: 3
+  FallbackPreset: 0
+  UseProductColor: 1
+  Color: {r: 0.33, g: 0.19, b: 0.11, a: 1}
+  Brightness: 1
+  Material: {fileID: 0}
+  InCookware: 1
+  CookwareRelief: 1
+  Smears: 5
+  SmearDepth: 1
+  FloorSlope: 0.52
+  Wonky: 0.5
+  BladeHeight: 1.2
+  Curl: 0.8
+  Jiggle: 0.04
+  BladeCover: 0.6
+  BladeVolume: 3.5
+  SmearNotPiece: 1
+  DustOnScoop: 0
+  DustAmount: 1
+  EdgeDrips: 0
+  DripShake: 18
+  DripSize: 0.08
+  Steam: 0
+  Flow: 1
+  StickToCookware: 0
+  CrystalSize: 0.114
+  CrystalDensity: 0.25
+  Sugar: 0
+  Salt: 0
+  Blend: 0
+  BlendMaxExcess: 0.6
+  ScoopSounds: []
+  DropSounds: []
+  Volume: 0.7

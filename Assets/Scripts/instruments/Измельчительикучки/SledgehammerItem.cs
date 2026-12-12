@@ -1,3 +1,4 @@
+﻿// CatCooks Baklava 243.1
 using FishNet.Object;
 using FishNet.Object.Synchronizing;
 using UnityEngine;
@@ -300,8 +301,15 @@ namespace CatCooks.Food.Tools
                 // Не еда — может, поддон или ящик (IHammerTarget)?
                 if (target == null)
                 {
-                    IHammerTarget ht = h.collider.GetComponentInParent<IHammerTarget>();
-                    if (ht is Component comp) target = comp.GetComponentInParent<NetworkObject>();
+                    CondensedMilkCan can = h.collider.GetComponentInParent<CondensedMilkCan>();
+                    Cookware vessel = h.collider.GetComponentInParent<Cookware>();
+                    if (can != null) target = can.NetworkObject;
+                    else if (SuissaIce.FrozenWater(vessel) > 0) target = vessel.NetworkObject;
+                    else
+                    {
+                        IHammerTarget ht = h.collider.GetComponentInParent<IHammerTarget>();
+                        if (ht is Component comp) target = comp.GetComponentInParent<NetworkObject>();
+                    }
                 }
             }
             // v37c: бьёшь ПО ФАРШУ в таре — он глубже, чем достаёт луч (или луч прошёл в полость): засчитать тару
@@ -353,6 +361,16 @@ namespace CatCooks.Food.Tools
 
         private void ServerHit(NetworkObject target, Vector3 point)
         {
+            if (target != null && target.TryGetComponent(out CondensedMilkCan can))
+            {
+                can.ServerTap(point, true);
+                return;
+            }
+            if (target != null && SuissaIce.ServerShatter(CookwareLookup.Of(target, point)))
+            {
+                RpcShatter(point, .36f, new Color(.57f, .84f, .94f), Color.white);
+                return;
+            }
 
             // Поддон, ящик и т.п. — у него своя реакция на удар.
             IHammerTarget hammerTarget = target != null ? target.GetComponentInChildren<IHammerTarget>() : null;
@@ -369,7 +387,21 @@ namespace CatCooks.Food.Tools
                 RpcImpact(point, new Color(0.8f, 0.72f, 0.55f), 0.3f, 1f, 1f);
                 return;
             }
+            if (PotatoChipPress.ServerHitLoaded(piece)) return;
+            if (piece.TryGetComponent(out CinnamonStick cinnamon))
+            {
+                Color dust = cinnamon.PowderColor;
+                if (cinnamon.ServerCrush(point, out Vector3 puffAt))
+                    RpcImpact(puffAt, dust, .35f, .90f, .62f);
+                return;
+            }
 
+            if (piece is CatCooks.Food.BaklavaNut walnut && walnut.Closed)
+            {
+                walnut.ServerHammerHit(point, Vector3.up);
+                RpcImpact(point, new Color(.63f,.36f,.15f), .3f, 1f, 1f);
+                return;
+            }
             ProductDef def = piece.Def;
             Color flesh = def != null ? def.BaseColor : Color.white;
             // v17.5: пыль по продукту — гуще и из середины (между точкой удара и центром)

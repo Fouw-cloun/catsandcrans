@@ -23,6 +23,118 @@ MonoBehaviour:
   BucketPortions: 20
   PalletAbove: 0.5
   Entries:
+  - Product: {fileID: 11400000, guid: 6aad0549ad1c9f545a18a02b31615465, type: 2}
+    Prefab: {fileID: 3922184503924457496, guid: 62675943e2347284f930c5868c2ea8b5, type: 3}
+    Source: 0
+    OnPallet: 0
+    Size: {x: 0.9294344, y: 0.2021066, z: 0.3931042}
+    PortionsPerItem: 0
+    OverrideCategory: 1
+    Category: 3
+  - Product: {fileID: 11400000, guid: 2da4819b86990624f99885ad8662097e, type: 2}
+    Prefab: {fileID: 4113057537446739683, guid: e829a7d4688566a42bcce00d0f3ac1ae, type: 3}
+    Source: 0
+    OnPallet: 0
+    Size: {x: 0.33157456, y: 0.16398981, z: 0.24328187}
+    PortionsPerItem: 0
+    OverrideCategory: 1
+    Category: 3
+  - Product: {fileID: 11400000, guid: 3811362356c9d064ea7d9170df22a0fd, type: 2}
+    Prefab: {fileID: 2488619069599149869, guid: 157c8996d922fe64d839c11ab588f265, type: 3}
+    Source: 1
+    OnPallet: 0
+    Size: {x: 0.246, y: 0.31700003, z: 0.25195837}
+    PortionsPerItem: 0
+    OverrideCategory: 1
+    Category: 3
+  - Product: {fileID: 11400000, guid: 0af19b4f45caed946a90436a6abf5de4, type: 2}
+    Prefab: {fileID: 2496955012900653250, guid: 78dad1691be5fd64fa8921062c15138e, type: 3}
+    Source: 0
+    OnPallet: 0
+    Size: {x: 0.65808606, y: 0.23799998, z: 0.35834545}
+    PortionsPerItem: 0
+    OverrideCategory: 1
+    Category: 0
+  - Product: {fileID: 11400000, guid: 0fe0e388f94cd6749a04fcd02b9fa1d7, type: 2}
+    Prefab: {fileID: 2201179100241019288, guid: 26c444512244c6349a62c94931a433a3, type: 3}
+    Source: 1
+    OnPallet: 0
+    Size: {x: 0.6050931, y: 0.58, z: 0.4570521}
+    PortionsPerItem: 0
+    OverrideCategory: 1
+    Category: 6
+  - Product: {fileID: 11400000, guid: 2a36b58aefa3d8146803af5f12e8c3ab, type: 2}
+    Prefab: {fileID: 6155879826626479388, guid: af003459d3998c844a0a93c564a9e757, type: 3}
+    Source: 0
+    OnPallet: 0
+    Size: {x: 0.398, y: 0.502, z: 0.398}
+    PortionsPerItem: 0
+    OverrideCategory: 1
+    Category: 6
+  - Product: {fileID: 11400000, guid: d30a41507545a464db9cc972d398eb77, type: 2}
+    Prefab: {fileID: 8220387862996387405, guid: c2a35b09901949a4f9eb37518b25edef, type: 3}
+    Source: 0
+    OnPallet: 0
+    Size: {x: 0.708461, y: 0.6464638, z: 0.90400004}
+    PortionsPerItem: 0
+    OverrideCategory: 1
+    Category: 2
+  - Product: {fileID: 11400000, guid: 82feab1496a985e4caa2dfc2428ced2f, type: 2}
+    Prefab: {fileID: 1919937523065131681, guid: ae46dc53d1f13a14f9ed9682789e30ba, type: 3}
+    Source: 0
+    OnPallet: 0
+    Size: {x: 0.6235, y: 1.3009918, z: 0.59312284}
+    PortionsPerItem: 0
+    OverrideCategory: 1
+    Category: 6
+  - Product: {fileID: 11400000, guid: 6cf1d2990867daa4aaba30e2cfcf2c20, type: 2}
+    Prefab: {fileID: 3693128362831964960, guid: d0a3dd4374bd782468cd1e5de456a316, type: 3}
+    Source: 1
+    OnPallet: 0
+    Size: {x: 0.69406337, y: 0.94719994, z: 0.44501245}
+    PortionsPerItem: 0
+    OverrideCategory: 1
+    Category: 6
+  - Product: {fileID: 11400000, guid: d8fcfaee73ec3ee4c847311971425357, type: 2}
+    Prefab: {fileID: 4401111195519386817, guid: 7c2e6eef3685a3747be3db58c20ea3aa, type: 3}
+    Source: 1
+    OnPallet: 0
+    Size: {x: 0.23024195, y: 0.845376, z: 0.22936799}
+    PortionsPerItem: 0
+    OverrideCategory: 1
+    Category: 6
+  - Product: {fileID: 11400000, guid: 29e6b0e993af05a4eab1f2ac3f499ba3, type: 2}
+    Prefab: {fileID: 6102664028796650375, guid: 6377df469e4049c4f9d8157a2dcd2b7f, type: 3}
+    Source: 0
+    OnPallet: 0
+    Size: {x: 3.3000002, y: 0.84499997, z: 0.96}
+    PortionsPerItem: 2
+    OverrideCategory: 1
+    Category: 4
+  - Product: {fileID: 11400000, guid: 5fbd2529dd835aa4f9ff3568dd3781c4, type: 2}
+    Prefab: {fileID: 8627607183208239602, guid: ce626f584a779da4392c1e85925e74b2, type: 3}
+    Source: 0
+    OnPallet: 0
+    Size: {x: 0.5993591, y: 0.5805, z: 0.59864545}
+    PortionsPerItem: 6
+    OverrideCategory: 1
+    Category: 2
+  - Product: {fileID: 11400000, guid: 456502dbd88cd49479a8476b6d64ec9e, type: 2}
+    Prefab: {fileID: 5239132879776037854, guid: 50fce5490ac1f0b41b7a156cc165076c, type: 3}
+    Source: 0
+    OnPallet: 0
+    Size: {x: 0.40002203, y: 0.349955, z: 3.000031}
+    PortionsPerItem: 1
+    OverrideCategory: 0
+    Category: 0
+  - Product: {fileID: 11400000, guid: 496637795ff12524685b487237de6fca, type: 2}
+    Prefab: {fileID: 2843043940787007527, guid: 0bf0c6ef6a2a4124da9edc5d0fea3d3d, type: 3}
+    Source: 0
+    OnPallet: 0
+    Size: {x: 0.66003907, y: 0.67425495, z: 1.3500607}
+    PortionsPerItem: 1
+    OverrideCategory: 0
+    Category: 0
   - Product: {fileID: 11400000, guid: 05d8f94942278de48853aab4639ea1b0, type: 2}
     Prefab: {fileID: 230726233090034375, guid: 390b9cd38fc6b7e478948664a689ad01, type: 3}
     Source: 1
@@ -68,22 +180,6 @@ MonoBehaviour:
     Source: 1
     OnPallet: 0
     Size: {x: 0.23024195, y: 0.845376, z: 0.22936799}
-    PortionsPerItem: 0
-    OverrideCategory: 0
-    Category: 0
-  - Product: {fileID: 11400000, guid: 456502dbd88cd49479a8476b6d64ec9e, type: 2}
-    Prefab: {fileID: 5239132879776037854, guid: 50fce5490ac1f0b41b7a156cc165076c, type: 3}
-    Source: 0
-    OnPallet: 0
-    Size: {x: 0.39999998, y: 0.34995002, z: 3}
-    PortionsPerItem: 0
-    OverrideCategory: 0
-    Category: 0
-  - Product: {fileID: 11400000, guid: 496637795ff12524685b487237de6fca, type: 2}
-    Prefab: {fileID: 2843043940787007527, guid: 0bf0c6ef6a2a4124da9edc5d0fea3d3d, type: 3}
-    Source: 0
-    OnPallet: 0
-    Size: {x: 0.65999997, y: 0.67425, z: 1.35}
     PortionsPerItem: 0
     OverrideCategory: 0
     Category: 0
@@ -271,14 +367,6 @@ MonoBehaviour:
     PortionsPerItem: 0
     OverrideCategory: 0
     Category: 0
-  - Product: {fileID: 11400000, guid: 82feab1496a985e4caa2dfc2428ced2f, type: 2}
-    Prefab: {fileID: 1919937523065131681, guid: ae46dc53d1f13a14f9ed9682789e30ba, type: 3}
-    Source: 0
-    OnPallet: 0
-    Size: {x: 0.6235, y: 1.3009918, z: 0.59312284}
-    PortionsPerItem: 0
-    OverrideCategory: 0
-    Category: 0
   - Product: {fileID: 11400000, guid: 108d50fd55942464a860244cd94b9802, type: 2}
     Prefab: {fileID: 4847597088403487937, guid: a0f49def166c28541b54a2e5e7500fe1, type: 3}
     Source: 0
@@ -447,3 +535,27 @@ MonoBehaviour:
     PortionsPerItem: 18
     OverrideCategory: 1
     Category: 5
+  - Product: {fileID: 11400000, guid: 2b5c7ad830f39fb4da90694fda0322d3, type: 2}
+    Prefab: {fileID: 6267356494600981516, guid: 53c79ec863490a54094a233ee5880de4, type: 3}
+    Source: 0
+    OnPallet: 0
+    Size: {x: 0.559658, y: 0.593979, z: 0.548487}
+    PortionsPerItem: 0
+    OverrideCategory: 1
+    Category: 2
+  - Product: {fileID: 11400000, guid: 562ee87861738184b988247736578d88, type: 2}
+    Prefab: {fileID: 2414283130690343915, guid: ae90c06e51d51e9469c594513ef84eb6, type: 3}
+    Source: 0
+    OnPallet: 0
+    Size: {x: 0.2912334, y: 0.3453124, z: 0.29866}
+    PortionsPerItem: 0
+    OverrideCategory: 1
+    Category: 2
+  - Product: {fileID: 11400000, guid: 9e0e778028a64e04d90f39fd2e9e54e4, type: 2}
+    Prefab: {fileID: 4598097246868225498, guid: c001eeb501148c14799d37578a8a8745, type: 3}
+    Source: 0
+    OnPallet: 0
+    Size: {x: 0.139633, y: 0.2396799, z: 0.103741094}
+    PortionsPerItem: 0
+    OverrideCategory: 1
+    Category: 2

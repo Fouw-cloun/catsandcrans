@@ -50,8 +50,11 @@ namespace CatCooks.Food
         [Tooltip("Насколько открывается крышка на петле, градусы")]
         [SerializeField] private float _lidOpenAngle = 115f;
         private Transform _lidHinge, _lidVis;
+        private KvassPressureMesh _lidPressure;
         private float _lidAngle = float.NaN;
         private LineRenderer _ring;
+        private CCConcreteTruckVehicle _truck;
+        private float _kvassSwelling;
 
         public float Pressure => _pressure.Value;
         public bool LidClosed => _lidClosed.Value;
@@ -67,6 +70,7 @@ namespace CatCooks.Food
 
         public void ServerSetLid(bool closed)
         {
+            bool opened = _lidClosed.Value && !closed;
             _lidClosed.Value = closed;
             if (_cw != null) _cw.PutFilter = closed ? (System.Predicate<FoodPiece>)(_ => false) : null;   // под крышкой куски не лезут
             if (!closed && _pressure.Value > 0.05f && _pressure.Value < 1f)
@@ -75,7 +79,14 @@ namespace CatCooks.Food
                 RpcHiss(OpeningPoint);
             }
             if (!closed) _pressure.Value = 0f;
-            if (_log) Debug.Log($"[Крышка] «{name}»: {(closed ? "ЗАКРЫТА — пена не убежит, следи за давлением" : "открыта")}", this);
+            if (opened && _truck != null) _truck.ServerVentKvass(false);
+            if (_log)
+            {
+                string text = "открыта";
+                if (closed) text = _cw != null && CookRecipeBook.Kvass.HasKvassLiquid(_cw)
+                    ? "ЗАКРЫТА — можно сбраживать сусло" : "ЗАКРЫТА — пена не убежит, следи за давлением";
+                Debug.Log($"[Крышка] «{name}»: {text}", this);
+            }
         }
 
         [ObserversRpc]
@@ -98,6 +109,8 @@ namespace CatCooks.Food
             _cw = GetComponent<Cookware>();
             _heat = GetComponent<CookwareHeat>();
             _glow = GetComponent<SurfaceHeatGlow>();
+            _truck = GetComponentInParent<CCConcreteTruckVehicle>();
+            if (_truck != null && _truck.cookware != _cw) _truck = null;
         }
 
         private float FireC
@@ -119,6 +132,13 @@ namespace CatCooks.Food
         private void ServerTick(float dt)
         {
             if (_cw == null) return;
+            if (CookRecipeBook.Kvass.HasKvassLiquid(_cw))
+            {
+                _foam.Value = 0f;
+                _pressure.Value = 0f;
+                _acc = 0f;
+                return;
+            }
             bool boiling = _heat != null && _heat.IsBoiling && !_cw.IsEmpty;
             float f = _foam.Value;
             float fire = FireC;
@@ -250,15 +270,26 @@ namespace CatCooks.Food
                 _lidVis = v.transform;
                 _lidVis.SetParent(_lidHinge, false);
                 _lidVis.localPosition = new Vector3(0f, 0f, r);
-                v.AddComponent<MeshFilter>().sharedMesh = _lidMesh;
+                var filter = v.AddComponent<MeshFilter>();
+                filter.sharedMesh = _lidMesh;
+                if (_truck != null) _lidPressure = KvassPressureMesh.Bind(filter, _lidVis, true);
                 MeshRenderer mr = v.AddComponent<MeshRenderer>();
                 mr.sharedMaterial = _lidMat;
             }
-            float target = LidOn ? 0f : -_lidOpenAngle;
+            int kvassPressure = _truck != null ? _truck.KvassPressureStage : 0;
+            bool burst = _truck != null && _truck.KvassBurstVisual;
+            bool closed = LidOn && !burst;
+            float swell = closed ? (kvassPressure == 2 ? 1f : kvassPressure == 1 ? .57f : 0f) : 0f;
+            _kvassSwelling = Mathf.MoveTowards(_kvassSwelling, swell, Time.deltaTime * 6f);
+            float flex = _kvassSwelling * (closed && kvassPressure == 2 ? 1f + .09f * Mathf.Sin(Time.time * 16f) : 1f);
+            if (_lidPressure != null) _lidPressure.Apply(flex);
+            else _lidVis.localScale = Vector3.one + new Vector3(.15f, .55f, .15f) * flex;
+            float target = closed ? (_lidPressure == null ? -11f * _kvassSwelling : 0f) : -_lidOpenAngle;
             if (float.IsNaN(_lidAngle)) _lidAngle = target;
-            _lidAngle = Mathf.MoveTowards(_lidAngle, target, Time.deltaTime * (LidOn ? 260f : 420f));
+            _lidAngle = Mathf.MoveTowards(_lidAngle, target, Time.deltaTime * (burst ? 1450f : closed ? 260f : 420f));
             float p = _pressure.Value;
             float jig = LidOn && p > 0.45f ? Mathf.Abs(Mathf.Sin(Time.time * (14f + p * 18f))) * (p - 0.45f) * 10f : 0f;
+            if (closed && kvassPressure == 2) jig += Mathf.Abs(Mathf.Sin(Time.time * 29f)) * 8.5f;
             _lidHinge.localRotation = Quaternion.Euler(_lidAngle - jig, 0f, 0f);
             ClientWhistle(LidOn ? p : 0f);
         }

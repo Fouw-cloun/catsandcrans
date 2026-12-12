@@ -1,5 +1,8 @@
+﻿// CatCooks 243.4 FiloTray
 using System.Text;
+using CatCooks.Food.Tools;
 using UnityEngine;
+using Kvass = CatCooks.Food.CookRecipeBook.Kvass;
 
 namespace CatCooks.Food
 {
@@ -33,11 +36,15 @@ namespace CatCooks.Food
         private string _flash;
         private float _flashT;
 
-        private Cookware _target;
         private string _text;
+        private int _kvassProgress;
+        private string _kvassColor;
         private float _t;
         private GUIStyle _style;
-        private readonly RaycastHit[] _hits = new RaycastHit[16];
+        private RaycastHit[] _hits = new RaycastHit[48];
+        private PlayerInteractor _localPlayer;
+        private float _nextPlayerLookup;
+        private const float AimReach = 7f;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Boot()
@@ -52,6 +59,7 @@ namespace CatCooks.Food
 
         private void Update()
         {
+            if (_flashT > 0f) _flashT -= Time.unscaledDeltaTime;
             // Сервер: журнал на каждой таре с самого начала (порядок добавления пишется сразу).
             _journalT -= Time.deltaTime;
             if (_journalT <= 0f)
@@ -91,11 +99,12 @@ namespace CatCooks.Food
             }
             if (Input.GetKeyDown(ReadyFillKey)) DebugFillReady();
             if (!Visible) return;
-            _t -= Time.deltaTime;
+            _t -= Time.unscaledDeltaTime;
             if (_t > 0f) return;
-            _t = 0.2f;
-            _target = Aim();
-            _text = _target != null ? Build(_target) : null;
+            _t = .12f;
+            _kvassProgress = -1;
+            Cookware target = ReadAim(out RaycastHit hit, out InteractableItem held, out Transform aimOrigin);
+            _text = HudHint(target, hit, held, aimOrigin);
         }
 
         /// <summary>
@@ -170,20 +179,202 @@ namespace CatCooks.Food
             _t = 0f;
         }
 
-        private Cookware Aim()
+        private Cookware Aim() => ReadAim(out _, out _, out _);
+
+        private PlayerInteractor LocalPlayer(Camera camera)
         {
+            var parent = camera.GetComponentInParent<PlayerInteractor>();
+            if (parent != null && parent.IsOwner) return _localPlayer = parent;
+            if (_localPlayer != null && _localPlayer.IsOwner && _localPlayer.isActiveAndEnabled) return _localPlayer;
+            _localPlayer = null;
+            if (Time.unscaledTime < _nextPlayerLookup) return null;
+            _nextPlayerLookup = Time.unscaledTime + .5f;
+            foreach (PlayerInteractor player in FindObjectsByType<PlayerInteractor>(FindObjectsSortMode.None))
+                if (player.IsOwner) return _localPlayer = player;
+            return null;
+        }
+
+        private Cookware ReadAim(out RaycastHit item, out InteractableItem held, out Transform aimOrigin)
+        {
+            item = default;
+            held = null;
+            aimOrigin = null;
             Camera cam = Camera.main;
             if (cam == null) return null;
-            int n = Physics.RaycastNonAlloc(cam.transform.position, cam.transform.forward, _hits, 7f, ~0, QueryTriggerInteraction.Collide);   // v33: большое корыто — издалека
-            float best = float.MaxValue;
-            Cookware res = null;
-            for (int i = 0; i < n; i++)
+            PlayerInteractor player = LocalPlayer(cam);
+            aimOrigin = player != null ? player.AimOrigin : cam.transform;
+            held = player != null ? player.Hand?.HeldItem : null;
+
+            Ray ray = cam.ViewportPointToRay(new Vector3(.5f, .5f));
+            if ((held is ScoopItem spiceScoop && spiceScoop.HasChurrosCondiment) ||
+                (held is FoodPiece handFood && handFood.TryGetComponent<ChurroPieceLook>(out _)))
             {
-                Cookware c = _hits[i].collider.GetComponentInParent<Cookware>();
-                if (c == null || _hits[i].distance >= best) continue;
-                best = _hits[i].distance; res = c;
+                Cookware dessert = FishServingPlate.Aim(ray, AimReach, held.transform, forChurros: true);
+                if (dessert != null) return dessert;
             }
-            return res;
+            if (held is ScoopItem scoop && (scoop.HasFriesLoad || scoop.HasServingSalt))
+            {
+                Cookware plate = FishServingPlate.Aim(ray, AimReach, held.transform);
+                if (plate != null) return plate;
+            }
+            int count = Physics.RaycastNonAlloc(ray, _hits, AimReach, ~0, QueryTriggerInteraction.Collide);
+            while (count == _hits.Length && _hits.Length < 192)
+            {
+                System.Array.Resize(ref _hits, _hits.Length * 2);
+                count = Physics.RaycastNonAlloc(ray, _hits, AimReach, ~0, QueryTriggerInteraction.Collide);
+            }
+
+            float solidDistance = float.PositiveInfinity, vesselDistance = float.PositiveInfinity;
+            float triggerDistance = float.PositiveInfinity;
+            RaycastHit trigger = default;
+            Cookware vessel = null;
+            for (int i = 0; i < count; i++)
+            {
+                RaycastHit hit = _hits[i];
+                Collider collider = hit.collider;
+                if (collider == null || collider.transform.IsChildOf(cam.transform) ||
+                    (held != null && collider.transform.IsChildOf(held.transform)) ||
+                    (player != null && collider.transform.IsChildOf(player.transform))) continue;
+                if (!collider.isTrigger && hit.distance < solidDistance)
+                {
+                    solidDistance = hit.distance;
+                    item = hit;
+                }
+                else if (collider.isTrigger && hit.distance < triggerDistance)
+                {
+                    triggerDistance = hit.distance;
+                    trigger = hit;
+                }
+
+                if (hit.distance >= vesselDistance) continue;
+                Cookware candidate = CookwareUnder(collider);
+                if (candidate == null || !candidate.isActiveAndEnabled) continue;
+                vesselDistance = hit.distance;
+                vessel = candidate;
+            }
+
+            Collider front = item.collider;
+            if (front == null)
+            {
+                if (vessel == null) item = trigger;
+                return vessel;
+            }
+            Cookware frontVessel = CookwareUnder(front);
+            if (front.GetComponentInParent<CinnamonStick>() != null) return vessel;
+            if (vesselDistance < solidDistance - .02f && vessel != frontVessel)
+            {
+                // A trigger volume in front of the solid mesh is the cookware under the crosshair.
+                item = default;
+                return vessel;
+            }
+            if (frontVessel != null && frontVessel.isActiveAndEnabled) return frontVessel;
+            if (front.GetComponentInParent<PotatoChipPiece>() is PotatoChipPiece stick)
+            {
+                // Raw sticks are moved as independent pieces, so their colliders are outside the bucket hierarchy.
+                Vector3 position = stick.transform.position;
+                if (vessel != null && vessel.IsInside(position)) return vessel;
+                foreach (Cookware bucket in Cookware.All)
+                    if (bucket != null && bucket.RawFries > 0 && bucket.IsInside(position)) return bucket;
+            }
+            return vesselDistance <= solidDistance + .05f ? vessel : null;
+        }
+
+        private static Cookware CookwareUnder(Collider hit)
+        {
+            Cookware vessel = hit.GetComponentInParent<Cookware>();
+            if (vessel != null) return vessel;
+            if (hit.GetComponentInParent<CodFillet>() is CodFillet cod) return cod.HudCookware;
+            if (hit.GetComponentInParent<FriesServingPortion>() is FriesServingPortion fries && fries.Plate != null)
+                return CookwareLookup.Of(fries.Plate, hit.transform.position);
+            if (hit.GetComponentInParent<ChurroPieceLook>() is ChurroPieceLook churro && churro.Plate != null)
+                return CookwareLookup.Of(churro.Plate, hit.transform.position);
+            if (hit.GetComponentInParent<CCConcreteTruckVehicle>() is CCConcreteTruckVehicle truck) return truck.cookware;
+            return null;
+        }
+
+        private string HudHint(Cookware target, RaycastHit hit, InteractableItem held, Transform aimOrigin)
+        {
+            if (held is FoodPiece handFood && handFood.TryGetComponent<ChurroPieceLook>(out _) && ChurrosFinishAssets.Get != null)
+                return ChurrosServing.Hint(target) ?? "Чуррос · ПКМ положить на десертную или обеденную тарелку.";
+            if (held is ScoopItem spiceScoop && spiceScoop.HasChurrosCondiment && ChurrosServing.IsPlate(target))
+            {
+                string hint = ChurrosServing.Hint(target) ?? "Сначала положи три чурроса на тарелку.";
+                if (!string.IsNullOrEmpty(spiceScoop.ServingNotice)) hint += "\n" + spiceScoop.ServingNotice;
+                return hint;
+            }
+            if (held is CarriedContainer carrier && carrier.GetComponent<Cookware>() is Cookware bucket && bucket.RawFries > 0)
+            {
+                int raw = bucket.RawFries;
+                string contents = $"В ведре · {raw} сырых брусков.";
+                string destination = raw >= FriesRecipe.SticksPerShovel ?
+                    "Наведи на сковороду с маслом · удерживай ЛКМ." :
+                    $"Добавь ещё {FriesRecipe.SticksPerShovel - raw} брусков для жарки.";
+                if (target != null && target.TryGetComponent(out CodOilPan pan) &&
+                    pan.Hint(forFries: true, showPour: raw >= FriesRecipe.SticksPerShovel) is string panHint)
+                    return raw >= FriesRecipe.SticksPerShovel ? contents + "\n" + panHint :
+                        contents + "\n" + destination + "\n" + panHint;
+                return contents + "\n" + destination;
+            }
+
+            if (held is ScoopItem scoop && (scoop.HasFriesLoad || scoop.HasServingSalt))
+            {
+                string notice = string.IsNullOrEmpty(scoop.ServingNotice) ? "" : "\n" + scoop.ServingNotice;
+                if (scoop.HasFriesLoad)
+                {
+                    string contents = $"Лопата · {scoop.LoadCount} брусков.";
+                    if (target == null) return contents + "\nПКМ по чистой таре или тарелке." + notice;
+                    if (CodFillet.IsServingPlate(target))
+                        return contents + "\n" + Build(target, forFriesPlate: true) + notice;
+                    if (target.TryGetComponent(out CodOilPan _))
+                        return contents + "\nПереложи картофель в чистую тару или на тарелку." + notice;
+                    return contents + "\n" + Build(target, forFriesStorage: true) + notice;
+                }
+                if (target != null && CodFillet.IsServingPlate(target))
+                    return Build(target, forFriesPlate: false, forSalt: true) + notice;
+            }
+
+            // Active cookware keeps its own status when individual food colliders are in front.
+            bool friesTarget = target != null && (target.RawFries > 0 || target.HasCookedFries ||
+                FriesServingPortion.On(target) != null || CodFillet.On(target) != null || (target.TryGetComponent(out CodOilPan oil) && oil.HasFriesInPan));
+            string action = ItemHint(hit, held, aimOrigin);
+            if (friesTarget && (action == null || hit.collider == null ||
+                hit.collider.GetComponentInParent<PotatoChipPress>() == null))
+            {
+                string status = Build(target);
+                return held is TongsItem && action != null ? action + "\n" + status : status;
+            }
+            return action ?? (target != null ? Build(target) : null);
+        }
+
+        private static string ItemHint(RaycastHit hit, InteractableItem held, Transform aimOrigin)
+        {
+            if (held is TatinTart tartInHand) return tartInHand.Hint();
+            if (held is TongsItem tongs && tongs.CodHint() is string holdingFish) return holdingFish;
+            if (held is ScoopItem shovel && aimOrigin != null && shovel.CanAimFishStrike(aimOrigin))
+                return "Живая треска\nЛКМ лопатой · оглушить";
+            if (held is FoodPiece pieceInHand && pieceInHand.TryGetComponent(out CodFillet _))
+                return "Сырое филе в лапах · G положить · ЛКМ бросить\nДля обвалки и кляра возьми клещи";
+            if (held is FoodPiece heldSpice && heldSpice.TryGetComponent(out CinnamonStick inHand))
+                return inHand.Hint(true);
+            Collider collider = hit.collider;
+            if (collider == null) return null;
+            if (collider.GetComponentInParent<CinnamonStick>() is CinnamonStick cinnamon)
+                return cinnamon.Hint(false);
+            if (collider.GetComponentInParent<FoodHeap>() is FoodHeap spice && spice.Def?.Title == CinnamonStick.PowderTitle)
+                return $"Молотая корица · {spice.Count} доз.\nЛКМ пустым мастерком или лопатой · зачерпнуть.";
+            PotatoChipPress press = collider.GetComponentInParent<PotatoChipPress>();
+            if (press == null && collider.GetComponentInParent<FoodPiece>() is FoodPiece potato)
+                press = PotatoChipPress.AtInput(potato, hit.point);
+            if (press != null) return press.Hint();
+            if (collider.GetComponentInParent<TatinTart>() is TatinTart tartOnSurface) return tartOnSurface.Hint();
+            if (collider.GetComponentInParent<CodWhole>() is CodWhole cod) return cod.Hint();
+            if (collider.GetComponentInParent<CodFillet>() is CodFillet fillet) return fillet.Hint();
+            if (collider.GetComponentInParent<TatinPan>() != null && held is TatinDough carried) return carried.Hint();
+            var sheet = collider.GetComponentInParent<TatinDough>();
+            if (sheet != null) return sheet.Hint();
+            var piece = collider.GetComponentInParent<TatinPortion>();
+            if (piece == null || piece.Piece == null) return null;
+            return $"Тарт Татен · {FoodStateInfo.NameOf(piece.Piece.State)} · {piece.Stars}★";
         }
 
         /// <summary>J: долить воды до полной в тару под прицелом. Хост (сервер) — сразу; у клиента — подсказка.</summary>
@@ -567,14 +758,54 @@ namespace CatCooks.Food
 
         private static string C(string col, string t) => $"<color={col}>{t}</color>";
 
-        private static string Build(Cookware cw)
+        private string Build(Cookware cw, bool forFriesPlate = false, bool forFriesStorage = false, bool forSalt = false)
         {
             var sb = new StringBuilder();
             string title = cw.Def != null ? cw.Def.Title : cw.name;
+            int raw = cw.RawFries;
+            int cooked = cw.CookedFriesCount;
+            var friesServing = FriesServingPortion.On(cw);
+            CodFillet platedFish = CodFillet.On(cw);
             int cap = Mathf.RoundToInt(FoodUnits.BucketsIn(cw) * FoodUnits.Bucket);
-            sb.AppendLine($"<size=17><b>{title}</b></size>  {C(Dim, $"{FoodUnits.Describe(cw.TotalCount, CookUnit.Bucket)} из {FoodUnits.Describe(cap, CookUnit.Bucket)}")}");
+            string volume = raw > 0 ? $"{raw} сырых брусков" : cooked > 0 ? $"{cooked} готовых брусков" :
+                friesServing != null || platedFish != null || forFriesPlate || forSalt ? "" :
+                $"{FoodUnits.Describe(cw.TotalCount, CookUnit.Bucket)} из {FoodUnits.Describe(cap, CookUnit.Bucket)}";
+            sb.AppendLine($"<size=17><b>{title}</b></size>  {C(Dim, volume)}");
+            string plovTip = cw.TryGetComponent(out PlovPot kazan) ? kazan.Hint :
+                cw.TryGetComponent(out PlovRiceRinser riceWash) ? riceWash.Hint() : null;
+            if (!string.IsNullOrEmpty(plovTip))
+            {
+                sb.AppendLine(plovTip);
+                return sb.ToString();
+            }
+            int platedPlov = PlovKitchenAssets.OnPlate(cw);
+            if (platedPlov > 0)
+            {
+                int stars = PlovKitchenAssets.Stars(cw);
+                sb.AppendLine(stars > 0 ? $"Плов · {stars}★ · подай коту." : "Плов · добавь полную порцию.");
+                return sb.ToString();
+            }
+            string lemonade = cw.TryGetComponent(out SuissaMixer suissa) ? suissa.Hint : SuissaAssets.ServingHint(cw);
+            if (!string.IsNullOrEmpty(lemonade))
+            {
+                sb.AppendLine(lemonade);
+                return sb.ToString();
+            }
+            int frozenWater = SuissaIce.FrozenWater(cw);
+            if (frozenWater > 0)
+            {
+                sb.AppendLine($"Ледяная плита · {frozenWater} порц.\nЛКМ кувалдой по таре · раздробить лёд.");
+                return sb.ToString();
+            }
+            CCConcreteTruckVehicle truck = cw.GetComponentInParent<CCConcreteTruckVehicle>();
+            bool kvass = truck != null && truck.cookware == cw &&
+                (truck.KvassStage != Kvass.Stage.None || !string.IsNullOrEmpty(truck.KvassHint));
             CookwareHeat heat = cw.GetComponent<CookwareHeat>();
-            if (heat != null)
+            string chouxHint = cw.TryGetComponent(out ChurrosDoughPot churros) ? churros.Hint() : null;
+            string churrosPlate = ChurrosServing.Hint(cw);
+            string finishHint = cw.TryGetComponent(out ChurrosFinishVat finish) ? finish.Hint() : null;
+            string codPanHint = cw.TryGetComponent(out CodOilPan oilPan) && oilPan.isActiveAndEnabled ? oilPan.Hint() : null;
+            if (heat != null && !kvass && codPanHint == null && chouxHint == null && finishHint == null)
             {
                 float tc = heat.TemperatureC;
                 if (tc > 30f) sb.AppendLine(C(tc >= 95f ? High : Low, $"{tc:0} °C" + (heat.IsBoiling ? " — кипит" : " — греется")));
@@ -588,23 +819,114 @@ namespace CatCooks.Food
             for (int i = 0; i < cw.ViewCount; i++)
             {
                 BagView v = cw.GetView(i);
-                if (v.Count == 0) continue;
+                if (v.Count == 0 || FriesRecipe.IsCookedProduct(v.Product)) continue;
                 ProductDef d = db != null ? db.Get(v.Product) : null;
                 string st = v.State != FoodState.None && v.State != FoodState.Raw && d != null && v.State != d.StartState ? " " + FoodStateInfo.NameOf(v.State) : "";
-                have.Add($"{(d != null ? d.Title : "#" + v.Product)}{st} {FoodUnits.Describe(v.Count, FoodUnits.NaturalUnit(d, v.State))}");
+                int stars = Kvass.DrinkStars(v);
+                string rating = stars > 0 ? " " + C(Acc, new string('★', stars) + new string('☆', 5 - stars)) : "";
+                have.Add($"{(d != null ? d.Title : "#" + v.Product)}{st} {FoodUnits.Describe(v.Count, FoodUnits.NaturalUnit(d, v.State))}{rating}");
             }
             string loose = LooseLine(cw);
-            if (have.Count == 0 && loose == null) sb.AppendLine(C(Dim, "пусто"));
+            if (have.Count == 0 && loose == null && raw == 0 && cooked == 0 && friesServing == null && platedFish == null && !forFriesPlate && !forSalt &&
+                (oilPan == null || !oilPan.HasFriesInPan))
+                sb.AppendLine(C(Dim, "пусто"));
             else
             {
                 if (have.Count > 0) sb.AppendLine(C(Dim, "В таре: ") + string.Join(" · ", have));
                 if (loose != null) sb.AppendLine(C(Dim, loose));
             }
 
-            CookwareJournal j = CookwareJournal.Peek(cw);
-            if (j == null) return sb.ToString();                                // клиент: рецепты считает хост
-            if (!string.IsNullOrEmpty(j.LastResult) && j.Recipe == null) sb.AppendLine(C(Ok, "✔ " + j.LastResult));
+            if (friesServing != null || platedFish != null || forFriesPlate || forSalt)
+            {
+                string issue = FishServingPlate.PlacementIssue(cw);
+                if (friesServing != null)
+                    sb.AppendLine(friesServing.Hint(forFriesPlate && issue == null));
+                else if (forFriesPlate && issue == null)
+                    sb.AppendLine($"Фри · 0/{FriesRecipe.SticksPerServing} брусков · ПКМ лопатой выложить.");
+                if (platedFish != null) sb.AppendLine(platedFish.Hint());
+                if ((forFriesPlate || forSalt) && issue != null) sb.AppendLine(issue);
+                else if (forSalt && friesServing == null) sb.AppendLine("Сначала положи фри на тарелку.");
+                if (platedFish != null && friesServing != null &&
+                    FriesServingPortion.CountOn(cw) >= FriesRecipe.SticksPerServing)
+                {
+                    int stars = Mathf.RoundToInt((platedFish.Stars + friesServing.Stars(cw)) * .5f);
+                    sb.AppendLine($"Фиш энд чипс · оценка {stars}★");
+                    if (platedFish.HasSauce && FriesServingPortion.SaltOn(cw) > 0)
+                        sb.AppendLine("Порция готова · отнеси коту.");
+                }
+                return sb.ToString();
+            }
+            if (oilPan != null && oilPan.HasFriesInPan && codPanHint != null)
+            {
+                sb.AppendLine(codPanHint);
+                return sb.ToString();
+            }
 
+            if (raw > 0)
+                sb.AppendLine("F взять тару · ЛКМ высыпать в масло.");
+            if (cooked > 0)
+                sb.AppendLine($"ЛКМ пустой лопатой · зачерпнуть {FriesRecipe.SticksPerShovel} брусков.");
+            if (forFriesStorage)
+            {
+                bool space = cw.TotalCount == cooked && !cw.HasLoosePieces && raw == 0 &&
+                    cw.FreeSpace >= FriesRecipe.SticksPerShovel && !(cw.TryGetComponent(out PotLidSocket lid) && lid.HasLid);
+                sb.AppendLine(space ? "ПКМ лопатой · переложить 6 брусков." : "Нужна открытая чистая тара с местом для шести брусков.");
+            }
+            if (raw > 0 || cooked > 0 || forFriesStorage) return sb.ToString();
+
+            if (churrosPlate != null || finishHint != null)
+            {
+                sb.AppendLine(churrosPlate ?? finishHint);
+                return sb.ToString();
+            }
+            if (chouxHint != null)
+            {
+                sb.AppendLine(chouxHint);
+                return sb.ToString();
+            }
+            if (cw.TryGetComponent(out CodBatterVat batter) && batter.Hint() is string codBatter)
+            {
+                sb.AppendLine(codBatter);
+                return sb.ToString();
+            }
+
+            if (TatinRules.TryReadMix(cw, out var mix))
+            {
+                sb.AppendLine(TatinRules.MixHint(cw, mix));
+                return sb.ToString();
+            }
+
+            if (kvass)
+            {
+                AppendKvass(sb, truck);
+                return sb.ToString();
+            }
+
+            if (codPanHint != null)
+            {
+                sb.AppendLine(codPanHint);
+                return sb.ToString();
+            }
+            if (cw.TryGetComponent(out TatinPan pan) && pan.Hint() is string tart)
+            {
+                sb.AppendLine(tart);
+                return sb.ToString();
+            }
+            foreach (TatinPortion serving in TatinPortion.All)
+            {
+                if (serving == null || serving.Plate != cw.NetworkObject || serving.Plate == null || serving.Piece == null) continue;
+                sb.AppendLine($"Тарт Татен · {FoodStateInfo.NameOf(serving.Piece.State)} · {serving.Stars}★");
+                break;
+            }
+            string filo243 = CookRecipeBook.FiloTray243(cw);
+            if (!string.IsNullOrEmpty(filo243)) return sb.AppendLine(filo243).ToString();
+            CookwareJournal j = cw.IsBankaTray ? CookwareJournal.Of(cw) : CookwareJournal.Peek(cw);
+            if(cw.IsBankaTray && j != null) j.Sync();
+            if (j == null && (truck == null || truck.cookware != cw)) return sb.ToString();
+            if (j == null) j = CookwareJournal.Of(cw);
+            if (j == null) return sb.ToString();
+            j.Sync();
+            if (!string.IsNullOrEmpty(j.LastResult) && j.Recipe == null) sb.AppendLine(C(Ok, "✔ " + j.LastResult));
             var tips = CookRecipeBook.Analyze(cw, j, 3);
             if (tips.Count == 0) return sb.ToString();
             CookRecipeBook.TipView t0 = tips[0];
@@ -641,13 +963,65 @@ namespace CatCooks.Food
             return sb.ToString();
         }
 
+        private void AppendKvass(StringBuilder sb, CCConcreteTruckVehicle truck)
+        {
+            Kvass.Stage stage = truck.KvassStage;
+            int temp = truck.KvassTemperature;
+            string title = "Квас";
+            string limit = null;
+            _kvassColor = string.IsNullOrEmpty(truck.KvassHint) ? Ok : Low;
+            switch (stage)
+            {
+                case Kvass.Stage.Wort:
+                    title = temp >= 0 && temp < Kvass.FermentMinC && truck.KvassProgress == 0 ? "Сусло · нагрев" : "Сусло · брожение";
+                    limit = $"{Kvass.FermentMinC}–{Kvass.FermentMaxC} °C";
+                    _kvassProgress = truck.KvassProgress;
+                    break;
+                case Kvass.Stage.Rest:
+                    title = temp > Kvass.RestMaxC && truck.KvassProgress == 0 ? "Сброжено · остывание" : "Сброжено · выдержка";
+                    limit = $"до {Kvass.RestMaxC} °C";
+                    _kvassProgress = truck.KvassProgress;
+                    break;
+                case Kvass.Stage.Ready:
+                    title = "Квас готов";
+                    _kvassColor = Ok;
+                    if (truck.KvassProgress < 100) _kvassProgress = truck.KvassProgress;
+                    break;
+                case Kvass.Stage.Overfermented:
+                    title = "Квас перебродил · сбрось давление";
+                    _kvassColor = Low;
+                    _kvassProgress = truck.KvassProgress;
+                    break;
+                case Kvass.Stage.Critical:
+                    title = "Критическое давление";
+                    _kvassColor = High;
+                    _kvassProgress = truck.KvassProgress;
+                    break;
+                case Kvass.Stage.OpenHeating:
+                    title = "Партия портится";
+                    _kvassProgress = truck.KvassProgress;
+                    _kvassColor = High;
+                    break;
+                case Kvass.Stage.Spoiled:
+                    title = CookRecipeBook.LiquidSlop;
+                    _kvassColor = High;
+                    break;
+            }
+            sb.AppendLine();
+            sb.AppendLine($"<b>{title}</b>" + (_kvassProgress >= 0 ? C(_kvassColor, $"  {_kvassProgress}%") : ""));
+            if (temp >= 0)
+                sb.AppendLine($"Содержимое {temp} °C" + (limit != null ? C(Dim, $"  ·  норма {limit}") : ""));
+            if (!string.IsNullOrEmpty(truck.KvassHint)) sb.AppendLine(C(_kvassColor, truck.KvassHint));
+        }
+
         /// <summary>Куски, что плавают/лежат в таре собой (кастрюля-суп, сковорода) — их тоже видно в списке.</summary>
         private static string LooseLine(Cookware cw)
         {
+            if (!cw.HasLoosePieces) return null;
             var counts = new System.Collections.Generic.Dictionary<string, int>();
             foreach (FoodPiece p in cw.Loose)
             {
-                if (p == null || p.IsConsumed || p.IsHeld) continue;
+                if (p == null || p.IsConsumed || p.IsHeld || PotatoChipPiece.IsRawStick(p)) continue;
                 string k = (p.Def != null ? p.Def.Title : p.name) + " (" + FoodStateInfo.NameOf(p.State) + ")";
                 counts.TryGetValue(k, out int n);
                 counts[k] = n + 1;
@@ -660,9 +1034,9 @@ namespace CatCooks.Food
 
         private void OnGUI()
         {
+            if (Event.current.type != EventType.Repaint) return;
             if (_flashT > 0f && !string.IsNullOrEmpty(_flash))
             {
-                _flashT -= Time.unscaledDeltaTime;
                 var fs = new GUIStyle(GUI.skin.box) { fontSize = 15 };
                 Vector2 sz = fs.CalcSize(new GUIContent(_flash));
                 GUI.Box(new Rect(Screen.width * 0.5f - sz.x * 0.5f - 6f, Screen.height * 0.5f + 70f, sz.x + 12f, 26f), _flash, fs);
@@ -675,10 +1049,24 @@ namespace CatCooks.Food
                 _style.normal.background = bg; _style.normal.textColor = new Color(0.95f, 0.93f, 0.88f);
             }
             float w = Mathf.Min(460f, Screen.width * 0.34f);
-            float h = _style.CalcHeight(new GUIContent(_text), w);
+            float textHeight = _style.CalcHeight(new GUIContent(_text), w);
+            float h = textHeight + (_kvassProgress >= 0 ? 13f : 0f);
             // справа, на уровне прицела — не закрывает тару и подсказки снизу
-            float y = Mathf.Clamp(Screen.height * 0.5f - h * 0.35f, 60f, Screen.height - h - 20f);
-            GUI.Box(new Rect(Screen.width - w - 18f, y, w, h), _text, _style);
+            float topLimit = Mathf.Max(8f, Screen.height - h - 20f);
+            float y = Mathf.Clamp(Screen.height * 0.5f - h * 0.35f, Mathf.Min(60f, topLimit), topLimit);
+            float x = Screen.width - w - 18f;
+            GUI.Box(new Rect(x, y, w, h), _text, _style);
+            if (_kvassProgress >= 0)
+            {
+                var track = new Rect(x + 12f, y + textHeight - 4f, w - 24f, 6f);
+                Color saved = GUI.color;
+                GUI.color = new Color(.32f, .29f, .25f);
+                GUI.DrawTexture(track, Texture2D.whiteTexture);
+                track.width *= _kvassProgress / 100f;
+                if (ColorUtility.TryParseHtmlString(_kvassColor, out Color fill)) GUI.color = fill;
+                if (track.width > 0f) GUI.DrawTexture(track, Texture2D.whiteTexture);
+                GUI.color = saved;
+            }
         }
     }
 }

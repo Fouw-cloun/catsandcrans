@@ -4,6 +4,9 @@ using System.Text;
 using FishNet.Object;
 using FishNet.Object.Synchronizing;
 using UnityEngine;
+#if ENABLE_INPUT_SYSTEM
+using UnityEngine.InputSystem;
+#endif
 
 namespace CatCooks.Food.Supply
 {
@@ -17,7 +20,8 @@ namespace CatCooks.Food.Supply
     ///   • крупное прямо на площадке: мешки, бидоны, вёдра с жидким, туши.
     /// Префабы продуктов — из каталога (SupplyCatalog в Resources); нет префаба — продукт едет в ведре.
     ///
-    /// Хост: Home — новая доставка с новым меню к тебе; Shift+Home — убрать все доставки (площадки и закрытые ящики).
+    /// Хост: Home — обычная доставка сцены, Ctrl+Home — классическое меню, Page Up — набор «Казан»,
+    /// Page Down — набор «Фритюр», Shift+Home — убрать доставки (площадки и закрытые ящики).
     /// Меню видят все: плашка «Обед: … · Ужин: …» сверху.
     ///
     /// ═══ В СЦЕНЕ ═══ объект с NetworkObject + этот компонент. Ставит меню CatCooks → Доставка → 3.
@@ -71,6 +75,8 @@ namespace CatCooks.Food.Supply
         private readonly SyncVar<int> _catsNet = new SyncVar<int>(0);
         private readonly SyncVar<int> _menuSerial = new SyncVar<int>(0);
         private SupplyPreset _hot, _dessert, _drink;                                // сервер
+        private CodDinnerDelivery _codDinner;
+        private PlovDelivery _plovDinner;
         private int _bookHot = -1;                                                  // сервер: блюдо старого меню, если пресетов нет
 
         private readonly List<NetworkObject> _spawned = new List<NetworkObject>();
@@ -107,7 +113,12 @@ namespace CatCooks.Food.Supply
 
         private SupplyCatalog Catalog => _catalog != null ? _catalog : SupplyCatalog.Instance;
 
-        private void Awake() => Instance = this;
+        private void Awake()
+        {
+            Instance = this;
+            _codDinner = GetComponent<CodDinnerDelivery>();
+            _plovDinner = GetComponent<PlovDelivery>();
+        }
 
         public override void OnStartNetwork()
         {
@@ -140,8 +151,7 @@ namespace CatCooks.Food.Supply
             }
             yield return new WaitForSeconds(_startDelay);
             if (p == null) p = AnyPlayer();
-            PickMenu();
-            ServerDeliverNear(p);
+            if (TryPickMenu()) ServerDeliverNear(p);
         }
 
         private static PlayerInteractor AnyPlayer()
@@ -155,7 +165,36 @@ namespace CatCooks.Food.Supply
 
         /// <summary>Сервер: ужин дня — по одному пресету на курс (горячее, десерт, напиток): заданный руками или случайный.</summary>
         [Server]
-        public void PickMenu()
+        public void PickMenu() => TryPickMenu();
+
+        private bool TryPickMenu()
+        {
+            if (_plovDinner != null && _plovDinner.UseForNormalDelivery)
+                return TryPickPlovMenu();
+
+            if (_codDinner != null && _codDinner.UseForNormalDelivery)
+            {
+                if (_codDinner.TrySetMenu()) return true;
+                if (_log) Debug.LogWarning("[Доставка] Набор «Фритюр» не настроен. Выполни пункт 1б.", this);
+            }
+
+            PickClassicMenu();
+            return true;
+        }
+
+        private bool TryPickPlovMenu()
+        {
+            if (_plovDinner != null && _plovDinner.TrySetMenu(this))
+            {
+                if (_log) Debug.Log($"[Доставка] Набор «Казан» на {_catsNet.Value} порций.", this);
+                return true;
+            }
+            Debug.LogWarning("[Доставка] Набор «Казан» не привязан к этой сцене. " +
+                             "Вне Play Mode запусти «CatCooks → Плов → 1. Продукты и доставка набора Казан» и сохрани сцену.", this);
+            return false;
+        }
+
+        private void PickClassicMenu()
         {
             SupplyPreset Pick(SupplyCourse c, string force, SupplyPreset prev)
             {
@@ -209,7 +248,10 @@ namespace CatCooks.Food.Supply
             SpotNear(player, out Vector3 pos, out Quaternion rot);
             SupplyPlan plan = SupplyPlanner.Plan(order, Catalog);
             if (_log) Debug.Log("[Доставка] ПРЕСЕТЫ — " + plan.Report(), this);
-            ServerDeliverItems(plan.Items, plan.Tag, null, pos, rot);
+            var missing = new List<string>();
+            foreach (SupplyPlanLine line in plan.Lines)
+                if (line.Problem != null) missing.Add(line.Product == null ? line.Problem : $"{line.Product.Title} ({line.Problem})");
+            ServerDeliverItems(plan.Items, plan.Tag, missing, pos, rot);
         }
 
         private void SpotNear(PlayerInteractor player, out Vector3 pos, out Quaternion rot)
@@ -240,10 +282,13 @@ namespace CatCooks.Food.Supply
             if (_hot != null || _dessert != null || _drink != null)
             {
                 var order = new List<(SupplyPreset, int)>();
-                foreach (SupplyPreset p in new[] { _hot, _dessert, _drink }) if (p != null) order.Add((p, cats));
-                SupplyPlan plan = SupplyPlanner.Plan(order, cat);
+                foreach (SupplyPreset p in new[] { _hot, _dessert, _drink })
+                    if (p != null) order.Add((p, _codDinner != null ? _codDinner.PortionsToDeliver(p, cats) : cats));
+                if (_codDinner != null) _codDinner.AddPanOil(_hot, cats, order);
+                SupplyPlan plan = SupplyPlanner.Plan(order, cat, _hot, cats);
                 items.AddRange(plan.Items);
-                foreach (SupplyPlanLine pl in plan.Lines) if (pl.Problem != null) missing.Add($"{pl.Product?.Title} ({pl.Problem})");
+                foreach (SupplyPlanLine pl in plan.Lines)
+                    if (pl.Problem != null) missing.Add(pl.Product == null ? pl.Problem : $"{pl.Product.Title} ({pl.Problem})");
                 tag = plan.Tag;
                 if (_log) Debug.Log("[Доставка] РАСЧЁТ — " + plan.Report(), this);
             }
@@ -251,7 +296,25 @@ namespace CatCooks.Food.Supply
             {
                 SupplyDish d = _bookHot >= 0 && _bookHot < SupplyMenuBook.Dishes.Length ? SupplyMenuBook.Dishes[_bookHot] : null;
                 var lines = SupplyMenuBook.Merge(d, null, t => { ProductDef p = MacaronTitles.Find(db, t); return cat != null ? cat.IsSource(p) : SupplyCatalog.FindPiecePrefab(p) == null; });
-                foreach (SupplyLine line in lines) Resolve(line, db, cat, items, missing);
+                int milkPortions = 0;
+                foreach (SupplyLine line in lines)
+                {
+                    ProductDef product = MacaronTitles.Find(db, line.Product);
+                    if (product == null) { missing.Add(line.Product); continue; }
+                    if (SupplyIngredients.IsTapWater(product)) continue;
+                    int milkRatio = SupplyIngredients.MilkPerPortion(product);
+                    if (milkRatio > 0 || SupplyIngredients.IsMilk(product))
+                    {
+                        milkPortions += line.Count * SupplyPlanner.PortionsInItem(product, cat) * Mathf.Max(1, milkRatio);
+                        continue;
+                    }
+                    Resolve(line, product, cat, items, missing);
+                }
+                if (milkPortions > 0)
+                {
+                    string issue = SupplyPlanner.AddMilk(SupplyIngredients.FindMilk(db, cat), milkPortions, cat, items);
+                    if (issue != null) missing.Add(issue);
+                }
                 tag = _hotTitle.Value;
             }
             ServerDeliverItems(items, tag, missing, pos, rot);
@@ -425,7 +488,7 @@ namespace CatCooks.Food.Supply
                 _spawned.Add(cn);
                 placed++;
             }
-            if (palletAt.Count > 0) StartCoroutine(SpawnPallet(palletAt));
+            if (palletAt.Count > 0) StartCoroutine(SpawnPallet(palletAt, pos));
 
             if (_log)
             {
@@ -444,10 +507,8 @@ namespace CatCooks.Food.Supply
         }
 
         /// <summary>Строка меню → предметы поставки (префаб из каталога / Food Piece из Spawnable / ведро).</summary>
-        private static void Resolve(SupplyLine line, FoodDatabase db, SupplyCatalog cat, List<SupplyItem> items, List<string> missing)
+        private static void Resolve(SupplyLine line, ProductDef p, SupplyCatalog cat, List<SupplyItem> items, List<string> missing)
         {
-            ProductDef p = MacaronTitles.Find(db, line.Product);
-            if (p == null) { missing.Add(line.Product); return; }
             List<SupplyCatalog.Entry> es = cat != null ? cat.For(p) : new List<SupplyCatalog.Entry>();
             SupplyCategory c = cat != null ? cat.CategoryOf(p) : SupplyCategories.Of(p);
             Vector3 inner = cat != null ? cat.CrateInner : SupplyCrate.DefaultInner;
@@ -523,6 +584,8 @@ namespace CatCooks.Food.Supply
             if (it.Stock > 0) SupplyPlanner.ApplyStock(nob.gameObject, it.Stock);   // v24.2: ровно посчитанный запас (до Spawn — OnStartServer его прочтёт)
             SupplySettle.Calm(nob.gameObject);                                       // v24.4: первые секунды не расталкивает соседей «взрывом»
             FishNet.InstanceFinder.ServerManager.Spawn(nob.gameObject);
+            if (owner is SupplyCrate crate && nob.TryGetComponent(out CodWhole fish))
+                fish.ServerStartDeliveryHops(crate.transform.TransformPoint(crate.InnerBottom), crate);
             if (it.Bucket && it.Product != null)
             {
                 Cookware cw = nob.GetComponentInChildren<Cookware>();
@@ -543,11 +606,13 @@ namespace CatCooks.Food.Supply
         // ───────────────────────── раскладка ─────────────────────────
 
         /// <summary>Крупное — по одному, с паузой (места посчитаны в LayoutDeck).</summary>
-        private IEnumerator SpawnPallet(List<(SupplyItem it, Vector3 p, Quaternion r)> list)
+        private IEnumerator SpawnPallet(List<(SupplyItem it, Vector3 p, Quaternion r)> list, Vector3 deckCenter)
         {
             foreach (var x in list)
             {
-                ServerSpawnItem(this, x.it, x.p, x.r);
+                NetworkObject spawned = ServerSpawnItem(this, x.it, x.p, x.r);
+                if (spawned != null && spawned.TryGetComponent(out CodWhole fish))
+                    fish.ServerStartDeliveryHops(deckCenter);
                 yield return new WaitForSeconds(0.08f);
             }
         }
@@ -669,15 +734,54 @@ namespace CatCooks.Food.Supply
         private void Update()
         {
             if (!base.IsServerInitialized || !base.IsClientInitialized || UiModal.AnyOpen) return;
-            bool menuKey = _testKey != KeyCode.None && Input.GetKeyDown(_testKey);
-            bool presetKey = _testPresetKey != KeyCode.None && _testPreset != null && Input.GetKeyDown(_testPresetKey);
-            if (!menuKey && !presetKey) return;
-            bool shift = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
+            bool menuKey = ReadKey(_testKey);
+            bool presetKey = _testPreset != null && ReadKey(_testPresetKey);
+            KeyCode plovShortcut = _plovDinner != null ? _plovDinner.TestKey : KeyCode.PageUp;
+            bool plovKey = ReadKey(plovShortcut);
+            if (!menuKey && !presetKey && !plovKey) return;
+            bool shift = ReadKey(KeyCode.LeftShift, held: true) || ReadKey(KeyCode.RightShift, held: true);
             if (menuKey && shift) { ServerClear(); return; }
             PlayerInteractor me = LocalPlayer();
-            if (presetKey) { ServerDeliverPresets(new List<(SupplyPreset, int)> { (_testPreset, _testPreset.Portions) }, me); return; }
-            PickMenu();
-            ServerDeliverNear(me != null ? me : AnyPlayer());
+            if (presetKey)
+            {
+                int portions = _testPreset.ScaleTestByPlayers ? CatsToFeed() : _testPreset.Portions;
+                ServerDeliverPresets(new List<(SupplyPreset, int)> { (_testPreset, portions) }, me);
+                return;
+            }
+            bool classic = menuKey && (ReadKey(KeyCode.LeftControl, held: true) || ReadKey(KeyCode.RightControl, held: true));
+            if (classic)
+            {
+                PickClassicMenu();
+                ServerDeliverNear(me);
+            }
+            else if (plovKey ? TryPickPlovMenu() : TryPickMenu())
+                ServerDeliverNear(me);
+        }
+
+        internal static bool ReadKey(KeyCode key, bool held = false)
+        {
+            if (key == KeyCode.None) return false;
+#if ENABLE_LEGACY_INPUT_MANAGER
+            if (held ? Input.GetKey(key) : Input.GetKeyDown(key)) return true;
+#endif
+#if ENABLE_INPUT_SYSTEM
+            var keyboard = Keyboard.current;
+            if (keyboard == null) return false;
+            string name = key switch
+            {
+                KeyCode.LeftControl => "LeftCtrl",
+                KeyCode.RightControl => "RightCtrl",
+                KeyCode.Return => "Enter",
+                _ => key.ToString().Replace("Keypad", "Numpad")
+            };
+            if ((int)key >= (int)KeyCode.Alpha0 && (int)key <= (int)KeyCode.Alpha9)
+                name = "Digit" + ((int)key - (int)KeyCode.Alpha0);
+            if (!System.Enum.TryParse(name, out Key inputKey)) return false;
+            var control = keyboard[inputKey];
+            return held ? control.isPressed : control.wasPressedThisFrame;
+#else
+            return false;
+#endif
         }
 
         public static PlayerInteractor LocalPlayer()

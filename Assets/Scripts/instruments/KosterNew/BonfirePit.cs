@@ -244,9 +244,14 @@ namespace CatCooks.Food.Tools
         private readonly List<Transform> _sides = new List<Transform>();
         private readonly List<CatCooksFireV3> _sideFires = new List<CatCooksFireV3>();
         private readonly List<Vector3> _sideBaseScale = new List<Vector3>();
+        private readonly List<Vector3> _sideFireScale = new List<Vector3>();
         private float _sideNow, _potRealRadius;
         private Vector3 _potBottomW;
+        private CookwareLiquidVisual _potInterior;
         private bool _hasPot;
+        private bool _limitFlamesUnderVessel;
+        private float FlameCeiling => Mathf.Min(_potBottomW.y,
+            _potInterior != null ? _potInterior.transform.position.y : _potBottomW.y) - .065f;
 
         public State FireState => (State)_state.Value;
         public bool IsBurning => FireState == State.Burning;
@@ -419,7 +424,7 @@ namespace CatCooks.Food.Tools
                 // Кастрюля со своей температурой (PotThermal): даём ей тепло — дальше
                 // она сама кипит, копит давление, может рвануть. Иначе — температура напрямую.
                 PotThermal thermal = pot.GetComponent<PotThermal>();
-                if (thermal != null) thermal.ServerAddHeat(DegreesPerSecond, dt);
+                if (thermal != null && !pot.TryGetComponent<PlovPot>(out _)) thermal.ServerAddHeat(DegreesPerSecond, dt);
                 else pot.ServerSetExternalTemperature(_potT);
             }
         }
@@ -582,6 +587,21 @@ namespace CatCooks.Food.Tools
                 _shownIntensity = shown;
                 _fire.SetIntensity(shown, 0.5f);
             }
+            Component pot = HeatedPot();
+            if (pot == null && _stand != null && _stand.Vessel != null) pot = _stand.Vessel;
+            if (pot != _obstacleFor)
+            {
+                _obstacleFor = pot;
+                MeasurePot(pot);
+                _potInterior = pot != null ? pot.GetComponentInChildren<CookwareLiquidVisual>() : null;
+            }
+            _hasPot = pot != null;
+            if (_hasPot) _potBottomW = pot.transform.position + _obsBottom;
+            _limitFlamesUnderVessel = pot is Cookware vessel && vessel.Def != null &&
+                (vessel.Def.Kind == CookwareKind.Flat || vessel.Def.HeatProcess == FoodProcess.Fry ||
+                 vessel.TryGetComponent<CodOilPan>(out _) || vessel.TryGetComponent<ChurrosDoughPot>(out _) ||
+                 vessel.TryGetComponent<PlovPot>(out _));
+
             // Раздули — огонь растёт вширь и ввысь (масштаб корня огня: без пересборки, дёшево).
             if (_fire != null)
             {
@@ -595,7 +615,9 @@ namespace CatCooks.Food.Tools
                 float on = IsBurning ? 1f : 0f;
                 float wide = _fireScaleNow * (1f + (_flareWiden * _flare + _airWiden * air) * on);
                 float tall = _fireHeightNow * (1f + _flareTaller * _flare * on);
-                _fire.transform.localScale = new Vector3(_fireBaseScale.x * wide, _fireBaseScale.y * tall, _fireBaseScale.z * wide);
+                Vector3 scale = new Vector3(_fireBaseScale.x * wide, _fireBaseScale.y * tall, _fireBaseScale.z * wide);
+                if (!_limitFlamesUnderVessel) _fire.ClearFlameCeiling();
+                _fire.transform.localScale = _limitFlamesUnderVessel ? _fire.LimitFlameScale(scale, FlameCeiling) : scale;
 
                 // Пламя «бежит» быстрее при воздухе и во вспышке.
                 if (_baseFlow < 0f) _baseFlow = _fire.flowSpeed;
@@ -605,18 +627,13 @@ namespace CatCooks.Food.Tools
             // Кастрюля над огнём → пламя огибает её.
             if (_fire != null)
             {
-                Component pot = HeatedPot();
-                if (pot == null && _stand != null && _stand.Vessel != null) pot = _stand.Vessel;
-                if (pot != _obstacleFor) { _obstacleFor = pot; MeasurePot(pot); }
-                if (pot != null)
+                if (_hasPot && !_limitFlamesUnderVessel)
                 {
-                    _fire.SetObstacle(pot.transform.position + _obsBottom, _obsRadius, _obsHeight);
+                    _fire.SetObstacle(_potBottomW, _obsRadius, _obsHeight);
                     _fire.obstacleSpread = _potSpread;
                     _fire.obstacleLick = _potLick;
                 }
                 else _fire.ClearObstacle();
-                _hasPot = pot != null;
-                if (_hasPot) _potBottomW = pot.transform.position + _obsBottom;
             }
             UpdateSideFlames(intensity, air);
         }
@@ -699,7 +716,7 @@ namespace CatCooks.Food.Tools
         {
             if (_sides.Count == count) return;
             foreach (Transform t in _sides) if (t != null) Destroy(t.gameObject);
-            _sides.Clear(); _sideFires.Clear(); _sideBaseScale.Clear();
+            _sides.Clear(); _sideFires.Clear(); _sideBaseScale.Clear(); _sideFireScale.Clear();
             if (count <= 0 || (_fire == null && _sideFlamePrefab == null)) return;
 
             for (int i = 0; i < count; i++)
@@ -737,7 +754,9 @@ namespace CatCooks.Food.Tools
                 }
                 go.name = "GapFlame " + i;
                 _sides.Add(go.transform);
-                _sideFires.Add(go.GetComponentInChildren<CatCooksFireV3>(true));
+                CatCooksFireV3 side = go.GetComponentInChildren<CatCooksFireV3>(true);
+                _sideFires.Add(side);
+                _sideFireScale.Add(side != null ? side.transform.localScale : Vector3.one);
                 _sideBaseScale.Add(go.transform.localScale);
                 go.SetActive(false);
             }
@@ -771,7 +790,8 @@ namespace CatCooks.Food.Tools
                 if (tr == null) continue;
                 float flick = 0.85f + 0.15f * Mathf.Sin(t * (2.1f + i * 0.37f) + i * 1.7f);
                 float s = _sideNow * flick;
-                bool on = s > 0.03f;
+                CatCooksFireV3 f = _sideFires[i];
+                bool on = s > 0.03f && (!_limitFlamesUnderVessel || f != null);
                 if (tr.gameObject.activeSelf != on) tr.gameObject.SetActive(on);
                 if (!on) continue;
 
@@ -780,15 +800,20 @@ namespace CatCooks.Food.Tools
                 Vector3 pos = c + outDir * _gapRadius;
                 pos.y = FirePoint.position.y;
                 // Наклон к кастрюле: верх конуса тянется внутрь, обвивая бок.
-                Quaternion rot = Quaternion.AngleAxis(_gapLean, Vector3.Cross(outDir, Vector3.up)) *
+                float lean = _limitFlamesUnderVessel ? 0f : _gapLean;
+                Quaternion rot = Quaternion.AngleAxis(lean, Vector3.Cross(outDir, Vector3.up)) *
                                  Quaternion.LookRotation(outDir, Vector3.up);
                 tr.SetPositionAndRotation(pos, rot);
                 Vector3 b = _sideBaseScale[i];
-                tr.localScale = new Vector3(b.x * (0.7f + 0.3f * s), b.y * Mathf.Max(0.05f, s), b.z * (0.7f + 0.3f * s));
-
-                CatCooksFireV3 f = _sideFires[i];
+                Vector3 scale = new Vector3(b.x * (0.7f + 0.3f * s), b.y * Mathf.Max(0.05f, s), b.z * (0.7f + 0.3f * s));
+                tr.localScale = _limitFlamesUnderVessel && f != null && f.transform == tr ?
+                    f.LimitFlameScale(scale, FlameCeiling) : scale;
                 if (f != null)
                 {
+                    if (!_limitFlamesUnderVessel) f.ClearFlameCeiling();
+                    if (f.transform != tr)
+                        f.transform.localScale = _limitFlamesUnderVessel ?
+                            f.LimitFlameScale(_sideFireScale[i], FlameCeiling) : _sideFireScale[i];
                     f.SetIntensity(Mathf.Clamp01(0.5f + s * 0.5f), 0.3f);
                     f.flowSpeed = _fire != null ? _fire.flowSpeed : 1f;
                 }

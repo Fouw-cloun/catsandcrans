@@ -24,9 +24,15 @@ namespace CatCooks.Food
         [Header("Слайсы")]
         [Tooltip("Префабы слайса (FoodPiece). Несколько — берётся случайный")]
         [SerializeField] private GameObject[] _slicePrefabs;
+        [Tooltip("Использовать префабы по порядку от первого среза до последнего.")]
+        [SerializeField] private bool _orderedSlices;
+        [Tooltip("Отдельные крайние ломти, если у продукта есть корка на торцах.")]
+        [SerializeField] private GameObject _firstSlicePrefab, _lastSlicePrefab;
         [Tooltip("Продукт слайса. Пусто — тот же, что у целого (лук → лук). Какао-боб (половинка) → Какао-крупка")]
         [SerializeField] private ProductDef _sliceProduct;
         [Range(1, 20)][SerializeField] private int _sliceCount = 6;
+        [Tooltip("Оставить исходное число порций целого продукта до первого среза (хлеб).")]
+        [SerializeField] private bool _keepWholeCount;
         [Tooltip("Слайс того же размера, что и луковица (масштаб префаба × масштаб луковицы). " +
                  "Выключено — слайс появляется ровно в размере своего префаба.")]
         [SerializeField] private bool _scaleLikeOnion = false;
@@ -41,6 +47,9 @@ namespace CatCooks.Food
         [Tooltip("Меши по длине: [0] — остался 1 слайс, [1] — 2 … последний — целый. Задано (не меньше Slice Count) — модель НЕ сжимается " +
                  "по оси, а меняет меш на короче с ровным срезом на конце; слайс появляется на месте отрезанного. Пусто — как у лука (сжатие)")]
         [SerializeField] private Mesh[] _lengthMeshes;
+        [SerializeField] private Mesh[] _lengthColliders;
+        [Tooltip("Центры отрезанных кусков в локальных координатах целой модели, по порядку резки.")]
+        [SerializeField] private Vector3[] _sliceOrigins;
 
         [Header("Работа")]
         [SerializeField] private FoodProcess _process = FoodProcess.Cut;
@@ -56,16 +65,18 @@ namespace CatCooks.Food
         private readonly SyncVar<bool> _clamped = new SyncVar<bool>(false);
 
         private FoodPiece _food;
+        private KvassBreadLook _breadLook;
         private Rigidbody _rb;
         private bool _wasKinematic;
         private Vector3 _baseScale, _basePos, _axisL, _baseLossy;
-        private float _halfLen;
+        private float _halfLen, _fullMass;
         private bool _ready;
         private Mesh _cachedMesh;
         private bool _countSet;
 
         public int Left => Mathf.Max(0, _sliceCount - _cut.Value);
         private bool SwapMode => _lengthMeshes != null && _lengthMeshes.Length >= _sliceCount && _lengthMeshes[_sliceCount - 1] != null;
+        private bool HasSliceOrigins => _sliceOrigins != null && _sliceOrigins.Length == _sliceCount;
 
         // ── ICuttable ──
         public bool CanCut => Left > 0 && _food != null && !_food.IsConsumed
@@ -74,7 +85,19 @@ namespace CatCooks.Food
         public bool ClampWhileCutting => false;
         public string CutLabel => $"слайсов осталось {Left}";
         public Color CrumbColor => _food != null && _food.Def != null ? _food.Def.BaseColor : Color.white;
-        public Vector3 CutPoint() => EndPoint();
+        public Vector3 CutPoint()
+        {
+            if (HasSliceOrigins && SwapMode && _model != null && Left > 1)
+            {
+                Mesh remainder = _lengthMeshes[Left - 2];
+                if (remainder != null)
+                {
+                    Bounds bounds = remainder.bounds;
+                    return _model.TransformPoint(bounds.center + _axisL * Vector3.Dot(bounds.extents, _axisL));
+                }
+            }
+            return EndPoint();
+        }
 
         [Server]
         public void ServerSetClamped(bool value) { if (_clamped.Value != value) _clamped.Value = value; }
@@ -121,26 +144,28 @@ namespace CatCooks.Food
             FoodDatabase db = FoodDatabase.Instance;
             if (db == null || !db.Table.TryGet(_food.ProductId, _food.State, _process, out FoodTransition t)) return;
 
-            GameObject prefab = PickPrefab();
+            GameObject prefab = _cut.Value == 0 && _firstSlicePrefab != null ? _firstSlicePrefab : PickPrefab(_cut.Value);
             if (prefab == null) { Debug.LogError($"[Слайсы] «{name}»: не заданы Slice Prefabs", this); return; }
             ProductDef sliceDef = _sliceProduct != null ? _sliceProduct : _food.Def;
 
             // v168: сначала укоротить (ровный срез: меш короче, а не сжатие), потом слайс — ровно на место отрезанного:
             // не налезает на остаток, физика его не выстреливает. Касается и лука, и мяса.
+            int cutIndex = _cut.Value;
             Vector3 oldEnd = EndPoint();
             _cut.Value = (byte)(_cut.Value + 1);
             ApplyShrink();
-            Physics.SyncTransforms();
-            Vector3 at = Left > 0 ? (oldEnd + EndPoint()) * 0.5f : RemainCenter();
+            if (!HasSliceOrigins) Physics.SyncTransforms();
+            Vector3 at = HasSliceOrigins ? _model.TransformPoint(_sliceOrigins[cutIndex]) + AxisWorld() * .015f
+                : Left > 0 ? (oldEnd + EndPoint()) * 0.5f : RemainCenter();
             SpawnSlice(prefab, at, sliceDef, t.To);
             if (_log) Debug.Log($"[Слайсы] «{name}»: отрезан слайс, {CutLabel}", this);
 
             // v168: остался последний — его не режут: он сам отпадает слайсом (луковица, кусок шеи)
             if (Left == 1)
             {
-                Vector3 last = RemainCenter();
+                Vector3 last = HasSliceOrigins ? _model.TransformPoint(_sliceOrigins[_sliceCount - 1]) : RemainCenter();
                 _cut.Value = (byte)(_cut.Value + 1);
-                GameObject lastPf = PickPrefab();
+                GameObject lastPf = _lastSlicePrefab != null ? _lastSlicePrefab : PickPrefab(_sliceCount - 1);
                 SpawnSlice(lastPf != null ? lastPf : prefab, last, sliceDef, t.To);
                 if (_log) Debug.Log($"[Слайсы] «{name}»: последний кусок отпал сам", this);
             }
@@ -163,7 +188,13 @@ namespace CatCooks.Food
             if (piece != null) piece.ServerPreset(def, state, _food.Clean, _food.Cook, _food.FormScore);
             base.Spawn(go);
             Rigidbody rb = go.GetComponent<Rigidbody>();
-            if (rb != null) rb.AddForce(AxisWorld() * (_sliceImpulse * 0.15f), ForceMode.Impulse);   // слайс просто отходит от среза
+            if (rb == null) return;
+            if (HasSliceOrigins)
+            {
+                if (_rb != null && !_rb.isKinematic) rb.linearVelocity = _rb.GetPointVelocity(at);
+                rb.AddForce(AxisWorld() * _sliceImpulse, ForceMode.VelocityChange);
+            }
+            else rb.AddForce(AxisWorld() * (_sliceImpulse * 0.15f), ForceMode.Impulse);
         }
 
         /// <summary>Центр того, что осталось от целого (мир).</summary>
@@ -178,7 +209,9 @@ namespace CatCooks.Food
         private void Awake()
         {
             _food = GetComponent<FoodPiece>();
+            _breadLook = GetComponent<KvassBreadLook>();
             _rb = GetComponent<Rigidbody>();
+            if (_rb != null) _fullMass = _rb.mass;
             if (_model == null)
             {
                 MeshRenderer mr = GetComponentInChildren<MeshRenderer>(true);
@@ -223,7 +256,7 @@ namespace CatCooks.Food
         {
             if (_countSet || !base.IsServerInitialized || _food == null) return;
             _countSet = true;
-            if (_cut.Value == 0 && _food.Count < _sliceCount) _food.ServerSetCount(_sliceCount);
+            if (!_keepWholeCount && _cut.Value == 0 && _food.Count < _sliceCount) _food.ServerSetCount(_sliceCount);
         }
 
         public override void OnStartNetwork()
@@ -266,12 +299,20 @@ namespace CatCooks.Food
             {
                 // v158: короче — другим мешем (ровный срез), а не сжатием «гармошкой»
                 MeshFilter mf = _model.GetComponent<MeshFilter>();
-                Mesh want = _lengthMeshes[Mathf.Clamp(Left, 1, _lengthMeshes.Length) - 1];
+                int stage = Mathf.Clamp(Left, 1, _sliceCount) - 1;
+                Mesh want = _lengthMeshes[stage];
                 if (mf != null && want != null && mf.sharedMesh != want)
                 {
                     mf.sharedMesh = want;
                     BoxCollider bc = _model.GetComponent<BoxCollider>();
                     if (bc != null) { bc.center = want.bounds.center; bc.size = want.bounds.size; }
+                }
+                if (_lengthColliders != null && stage < _lengthColliders.Length &&
+                    _model.TryGetComponent(out MeshCollider shape))
+                {
+                    Mesh hull = _lengthColliders[stage];
+                    if (hull != null && shape.sharedMesh != hull) shape.sharedMesh = hull;
+                    if (_rb != null) _rb.mass = _fullMass * Left / _sliceCount;
                 }
                 ResetModelTransform();
                 RefreshBounds();
@@ -323,14 +364,19 @@ namespace CatCooks.Food
             int left = Left;
             if (left >= _sliceCount)
             {
-                if (mf.sharedMesh != _fullMesh) { mf.sharedMesh = _fullMesh; mr.sharedMaterials = _fullMats; }
+                if (mf.sharedMesh != _fullMesh)
+                {
+                    mf.sharedMesh = _fullMesh;
+                    if (_breadLook != null) _breadLook.Refresh();
+                    else mr.sharedMaterials = _fullMats;
+                }
                 FitCollider(_fullMesh, true);
                 RefreshBounds();
                 return true;
             }
             if (!_clipCache.TryGetValue(left, out Mesh clipped) || clipped == null)
             {
-                clipped = ClipMesh(_fullMesh, _axisL, k);
+                clipped = ClipMesh(_fullMesh, _axisL, k, _breadLook != null);
                 if (clipped == null) return false;
                 _clipCache[left] = clipped;
                 _ourMeshes.Add(clipped);
@@ -338,10 +384,14 @@ namespace CatCooks.Food
             if (mf.sharedMesh != clipped)
             {
                 mf.sharedMesh = clipped;
-                var mats = new Material[clipped.subMeshCount];
-                for (int i = 0; i < mats.Length; i++)
-                    mats[i] = i < _fullMesh.subMeshCount && _fullMats != null && _fullMats.Length > 0 ? _fullMats[Mathf.Min(i, _fullMats.Length - 1)] : CapMaterial();
-                mr.sharedMaterials = mats;
+                if (_breadLook != null) _breadLook.Refresh();
+                else
+                {
+                    var mats = new Material[clipped.subMeshCount];
+                    for (int i = 0; i < mats.Length; i++)
+                        mats[i] = i < _fullMesh.subMeshCount && _fullMats != null && _fullMats.Length > 0 ? _fullMats[Mathf.Min(i, _fullMats.Length - 1)] : CapMaterial();
+                    mr.sharedMaterials = mats;
+                }
                 FitCollider(clipped, false);
             }
             RefreshBounds();
@@ -410,7 +460,7 @@ namespace CatCooks.Food
         }
 
         /// <summary>Оставить часть меша от «−» конца оси до доли keep01 длины; на срезе — крышка (отдельный сабмеш).</summary>
-        private static Mesh ClipMesh(Mesh src, Vector3 axis, float keep01)
+        private static Mesh ClipMesh(Mesh src, Vector3 axis, float keep01, bool breadCrust)
         {
             Vector3[] v = src.vertices;
             if (v == null || v.Length == 0) return null;
@@ -476,6 +526,7 @@ namespace CatCooks.Food
 
             // крышка на срезе: точки по кругу вокруг центра, веер; смотрит наружу (+ось)
             var cap = new List<int>();
+            var rim = breadCrust ? new List<int>() : null;
             if (capPts.Count >= 3)
             {
                 Vector3 centre = Vector3.zero;
@@ -488,7 +539,7 @@ namespace CatCooks.Food
                 foreach (Vector3 p in capPts) r = Mathf.Max(r, (p - centre).magnitude);
                 int c0 = nv.Count;
                 nv.Add(centre); nn.Add(axis); nuv.Add(new Vector2(0.5f, 0.5f));
-                int first = nv.Count;
+                int outer = nv.Count;
                 foreach (Vector3 p in capPts)
                 {
                     Vector3 d = p - centre;
@@ -496,6 +547,17 @@ namespace CatCooks.Food
                     nuv.Add(new Vector2(0.5f + Vector3.Dot(d, u) / (2f * r), 0.5f + Vector3.Dot(d, w) / (2f * r)));
                 }
                 int n = capPts.Count;
+                int first = outer;
+                if (breadCrust)
+                {
+                    first = nv.Count;
+                    for (int i = 0; i < n; i++)
+                    {
+                        nv.Add(Vector3.LerpUnclamped(centre, nv[outer + i], KvassBreadLook.CrumbInset));
+                        nn.Add(axis);
+                        nuv.Add(Vector2.LerpUnclamped(nuv[c0], nuv[outer + i], KvassBreadLook.CrumbInset));
+                    }
+                }
                 // v171: порог — от размера среза. У луковицы меш в «сантиметрах ×500» (радиус 0.0005): раньше порог 1e-12
                 // выкидывал ВСЕ треугольники крышки — оставалась пустая скорлупка («зелёный полумесяц»)
                 float eps = r * r * r * r * 1e-10f;
@@ -504,17 +566,25 @@ namespace CatCooks.Food
                     int i0 = first + i, i1 = first + (i + 1) % n;
                     Vector3 crs = Vector3.Cross(nv[i0] - centre, nv[i1] - centre);
                     if (crs.sqrMagnitude <= eps) continue;
-                    if (Vector3.Dot(crs, axis) >= 0f) { cap.Add(c0); cap.Add(i0); cap.Add(i1); }
-                    else { cap.Add(c0); cap.Add(i1); cap.Add(i0); }
+                    if (Vector3.Dot(crs, axis) < 0f) (i0, i1) = (i1, i0);
+                    cap.Add(c0); cap.Add(i0); cap.Add(i1);
+                    if (rim != null)
+                    {
+                        int o0 = outer + i0 - first, o1 = outer + i1 - first;
+                        rim.Add(i0); rim.Add(o0); rim.Add(o1);
+                        rim.Add(i0); rim.Add(o1); rim.Add(i1);
+                    }
                 }
             }
 
             var m = new Mesh { name = src.name + " (срез)" };
             if (nv.Count > 65000) m.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
             m.SetVertices(nv); m.SetNormals(nn); m.SetUVs(0, nuv);
-            m.subMeshCount = subs + (cap.Count > 0 ? 1 : 0);
+            m.subMeshCount = subs + (cap.Count > 0 ? 1 : 0) + (rim != null && rim.Count > 0 ? 1 : 0);
             for (int s = 0; s < subs; s++) m.SetTriangles(outTris[s], s);
             if (cap.Count > 0) m.SetTriangles(cap, subs);
+            if (rim != null && rim.Count > 0) m.SetTriangles(rim, subs + 1);
+            if (breadCrust) m.RecalculateTangents();
             m.RecalculateBounds();
             return m;
         }
@@ -539,9 +609,10 @@ namespace CatCooks.Food
         /// <summary>Масштаб слайса — как у целой модели (до укорачивания), иначе слайсы сплющит.</summary>
         private Vector3 ScaleOf() => _ready ? _baseLossy : transform.lossyScale;
 
-        private GameObject PickPrefab()
+        private GameObject PickPrefab(int index)
         {
             if (_slicePrefabs == null || _slicePrefabs.Length == 0) return null;
+            if (_orderedSlices && index < _slicePrefabs.Length) return _slicePrefabs[index];
             for (int tries = 0; tries < 6; tries++)
             {
                 GameObject g = _slicePrefabs[Random.Range(0, _slicePrefabs.Length)];

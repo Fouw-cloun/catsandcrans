@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Reflection;
 using System.Text;
+using CatCooks.Food.Tools;
 using FishNet.Object;
 using UnityEngine;
 
@@ -67,6 +68,8 @@ namespace CatCooks.Food.Supply
         [Header("Сколько готовить")]
         [Tooltip("Сколько порций блюда привезти на уровень")]
         [Min(1)] public int Portions = 10;
+        [Tooltip("При тестовой доставке через End считать число порций по числу игроков.")]
+        public bool ScaleTestByPlayers;
         [Tooltip("На сколько порций записаны строки ниже")]
         [Min(1)] public int BaseServings = 1;
         [Tooltip("Запас на ошибки повара, %")]
@@ -123,7 +126,10 @@ namespace CatCooks.Food.Supply
             var sb = new StringBuilder();
             sb.Append($"для: {Tag}");
             foreach (SupplyPlanLine l in Lines)
-                sb.Append($"\n  {(l.Problem == null ? "✔" : "✖")} {l.Product?.Title} — {l.NeedRounded} {(l.Pieces ? "шт." : "порц.")} → {(l.Problem ?? l.Via)}");
+            {
+                if (l.Product == null) sb.Append($"\n  ✖ {l.Problem}");
+                else sb.Append($"\n  {(l.Problem == null ? "✔" : "✖")} {l.Product.Title} — {l.NeedRounded} {(l.Pieces ? "шт." : "порц.")} → {(l.Problem ?? l.Via)}");
+            }
             return sb.ToString();
         }
     }
@@ -134,13 +140,16 @@ namespace CatCooks.Food.Supply
         /// Посчитать поставку для набора (пресет, порции). Одинаковые продукты разных пресетов складываются
         /// (порции к порциям, штуки к штукам) — и только потом переводятся в мешки, банки, вёдра.
         /// </summary>
-        public static SupplyPlan Plan(IList<(SupplyPreset preset, int portions)> order, SupplyCatalog cat)
+        public static SupplyPlan Plan(IList<(SupplyPreset preset, int portions)> order, SupplyCatalog cat,
+            SupplyPreset hotDish = null, int hotSideServings = 0)
         {
             var plan = new SupplyPlan();
             var acc = new List<SupplyPlanLine>();
             var limited = new Dictionary<ProductDef, bool>();
             var tag = new StringBuilder();
-            foreach (var (preset, portions) in WithSides(order))
+            ProductDef milk = null;
+            bool missingMilk = false;
+            foreach (var (preset, portions) in WithSides(order, hotDish, hotSideServings))
             {
                 if (preset == null || portions <= 0) continue;
                 if (tag.Length > 0) tag.Append(" · ");
@@ -148,15 +157,36 @@ namespace CatCooks.Food.Supply
                 float k = portions / (float)Mathf.Max(1, preset.BaseServings) * (1f + preset.ReservePercent / 100f);
                 foreach (SupplyPreset.Line l in preset.Lines)
                 {
-                    if (l == null || l.Product == null || l.Amount <= 0f) continue;
+                    if (l == null || l.Product == null || l.Amount <= 0f || SupplyIngredients.IsTapWater(l.Product)) continue;
+                    ProductDef product = l.Product;
                     bool pcs = l.Unit == SupplyUnit.Pieces;
                     float need = l.Amount * (pcs ? 1f : SupplyPreset.PortionsPer(l.Unit)) * k;
-                    SupplyPlanLine pl = acc.Find(x => x.Product == l.Product && x.Pieces == pcs);
-                    if (pl == null) { pl = new SupplyPlanLine { Product = l.Product, Pieces = pcs }; acc.Add(pl); }
+                    int milkRatio = SupplyIngredients.MilkPerPortion(product);
+                    if (milkRatio > 0)
+                    {
+                        if (milk == null && !missingMilk)
+                        {
+                            milk = SupplyIngredients.FindMilk(null, cat);
+                            missingMilk = milk == null;
+                        }
+                        if (missingMilk) continue;
+                        if (pcs) need *= PortionsInItem(product, cat);
+                        need *= milkRatio;
+                        product = milk;
+                        pcs = false;
+                    }
+                    else if (pcs && SupplyIngredients.IsMilk(product))
+                    {
+                        need *= PortionsInItem(product, cat);
+                        pcs = false;
+                    }
+                    SupplyPlanLine pl = acc.Find(x => x.Product == product && x.Pieces == pcs);
+                    if (pl == null) { pl = new SupplyPlanLine { Product = product, Pieces = pcs }; acc.Add(pl); }
                     pl.Need += need;
-                    if (!string.IsNullOrEmpty(l.Note)) pl.Notes += (pl.Notes.Length > 0 ? ", " : "") + l.Note;
+                    string note = milkRatio > 0 ? $"Молоко для «{l.Product.Title}»." : l.Note;
+                    if (!string.IsNullOrEmpty(note)) pl.Notes += (pl.Notes.Length > 0 ? ", " : "") + note;
                     if (!pl.Dishes.Contains(preset.Title)) pl.Dishes.Add(preset.Title);
-                    limited[l.Product] = (limited.TryGetValue(l.Product, out bool was) && was) || preset.LimitedStock;
+                    limited[product] = (limited.TryGetValue(product, out bool was) && was) || preset.LimitedStock || SupplyIngredients.IsMilk(product);
                 }
             }
             plan.Tag = tag.ToString();
@@ -169,29 +199,54 @@ namespace CatCooks.Food.Supply
                 for (int i = from; i < plan.Items.Count; i++) { SupplyItem it = plan.Items[i]; it.Dish = dish; plan.Items[i] = it; }
                 plan.Lines.Add(pl);
             }
+            if (missingMilk) plan.Lines.Add(new SupplyPlanLine { Problem = "для сливок и масла нужен продукт «Молоко»" });
             return plan;
+        }
+
+        internal static int PortionsInItem(ProductDef product, SupplyCatalog catalog)
+        {
+            List<SupplyCatalog.Entry> entries = catalog?.For(product);
+            SupplyCatalog.Entry source = entries?.Find(entry => entry.Source);
+            if (source != null) return Mathf.Max(1, CapacityOf(source.Prefab));
+            SupplyCatalog.Entry piece = entries?.Find(entry => !entry.Source);
+            if (piece != null) return piece.PortionsPerItem > 0 ? piece.PortionsPerItem : PiecePortions(piece.Prefab);
+            NetworkObject prefab = SupplyCatalog.FindPiecePrefab(product);
+            return prefab != null ? PiecePortions(prefab) : Mathf.Max(1, catalog != null ? catalog.BucketPortions : FoodUnits.Bucket);
+        }
+
+        internal static string AddMilk(ProductDef milk, int portions, SupplyCatalog catalog, List<SupplyItem> items)
+        {
+            if (milk == null) return "для сливок и масла нужен продукт «Молоко»";
+            var line = new SupplyPlanLine { Product = milk, NeedRounded = portions };
+            Convert(line, catalog, true, items);
+            return line.Problem;
         }
 
         /// <summary>
         /// v173: заказ + гарниры каждого блюда (SupplyPreset.Sides) на те же порции. Гарнир, уже стоящий в заказе, второй раз не едет;
         /// гарнир гарнира — тоже (не глубже 3 уровней, без петель).
         /// </summary>
-        public static List<(SupplyPreset preset, int portions)> WithSides(IList<(SupplyPreset preset, int portions)> order)
+        public static List<(SupplyPreset preset, int portions)> WithSides(IList<(SupplyPreset preset, int portions)> order,
+            SupplyPreset hotDish = null, int hotSideServings = 0)
         {
             var res = new List<(SupplyPreset preset, int portions)>();
             if (order == null) return res;
-            foreach (var (preset, portions) in order) AddWithSides(res, preset, portions, 0);
+            foreach (var (preset, portions) in order)
+            {
+                int sides = preset == hotDish && hotSideServings > 0 ? hotSideServings : portions;
+                AddWithSides(res, preset, portions, sides, 0);
+            }
             return res;
         }
 
-        static void AddWithSides(List<(SupplyPreset preset, int portions)> res, SupplyPreset p, int portions, int depth)
+        static void AddWithSides(List<(SupplyPreset preset, int portions)> res, SupplyPreset p, int portions, int sideServings, int depth)
         {
             if (p == null || portions <= 0 || depth > 3) return;
             if (depth > 0 && res.Exists(x => x.preset == p)) return;
             res.Add((p, portions));
             if (p.Sides == null) return;
             foreach (SupplyPreset s in p.Sides)
-                if (s != null && s != p) AddWithSides(res, s, portions, depth + 1);
+                if (s != null && s != p) AddWithSides(res, s, sideServings, sideServings, depth + 1);
         }
 
         /// <summary>Нужное количество → предметы: штуки / источники с запасом / вёдра.</summary>
@@ -228,15 +283,18 @@ namespace CatCooks.Food.Supply
                 int cap = Mathf.Max(1, CapacityOf(src.Prefab));
                 int n = limited ? Mathf.CeilToInt(need / (float)cap) : 1;
                 bool pal = Pal(src, src.Size);
+                bool exactStock = SupplyIngredients.IsMilk(p);
                 int left = need;
                 for (int i = 0; i < n; i++)
                 {
-                    int st = limited ? cap : -1;                       // v25.4: мешки, банки, бидоны едут ПОЛНЫМИ (было — ровно сколько нужно, мешок пустел за секунды)
+                    int st = limited ? (exactStock ? Mathf.Min(cap, left) : cap) : -1;
                     left -= cap;
                     items.Add(new SupplyItem { Prefab = src.Prefab, Product = p, Size = src.Size, Category = pl.Category, Pallet = pal, Stock = st });
                 }
                 pl.Items = n; pl.Pallet = pal;
-                pl.Via = limited ? $"{KindName(src.Prefab)} ×{n} (полн{(n > 1 ? "ые" : "ый")}, по {cap} порц.; нужно {need})" : $"{KindName(src.Prefab)} ×1 (бесконечный)";
+                pl.Via = !limited ? $"{KindName(src.Prefab)} ×1 (бесконечный)" :
+                    exactStock ? $"{KindName(src.Prefab)} ×{n} · всего {need} порц." :
+                    $"{KindName(src.Prefab)} ×{n} (полн{(n > 1 ? "ые" : "ый")}, по {cap} порц.; нужно {need})";
                 return;
             }
 
@@ -330,6 +388,8 @@ namespace CatCooks.Food.Supply
                 switch (mb.GetType().Name)
                 {
                     case "BulkSack": return GetInt(mb, "_supply", 200);
+                    case "LiquidDoseJarItem" when mb is LiquidDoseJarItem bottle && bottle.IsCookingOil:
+                        return bottle.StockCapacity;
                     case "LiquidDoseJarItem":
                     case "PowderShakerItem": return GetInt(mb, "_capacity", 30) * Mathf.Max(1, GetInt(mb, "_portionsPerDose", 1));
                     case "MilkCanItem": return GetInt(mb, "_capacity", 40);
@@ -358,6 +418,8 @@ namespace CatCooks.Food.Supply
                 {
                     case "BulkSack":
                         Set(mb, "_infinite", false); Set(mb, "_supply", portions); break;
+                    case "LiquidDoseJarItem" when mb is LiquidDoseJarItem bottle && bottle.IsCookingOil:
+                        bottle.ApplySupplyStock(portions); break;
                     case "LiquidDoseJarItem":
                     case "PowderShakerItem":
                         Set(mb, "_infinite", false);

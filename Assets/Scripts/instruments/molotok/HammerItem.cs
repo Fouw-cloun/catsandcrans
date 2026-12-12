@@ -134,10 +134,16 @@ public class HammerItem : InteractableItem
             return;
         }
 
-        DeformableMesh found = FindTarget();
+        CatCooks.Food.CondensedMilkCan can = CatCooks.Food.CondensedMilkCan.Aim(
+            new Ray(_holderCam.position, _holderCam.forward), _range, transform, out Vector3 canPoint);
+        DeformableMesh found = can == null ? FindTarget() : null;
         _localTarget = found;
 
-        if (found == null)
+        if (can != null)
+        {
+            SetStatus(can.Hint, Color.green);
+        }
+        else if (found == null)
         {
             SetStatus(DescribeMiss(), new Color(1f, 0.6f, 0f));
         }
@@ -157,7 +163,8 @@ public class HammerItem : InteractableItem
         // просто так, и это не должно требовать цели, чтобы выглядеть живо.
         StartSwingVisual();
 
-        if (found != null) CmdHit(found.NetworkObject, _hitPoint);
+        if (can != null) CmdHit(can.NetworkObject, canPoint);
+        else if (found != null) CmdHit(found.NetworkObject, _hitPoint);
     }
 
     /// <summary>Почему не бьём. Отдельно от «нет цели вообще», чтобы не
@@ -217,6 +224,16 @@ public class HammerItem : InteractableItem
     private void CmdHit(NetworkObject target, Vector3 hitPoint)
     {
         if (target == null) return;
+        if (target.TryGetComponent(out CatCooks.Food.CondensedMilkCan can))
+        {
+            float reach = _range + 1.2f;
+            if (ServerHolder != null && (hitPoint - transform.position).sqrMagnitude <= reach * reach && can.ServerTap(hitPoint, false))
+            {
+                _lastHitPoint.Value = hitPoint;
+                _swingTick.Value++;
+            }
+            return;
+        }
 
         DeformableMesh d = target.GetComponent<DeformableMesh>()
                         ?? target.GetComponentInChildren<DeformableMesh>()

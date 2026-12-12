@@ -176,6 +176,11 @@ namespace CatCooks.Food
                 if (prod != _prod || st != _state || cnt != _count) Changed(prod, st, cnt);
             }
 
+            if (_showPomace)
+            {
+                HideOld();
+                return;
+            }
             if (_sub != null && _count > 0)
             {
                 HideOld();
@@ -235,12 +240,74 @@ namespace CatCooks.Food
         private int _noProfileLogged = -1;
         private void MarkDirty() { _dirty = true; }
 
+        private bool _showPomace;
+        private readonly System.Collections.Generic.List<Transform> _rinds = new();
+        private static readonly Mesh[] RindMeshes = new Mesh[3];
+
+        private bool ShowPomace(int count, SherbetAssets art)
+        {
+            if (art.PomaceMaterial == null || _blade == null) return false;
+            if (!_axisSet) PickAxis();
+            Vector2 half = (_oldHeap != null ? _oldHeap.Footprint : new Vector2(.06f,.045f)) * _bladeScale;
+            float radius = Mathf.Clamp(Mathf.Min(half.x,half.y), .055f, .22f);
+            Quaternion plane = Quaternion.FromToRotation(Vector3.up, _axis);
+            for (int i = 0; i < count; i++)
+            {
+                int k = i % 3;
+                if (RindMeshes[k] == null)
+                {
+                    var found = Resources.LoadAll<Mesh>("Sherbet/Models/PomegranatePeel" + "ABC"[k]);
+                    if (found.Length == 0) return false;
+                    RindMeshes[k] = found[0];
+                }
+                if (i == _rinds.Count)
+                {
+                    var obj = new GameObject("Жмых на полотне " + (i+1)) { layer = _blade.gameObject.layer };
+                    obj.transform.SetParent(_blade, false);
+                    obj.SetActive(false);
+                    obj.AddComponent<MeshFilter>().sharedMesh = RindMeshes[k];
+                    obj.AddComponent<MeshRenderer>().sharedMaterial = art.PomaceMaterial;
+                    _rinds.Add(obj.transform);
+                }
+                Transform t = _rinds[i];
+                float side = count == 1 ? 0f : ((i & 1) == 0 ? -1f : 1f);
+                Vector3 offset = new Vector3(side * radius * .27f, _lift + radius * (.22f * i),
+                    side * radius * .21f);
+                t.localRotation = plane * Quaternion.Euler(0, -22f + 84f * i, 0);
+                t.localScale = Vector3.one;
+                Vector3 scale = t.lossyScale;
+                Bounds b = RindMeshes[k].bounds;
+                float size = radius * 1.36f / Mathf.Max(.001f, Mathf.Max(b.size.x,b.size.z));
+                t.localScale = new Vector3(size / Mathf.Max(1e-5f,Mathf.Abs(scale.x)),
+                    .78f * size / Mathf.Max(1e-5f,Mathf.Abs(scale.y)),size / Mathf.Max(1e-5f,Mathf.Abs(scale.z)));
+                Vector3 bottom = new Vector3(b.center.x,b.min.y,b.center.z);
+                t.position = _blade.position + _blade.rotation * (plane * offset) - t.TransformVector(bottom);
+            }
+            for (int i = 0; i < count; i++) _rinds[i].gameObject.SetActive(true);
+            return true;
+        }
+
         private void Changed(int prod, int st, int cnt)
         {
             int before = _count;
             _prod = prod; _state = st; _count = cnt;
             FoodDatabase db = FoodDatabase.Instance;
             ProductDef def = db != null && prod > 0 ? db.Get((ushort)prod) : null;
+            if (_showPomace)
+            {
+                foreach (var t in _rinds) if (t != null) t.gameObject.SetActive(false);
+                _showPomace = false;
+                ShowOld();
+            }
+            if (cnt > 0 && SherbetAssets.Get is SherbetAssets art &&
+                (art.Pomace?.Id == prod || def?.Title == SherbetAssets.PomaceTitle) && ShowPomace(cnt, art))
+            {
+                _showPomace = true;
+                _sub = null;
+                if (_view != null) _view.SetActive(false);
+                HideOld();
+                return;
+            }
             FoodSubstance sub = def != null ? FoodSubstance.Of(def, (FoodState)st) : null;
             // v88: собственная картофельная поверхность на полотне уже содержит весь рельеф.
             bool potato = def != null && PotatoSurface.Single(def, (FoodState)st).Stage != PotatoStage.None;
@@ -541,6 +608,8 @@ namespace CatCooks.Food
 
         private void OnDestroy()
         {
+            foreach (var t in _rinds) if (t != null) CCHeatFx.Kill(t.gameObject);
+            if (_showPomace && _blade != null) ShowOld();
             if (_oldHeap != null) _oldHeap.Shown -= MarkDirty;
             if (_mesh != null) CCHeatFx.Kill(_mesh);
             if (_view != null) CCHeatFx.Kill(_view);

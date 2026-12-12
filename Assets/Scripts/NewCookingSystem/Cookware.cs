@@ -1,3 +1,4 @@
+﻿// CatCooks 243.4 FiloTray
 using System;
 using System.Collections.Generic;
 using FishNet.Object;
@@ -113,7 +114,7 @@ namespace CatCooks.Food
         /// обе стоят, или обе идут одним процессом из одного исходного состояния.
         /// Иначе слияние подменило бы кому-то время готовки.
         /// </summary>
-        private void Merge()
+        internal void Merge()
         {
             for (int i = 0; i < Entries.Count; i++)
                 for (int j = Entries.Count - 1; j > i; j--)
@@ -377,6 +378,54 @@ namespace CatCooks.Food
         // ───────── сервер ─────────
         [SerializeField] private ContentBag _bag = new ContentBag();
         private readonly HashSet<FoodPiece> _loose = new HashSet<FoodPiece>();
+        private readonly SyncVar<int> _rawFries = new(0);
+        internal int RawFries => _rawFries.Value;
+
+        internal int CookedFriesCount
+        {
+            get
+            {
+                var fries = FriesAssets.Get?.Product;
+                return fries != null ? CountOf(fries.Id) : 0;
+            }
+        }
+
+        internal bool HasCookedFries => CookedFriesCount > 0;
+
+        private void PublishRawFries()
+        {
+            if (!IsServerInitialized) return;
+            int sticks = 0;
+            foreach (FoodPiece piece in _loose)
+                if (PotatoChipPiece.IsRawStick(piece)) sticks++;
+            if (_rawFries.Value != sticks) _rawFries.Value = sticks;
+        }
+
+        internal bool ServerTakeFries(out ushort product, out FoodState state, out byte cook)
+        {
+            product = 0;
+            state = FoodState.None;
+            cook = 0;
+            var fries = FriesAssets.Get?.Product;
+            if (!IsServerInitialized || fries == null ||
+                (TryGetComponent(out PotLidSocket lid) && lid.HasLid)) return false;
+            for (int i = _bag.Entries.Count - 1; i >= 0; i--)
+            {
+                BagEntry entry = _bag.Entries[i];
+                if (entry.Product != fries.Id || entry.Count < FriesRecipe.SticksPerShovel) continue;
+                product = entry.Product;
+                state = entry.State;
+                cook = entry.Cook;
+                entry.Count -= FriesRecipe.SticksPerShovel;
+                if (entry.Count == 0) _bag.Entries.RemoveAt(i);
+                else _bag.Entries[i] = entry;
+                Publish(true);
+                return true;
+            }
+            return false;
+        }
+        // v184: поданные куски остаются сетевыми предметами и едут с тарелкой.
+        internal readonly SyncList<ShashlikServingPiece> ServedShashlik = new SyncList<ShashlikServingPiece>();
         /// <summary>v161 (FPS): куски, которые не влезли: сколько было внутри и до какого времени не пробовать снова.</summary>
         private readonly Dictionary<FoodPiece, KeyValuePair<int, float>> _noRoom = new Dictionary<FoodPiece, KeyValuePair<int, float>>();
         private readonly Dictionary<FoodPiece, float> _noRoomLog = new Dictionary<FoodPiece, float>();
@@ -388,7 +437,8 @@ namespace CatCooks.Food
         public bool ServerConsumeLoose(FoodPiece p)
         {
             if (p == null || p.IsConsumed) return false;
-            _loose.Remove(p);
+            if (_loose.Remove(p) && (_rawFries.Value > 0 || PotatoChipPiece.IsRawStick(p)))
+                PublishRawFries();
             if (!p.ServerTryConsume()) return false;
             p.ServerStopWork();
             if (p.NetworkObject != null && p.NetworkObject.IsSpawned) p.NetworkObject.Despawn();
@@ -409,20 +459,41 @@ namespace CatCooks.Food
         public const int BigCapacity = 60;
 
         /// <summary>Куски, которые лежат/плавают в таре собой (не проглочены): сковорода, кастрюля-суп. Сервер.</summary>
-        public IEnumerable<FoodPiece> Loose => _loose;
+        public IEnumerable<FoodPiece> Loose => IsServerInitialized ? _loose : ClientLoose();
+
+        private IEnumerable<FoodPiece> ClientLoose()
+        {
+            foreach (FoodPiece piece in _loose) yield return piece;
+            foreach (PomegranateFruit fruit in PomegranateFruit.SpawnedFruit)
+                if (fruit != null && fruit.LoadedIn == this && !_loose.Contains(fruit)) yield return fruit;
+        }
+        internal bool HasLoosePieces => _loose.Count != 0;
+        internal bool HasLooseOtherThanFries
+        {
+            get
+            {
+                foreach (FoodPiece piece in _loose)
+                    if (piece != null && !piece.IsConsumed && !piece.IsHeld && !PotatoChipPiece.IsRawStick(piece))
+                        return true;
+                return false;
+            }
+        }
 
         /// <summary>Кусок лежит/плавает в таре — взять в «куски» (кастрюля-суп находит их сама, триггер не нужен). Сервер.</summary>
         public void ServerAdoptLoose(FoodPiece p)
         {
             if (p == null || p.IsConsumed || p.IsHeld || _loose.Contains(p)) return;
             _loose.Add(p);
+            if (PotatoChipPiece.IsRawStick(p)) PublishRawFries();
             if (_log) Debug.Log($"[{Def?.Title}] «{p.Def?.Title}» в кастрюле куском — плавает, варится, в рецепте считается", this);
         }
 
         /// <summary>Убрать кусок (вынесли из кастрюли). Сервер.</summary>
         public void ServerDropLoose(FoodPiece p)
         {
-            if (p != null && _loose.Remove(p)) p.ServerStopWork();
+            if (p == null || !_loose.Remove(p)) return;
+            if (_rawFries.Value > 0) PublishRawFries();
+            p.ServerStopWork();
         }
 
         /// <summary>
@@ -533,7 +604,11 @@ namespace CatCooks.Food
                 if (e.Count <= 0) _bag.Entries.RemoveAt(i); else _bag.Entries[i] = e;
             }
             int taken = count - left;
-            if (taken > 0) Publish(true);
+            if (taken > 0)
+            {
+                TraceKazanEmpty(nameof(ServerTake), taken);
+                Publish(true);
+            }
             return taken;
         }
 
@@ -607,7 +682,11 @@ namespace CatCooks.Food
                 if (carried != null) carried.Add(new BagEntry { Product = e.Product, State = e.State, Count = t, Cook = e.Cook });
                 if (e.Count <= 0) _bag.Entries.RemoveAt(i); else _bag.Entries[i] = e;
             }
-            if (left < share) Publish(true);
+            if (left < share)
+            {
+                TraceKazanEmpty(nameof(ServerTakeLiquid), took + share - left);
+                Publish(true);
+            }
             return took;
         }
 
@@ -648,6 +727,19 @@ namespace CatCooks.Food
         private readonly SyncVar<byte> _potatoVisualPhase = new SyncVar<byte>(0);
         internal byte PotatoVisualPhase => _potatoVisualPhase.Value < 64 ? _potatoVisualPhase.Value : (byte)0;
         internal int CutletMixStep => _potatoVisualPhase.Value >= 64 ? _potatoVisualPhase.Value - 64 : -1;
+        private readonly SyncVar<byte> _tatinMixProgress = new(0);
+        private readonly SyncVar<uint> _tatinMixLoose = new(0);
+        private float _tatinMixUntil;
+        internal byte TatinMixProgress => _tatinMixProgress.Value;
+        internal uint TatinMixLoose => _tatinMixLoose.Value;
+
+        internal void PublishTatinMixProgress(int percent)
+        {
+            if (!IsServerInitialized) return;
+            _tatinMixUntil = Time.time + TatinRules.MixIdle;
+            byte value = (byte)percent;
+            if (_tatinMixProgress.Value != value) _tatinMixProgress.Value = value;
+        }
 
         internal void PublishPotatoVisualPhase(byte phase)
         {
@@ -722,12 +814,45 @@ namespace CatCooks.Food
             }
         }
 
+        internal bool IsBankaTray => name == "banka1" || name.StartsWith("banka1 (", System.StringComparison.Ordinal)
+            || name == "banka1(Clone)" || (Def != null && Def.name == "Cookware_Tray");
+
+        private static CookwareDef _trayDefault;
+
+        private void RestoreTraySettings()
+        {
+            if (!IsBankaTray) return;
+            if (_insideVolume == null) _insideVolume = transform.Find("Receive")?.GetComponent<Collider>();
+            if (Def != null) return;
+            // Параметры Cookware_Tray из исходной сцены. Только для экземпляра со сломанной ссылкой.
+            if (_trayDefault == null)
+            {
+                _trayDefault = ScriptableObject.CreateInstance<CookwareDef>();
+                _trayDefault.name = "Cookware_Tray";
+                _trayDefault.hideFlags = HideFlags.HideAndDontSave;
+                _trayDefault.Title = "Корыто";
+                _trayDefault.Kind = CookwareKind.Storage;
+                _trayDefault.Capacity = 160;
+                _trayDefault.HeatProcess = FoodProcess.None;
+                _trayDefault.NeedsHeatSource = false;
+                _trayDefault.Absorbs = true;
+                _trayDefault.BlendsColor = true;
+            }
+            Def = _trayDefault;
+        }
+
         private void Awake()
         {
+            RestoreTraySettings();
+            if (!Application.isBatchMode && (IsBankaTray || Def?.Title == "Корыто") &&
+                !TryGetComponent<RyumkaGate>(out _) && !TryGetComponent<SherbetTrayView>(out _))
+                gameObject.AddComponent<SherbetTrayView>();
             if (_spillHeapPrefab != null && _defaultHeap == null) _defaultHeap = _spillHeapPrefab;
             _temp = GetComponent<ITemperatureSource>();
             _soupFloat = GetComponent<CookwareSoupFloat>();
             _keepWhole = GetComponent<CookwareKeepWhole>();
+            if (SherbetAssets.Get != null && TryGetComponent<RyumkaGate>(out _) &&
+                !TryGetComponent<SherbetPress>(out _)) gameObject.AddComponent<SherbetPress>();
         }
 
         public override void OnStartNetwork()
@@ -742,6 +867,17 @@ namespace CatCooks.Food
             _view.OnChange -= OnViewChanged;
         }
 
+        public override void OnStopServer()
+        {
+            for (int i = ServedShashlik.Count - 1; i >= 0; i--)
+            {
+                NetworkObject piece = ServedShashlik[i].Piece;
+                if (piece != null && piece.IsSpawned) piece.Despawn();
+            }
+            ServedShashlik.Clear();
+            base.OnStopServer();
+        }
+
         private void OnViewChanged(SyncListOperation op, int index, BagView oldItem, BagView newItem, bool asServer)
         {
             if (asServer && base.IsClientInitialized) return;
@@ -749,12 +885,30 @@ namespace CatCooks.Food
         }
 
         private bool _contentsDirty;
+        private PlovPlateLook _plovPlateLook;
+        private SherbetGlassLook _sherbetGlassLook;
+
+        public override void OnStartClient()
+        {
+            base.OnStartClient();
+            _contentsDirty = true;
+        }
 
         private void LateUpdate()
         {
             if (!_contentsDirty) return;
             _contentsDirty = false;
             ContentsChanged?.Invoke();
+            if (base.IsClientInitialized && !Application.isBatchMode)
+            {
+                bool platedPlov = PlovKitchenAssets.OnPlate(this) >= PlovKitchenAssets.PlatePortions;
+                if (platedPlov && _plovPlateLook == null) _plovPlateLook = gameObject.AddComponent<PlovPlateLook>();
+                if (_plovPlateLook != null) _plovPlateLook.Draw(this, platedPlov);
+                bool hasSherbet = SherbetAssets.Get?.Drink is ProductDef sherbet && CountOf(sherbet.Id) > 0;
+                if (hasSherbet && _sherbetGlassLook == null && SherbetGlassLook.IsGlass(this))
+                    _sherbetGlassLook = gameObject.AddComponent<SherbetGlassLook>();
+                if (_sherbetGlassLook != null) _sherbetGlassLook.Refresh(hasSherbet);
+            }
         }
 
         // ───────────────────────── ПОГРУЖЕНИЕ ─────────────────────────
@@ -796,12 +950,26 @@ namespace CatCooks.Food
         {
             if (Def == null || item == null || item.IsHeld || item.IsConsumed) return false;
             if (PutFilter != null && !PutFilter(item)) return false;
+            if (TryGetComponent(out TatinPan tart) && tart.ServerCatchApple(item, out bool acceptedApple)) return acceptedApple;
+            if (Def.Absorbs && CookRecipeBook.Kvass.TryRuskPortions(this, item, out ProductDef rusks, out int ruskCount))
+                return ServerAbsorbPiece(item, ruskCount, rusks);
             // v29.8: целую тушу (ещё не распилена на куски) в тару не кладут — она остаётся тушей
             FoodCarcass carcass = item.GetComponent<FoodCarcass>();
             if (carcass != null && carcass.PartsLeft > 3)
             {
                 if (_log && Time.time >= _carcassLogAt) { _carcassLogAt = Time.time + 3f; Debug.Log($"[{Def.Title}] туша целиком в тару не лезет — сначала распили на куски (осталось {carcass.PartsLeft})", this); }
                 return false;
+            }
+            if (TryGetComponent(out PlovPot kazan) && kazan.isActiveAndEnabled &&
+                PlovKitchenAssets.Get is PlovKitchenAssets plov)
+            {
+                ProductDef ingredient = plov.IsOnion(item.Def) ? plov.Onion :
+                    item is MeatCut cut && cut.Species == MeatSpecies.Beef && cut.IsSlab ? plov.Beef : null;
+                if (ingredient != null || plov.IsIngredientPiece(item.ProductId))
+                {
+                    if (kazan.Closed) return false;
+                    return ServerAbsorbPiece(item, item.Count, ingredient);
+                }
             }
             // v32: остаток туши (1–3 куска: окорок, пара окороков) — лежит в таре целым, мульчер перемелет; в кубики не рассыпается
             if (carcass != null && Def.Absorbs)
@@ -816,6 +984,11 @@ namespace CatCooks.Food
             if (putHandler != null && putHandler.ServerHandlePut(this, out bool handledPut)) return handledPut;
 
             if (!Def.Absorbs)
+            {
+                _loose.Add(item);
+                return true;
+            }
+            if (item.TryGetComponent<CinnamonStick>(out _))
             {
                 _loose.Add(item);
                 return true;
@@ -856,7 +1029,12 @@ namespace CatCooks.Food
                 return true;
             }
 
-            int over = _bag.TotalCount + item.Count - Capacity;
+            return ServerAbsorbPiece(item, item.Count);
+        }
+
+        private bool ServerAbsorbPiece(FoodPiece item, int count, ProductDef asProduct = null)
+        {
+            int over = _bag.TotalCount + count - Capacity;
             if (over > 0 && !ServerDisplaceLiquid(over))
             {
                 // v161 (FPS): не влезло — запомнить: OnTriggerStay звал это КАЖДЫЙ шаг физики, и лог «не влезло» сыпался каждый кадр
@@ -873,14 +1051,16 @@ namespace CatCooks.Food
 
             // Продукт мог быть под инструментом — фиксируем, что успело выйти.
             item.ServerStopWork();
-            _bag.Add(item.ProductId, EnterState(item.ProductId, item.State), item.Count, item.Cook);
+            ushort id = asProduct != null ? asProduct.Id : item.ProductId;
+            _bag.Add(id, EnterState(id, item.State), count, item.Cook);
             if (_log)
             {
                 Vector3 ip = item.transform.position;
                 string where = _insideVolume != null
                     ? $" · коллайдер «{_putVia}», {Vector3.Distance(ip, _insideVolume.bounds.center):0.00} м от центра полости «{_insideVolume.name}»"
                     : "";
-                Debug.Log($"[{Def.Title}] положили {item} · внутри {_bag.TotalCount}{where}", this);
+                string placed = asProduct != null ? $"{asProduct.Title} ×{count}" : item.ToString();
+                Debug.Log($"[{Def.Title}] положили {placed} · внутри {_bag.TotalCount}{where}", this);
             }
             _putVia = null;
 
@@ -933,9 +1113,18 @@ namespace CatCooks.Food
         public int ServerAddContent(ushort product, FoodState state, int count, byte cook, bool spillOverflow = true)
         {
             if (Def == null || count <= 0) return 0;
+            if (TryGetComponent(out TatinPan tart) && tart.ServerCatchApples(product, state, count, out int apples)) return apples;
             // Добавки (сахар, мука, соль, закваска, яйца) места не занимают — влезают и в полную тару.
             FoodDatabase adb = FoodDatabase.Instance;
-            if (FoodUnits.IsAdditive(adb != null ? adb.Get(product) : null, state))
+            ProductDef added = adb != null ? adb.Get(product) : null;
+            if (SherbetAssets.Get?.Drink is ProductDef sherbet && SherbetAssets.IsIce(added) &&
+                SherbetGlassLook.IsGlass(this) && CountOf(sherbet.Id) > 0)
+            {
+                foreach (BagEntry entry in _bag.Entries)
+                    if (SherbetAssets.IsIce(adb.Get(entry.Product))) return 0;
+                return ServerAddPinch(product, state, 1, cook, false);
+            }
+            if (FoodUnits.IsAdditive(added, state))
                 return ServerAddPinch(product, state, count, cook);
             int free = Capacity - _bag.TotalCount;
             int add = Mathf.Clamp(free, 0, count);
@@ -984,6 +1173,9 @@ namespace CatCooks.Food
             Vector3 mouth = MouthPoint;
             Vector3 rim = mouth + dir * (half * 0.9f);
 
+            if (TatinDough.IsDough(product) &&
+                TatinDough.SpillChunk(this, product, count, cook, FloorBeside(mouth + dir * (half + .15f)))) return;
+
             // Замешанное большое тесто (пельменное) — вываливается КОМОМ теста (катать катком), а не кучкой.
             if (DoughSheetDump.ServerTryDump(this, product, state, count, rim, dir)) return;
 
@@ -1012,8 +1204,16 @@ namespace CatCooks.Food
         public void ServerSpillOverAt(ushort product, FoodState state, int count, byte cook, Vector3 rim, Vector3 outward, Vector3 land)
         {
             if (count <= 0) return;
+            if (TatinDough.IsDough(product) &&
+                TatinDough.SpillChunk(this, product, count, cook, FloorBeside(land))) return;
             FoodDatabase ldb = FoodDatabase.Instance;
             ProductDef pdef = ldb != null ? ldb.Get(product) : null;
+            if (pdef != null && pdef.Title == "Тесто фило" && DoughSheetDump.IsSheetDough(product,state,out _))
+            {
+                if (!DoughSheetDump.ServerTryDump(this,product,state,count,rim,outward))
+                    ServerAddPinch(product,state,count,cook,false);
+                return;
+            }
             if (IsLiquidHere(product, pdef, state) || DoughSheetDump.ServerTryDump(this, product, state, count, rim, outward))
             {
                 ServerSpillOver(product, state, count, cook);
@@ -1076,6 +1276,7 @@ namespace CatCooks.Food
         /// <summary>Жидкость тут: LiquidAnchor тары считает продукт жидкостью, или это «налитое».</summary>
         private bool IsLiquidHere(ushort product, ProductDef def, FoodState state)
         {
+            if (TatinDough.IsDough(product)) return false;
             CookwareLiquidVisual lv = GetComponentInChildren<CookwareLiquidVisual>();
             if (lv != null && lv.TryGetRole(product, out CookwareLiquidVisual.Role role))
                 return role != CookwareLiquidVisual.Role.Paste && role != CookwareLiquidVisual.Role.Floating;
@@ -1161,6 +1362,7 @@ namespace CatCooks.Food
             else _bag.Entries[i] = e;
 
             if (_log) Debug.Log($"[{Def?.Title}] зачерпнули {take} · осталось {_bag.TotalCount}", this);
+            TraceKazanEmpty(nameof(ServerTakeTop), take);
             Publish(true);
             return take;
         }
@@ -1205,8 +1407,22 @@ namespace CatCooks.Food
         public void ServerClear()
         {
             if (!base.IsServerInitialized) return;
+            int removed = _bag.TotalCount;
             _bag.Clear();
+            TraceKazanEmpty(nameof(ServerClear), removed);
             Publish(true);
+        }
+
+        internal bool ServerReplaceContents(ProductDef product, FoodState state, int count, byte cook = 0)
+        {
+            if (!base.IsServerInitialized || Def == null || product == null || product.Id == 0 ||
+                count <= 0 || _bag.IsEmpty) return false;
+            FoodState entered = EnterState(product.Id, state);
+            _bag.Entries[0] = new BagEntry { Product = product.Id, State = entered, Count = count, Cook = cook };
+            if (_bag.Entries.Count > 1) _bag.Entries.RemoveRange(1, _bag.Entries.Count - 1);
+            _dissolveAcc = 0f;
+            Publish(true);
+            return true;
         }
 
         public int ServerSpill(float fraction01)
@@ -1214,13 +1430,31 @@ namespace CatCooks.Food
             if (!base.IsServerInitialized || _bag.IsEmpty) return 0;
             int n = Mathf.CeilToInt(_bag.TotalCount * Mathf.Clamp01(fraction01));
             int removed = _bag.Remove(n);
-            if (removed > 0) Publish(true);
+            if (removed > 0)
+            {
+                TraceKazanEmpty(nameof(ServerSpill), removed);
+                Publish(true);
+            }
             return removed;
+        }
+
+        private void TraceKazanEmpty(string action, int removed)
+        {
+            if (removed <= 0 || !_bag.IsEmpty || !TryGetComponent(out PlovPot kazan) ||
+                !kazan.isActiveAndEnabled || !kazan.IsCookingBatch) return;
+            CookwareLiquidVisual liquid = GetComponentInChildren<CookwareLiquidVisual>();
+            Vector3 localUp = LocalUp;
+            Vector3 up = liquid != null ? liquid.transform.up :
+                localUp == Vector3.zero ? transform.up : transform.rotation * localUp;
+            float tilt = Vector3.Angle(up, Vector3.up);
+            Debug.LogWarning($"[Плов] Казан «{name}» опустел · {action} · {removed} порц. · этап {kazan.Current} · наклон {tilt:0}°.", this);
         }
 
         private void Update()
         {
             if (!base.IsServerInitialized || Def == null) return;
+
+            if (_tatinMixProgress.Value != 0 && Time.time >= _tatinMixUntil) _tatinMixProgress.Value = 0;
 
             // Взбалтывание затухает само за ~полсекунды без подпитки.
             if (_agitation > 0f) _agitation = Mathf.Max(0f, _agitation - Time.deltaTime * 2f);
@@ -1326,6 +1560,7 @@ namespace CatCooks.Food
                 _loose.Remove(p);
                 if (p != null && !p.IsConsumed) p.ServerStopWork();
             }
+            if (_pruneTmp.Count > 0 && _rawFries.Value > 0) PublishRawFries();
         }
 
         /// <summary>Кусок у полости тары (касается её с запасом) — или плавает в супе.</summary>
@@ -1335,6 +1570,7 @@ namespace CatCooks.Food
             Collider vol = _insideVolume != null ? _insideVolume : GetComponent<Collider>();
             // тару несут — её коллайдеры погашены, границ нет: куски едут вместе с тарой, их не выкидываем
             if (vol != null && (!vol.enabled || !vol.gameObject.activeInHierarchy)) return true;
+            if (p is PomegranateFruit fruit) return fruit.IsInVessel(this);
             Bounds zone = vol != null ? vol.bounds : new Bounds(transform.position, Vector3.one * 2f);
             zone.Expand(0.4f);
             Collider pc = p.GetComponentInChildren<Collider>();
@@ -1346,11 +1582,19 @@ namespace CatCooks.Food
             if (_loose.Count == 0 || !Def.Absorbs || Time.time < _recheckLooseAt) return;
             _recheckLooseAt = Time.time + 0.5f;
             if (_keepWhole == null) _keepWhole = GetComponent<CookwareKeepWhole>();
+            PlovKitchenAssets plov = TryGetComponent(out PlovPot kazan) && kazan.isActiveAndEnabled && !kazan.Closed
+                ? PlovKitchenAssets.Get : null;
             _recheckTmp.Clear();
             foreach (FoodPiece p in _loose)
             {
                 if (p == null || p.IsConsumed || p.IsHeld) continue;
-                bool keep = (KeepCutWhole && p.State == FoodState.Pieces) || p.GetComponent<FoodCarcass>() != null || CookwareKeepWhole.IsWholeBerry(p) || CookwareKeepWhole.IsWholeCrumb(p) || (CookwareKeepWhole.IsSwollenCrumb(p) && _agitation < SwollenMixAgitation) ||
+                if (plov != null && plov.IsOnion(p.Def))
+                {
+                    if (NearMe(p)) _recheckTmp.Add(p);
+                    continue;
+                }
+                bool keep = p is PomegranateFruit || p.TryGetComponent<CinnamonStick>(out _) ||
+                            (KeepCutWhole && p.State == FoodState.Pieces) || p.GetComponent<FoodCarcass>() != null || CookwareKeepWhole.IsWholeBerry(p) || CookwareKeepWhole.IsWholeCrumb(p) || (CookwareKeepWhole.IsSwollenCrumb(p) && _agitation < SwollenMixAgitation) ||
                             (_keepWhole != null ? _keepWhole.Keeps(p) : (Def.Capacity >= BigCapacity && CookwareKeepWhole.DefaultKeeps(p)));
                 if (!keep && (_soupFloat == null || !_soupFloat.KeepsWhole(p))) _recheckTmp.Add(p);
             }
@@ -1366,9 +1610,11 @@ namespace CatCooks.Food
             if (_loose.Count == 0) return;
             _looseTmp.Clear();
             _looseTmp.AddRange(_loose);
+            bool fryPan = TryGetComponent(out CodOilPan oilPan) && oilPan.isActiveAndEnabled;
             foreach (FoodPiece p in _looseTmp)
             {
                 if (p == null || p.IsConsumed || p.IsHeld) { _loose.Remove(p); continue; }
+                if (fryPan && PotatoChipPiece.IsRawStick(p)) continue;
                 p.ServerAddWork(Def.HeatProcess, dt);
             }
         }
@@ -1468,9 +1714,11 @@ namespace CatCooks.Food
         {
             if (!base.IsServerInitialized) return;
             FoodDatabase db = FoodDatabase.Instance;
+            if (force && SherbetAssets.Get?.BindCinnamon(_bag, db) == true) _bag.Merge();
             FoodTransitionTable table = db != null ? db.Table : null;
 
             int n = _bag.Entries.Count;
+            bool mixChanged = _view.Count != n;
             for (int i = 0; i < n; i++)
             {
                 BagEntry e = _bag.Entries[i];
@@ -1488,12 +1736,25 @@ namespace CatCooks.Food
                 if (i < _view.Count)
                 {
                     // Прогресс и окно шлём по таймеру, структуру — сразу.
-                    if (!_view[i].Equals(v) && (force || !SameShape(_view[i], v) || ProgressMoved(_view[i], v)))
+                    bool shapeChanged = !SameShape(_view[i], v);
+                    mixChanged |= shapeChanged;
+                    if (!_view[i].Equals(v) && (force || shapeChanged || ProgressMoved(_view[i], v)))
                         _view[i] = v;
                 }
                 else _view.Add(v);
             }
             while (_view.Count > n) _view.RemoveAt(_view.Count - 1);
+            if (_loose.Count > 0 || _tatinMixLoose.Value != 0)
+            {
+                uint loose = TatinRules.LooseForMix(this);
+                if (_tatinMixLoose.Value != loose)
+                {
+                    _tatinMixLoose.Value = loose;
+                    mixChanged = true;
+                }
+            }
+            if (_loose.Count > 0 || _rawFries.Value > 0) PublishRawFries();
+            if (mixChanged && _tatinMixProgress.Value != 0) _tatinMixProgress.Value = 0;
         }
 
         private static bool SameShape(BagView a, BagView b) =>
@@ -1585,7 +1846,10 @@ namespace CatCooks.Food
             if (item == null) return;
             _noRoom.Remove(item); _noRoomLog.Remove(item);                  // v161
             if (_soupFloat != null && _soupFloat.Inside(item)) return;      // кастрюля-суп: всплыл выше триггера — всё ещё в кастрюле
+            if (item is PomegranateFruit fruit && fruit.IsInVessel(this)) return;
+            if (PotatoChipPiece.IsRawStick(item) && IsInside(item.transform.position)) return;
             if (!_loose.Remove(item)) return;
+            if (_rawFries.Value > 0) PublishRawFries();
             item.ServerStopWork();
         }
     }

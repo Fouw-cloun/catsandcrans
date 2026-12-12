@@ -14,7 +14,8 @@ namespace CatCooks.Food
 
         private FirstPersonController _me;
         private CharacterController _cc;
-        private float _findAt, _prevVv;
+        private float _findAt, _fallPeak, _prevVv;
+        private bool _airborne, _rose;
         private string _text;
         private float _textUntil, _dropsUntil;
         private GUIStyle _style;
@@ -30,7 +31,7 @@ namespace CatCooks.Food
             _inst = go.AddComponent<MorsStompWatcher>();
         }
 
-        private void Update()
+        private void LateUpdate()
         {
             if (_me == null || !_me.IsOwner)
             {
@@ -41,17 +42,67 @@ namespace CatCooks.Food
                     if (f != null && f.IsOwner) { _me = f; _cc = f.GetComponent<CharacterController>(); break; }
                 if (_me == null) return;
                 _prevVv = 0f;
+                _fallPeak = 0f;
+                _airborne = _rose = false;
             }
-            if (CookwareStomp.All.Count == 0) { _prevVv = _me.VerticalVelocity; return; }
             float vv = _me.VerticalVelocity;
-            // приземлился: падал быстро — а теперь прижат к земле (контроллер держит около −1)
-            if (_prevVv < -FallSpeed && vv > -2.5f)
+            if (_cc == null)
             {
-                Vector3 feet = _cc != null ? new Vector3(_cc.bounds.center.x, _cc.bounds.min.y, _cc.bounds.center.z) : _me.transform.position;
-                foreach (CookwareStomp s in CookwareStomp.All)
-                    if (s != null && s.IsSpawned && s.Contains(feet)) { s.LocalLanded(feet, -_prevVv); break; }
+                if (_prevVv < -FallSpeed && vv > -2.5f) NotifyLanding(_me.transform.position, -_prevVv, false);
+                _prevVv = vv;
+                return;
             }
-            _prevVv = vv;
+
+            if (!_cc.isGrounded)
+            {
+                _airborne = true;
+                _rose |= vv > 1f;
+                _fallPeak = Mathf.Max(_fallPeak, -vv);
+                return;
+            }
+            if (!_airborne) return;
+
+            float impact = Mathf.Max(_fallPeak, -vv);
+            bool rose = _rose;
+            _airborne = _rose = false;
+            _fallPeak = 0f;
+            if (impact < FallSpeed && (!rose || impact < CookwareStomp.PomegranateImpactSpeed)) return;
+            Bounds bounds = _cc.bounds;
+            NotifyLanding(new Vector3(bounds.center.x, bounds.min.y, bounds.center.z), impact, rose);
+        }
+
+        private static void NotifyLanding(Vector3 feet, float impact, bool rose)
+        {
+            CookwareStomp press = null, intake = null, other = null;
+            float nearest = float.PositiveInfinity;
+            float nearestIntake = float.PositiveInfinity;
+            foreach (CookwareStomp stomp in CookwareStomp.All)
+            {
+                if (stomp == null || !stomp.IsSpawned) continue;
+                PomegranateFruit fruit = stomp.FruitUnderfoot(feet);
+                if (fruit != null && (rose || impact >= FallSpeed))
+                {
+                    float distance = (fruit.PressCenter - feet).sqrMagnitude;
+                    if (distance < nearest) { nearest = distance; press = stomp; }
+                }
+                else if ((rose || impact >= FallSpeed) && stomp.CanLandInPress(feet))
+                {
+                    float distance = (stomp.Cookware.MouthPoint - feet).sqrMagnitude;
+                    if (distance < nearestIntake) { nearestIntake = distance; intake = stomp; }
+                }
+                if (other == null && impact >= FallSpeed && stomp.Contains(feet)) other = stomp;
+            }
+            if (press == null)
+            {
+                PomegranateFruit nearby = PomegranateFruit.NearLoaded(feet, .92f);
+                if (nearby != null)
+                {
+                    nearby.CmdFootPress(feet);
+                    return;
+                }
+            }
+            // Локальный список плодов может отставать от сервера в момент приземления.
+            (press != null ? press : intake != null ? intake : other)?.LocalLanded(feet, impact);
         }
 
         /// <summary>Брызги (у всех): рядом со своим котом — капли на экран; надпись за ритм/унисон.</summary>

@@ -119,6 +119,8 @@ namespace CatCooks.Food
         private Cookware _self;
         private bool _rmbWas, _lmbWas;
         private Action _lastSent;
+        private float _nextFriesPour;
+        private bool HasPourContents => _self != null && (!_self.IsEmpty || _self.RawFries > 0);
         private NetworkObject _lastTarget;
         private float _scoopAcc;
         private float _actionSince;            // сервер: когда началось текущее действие
@@ -190,7 +192,11 @@ namespace CatCooks.Food
         private void Update()
         {
             if (base.IsOwner) OwnerInput();
-            if (base.IsServerInitialized) ServerScoop(Time.deltaTime);
+            if (base.IsServerInitialized)
+            {
+                ServerScoop(Time.deltaTime);
+                ServerPourFries();
+            }
             if (_interpSaved && Time.time - _heldSeen > 0.25f) RestoreBody();
         }
 
@@ -222,9 +228,9 @@ namespace CatCooks.Food
             NetworkObject target = null;
             if (_self != null)
             {
-                if (_lmbPour)
+                if (_lmbPour || _self.RawFries > 0)
                 {
-                    if (lmb && !_self.IsEmpty && !NearDockNow())
+                    if (lmb && HasPourContents && !NearDockNow())
                     {
                         Cookware aimed = Aimed();
                         want = Action.Pour; target = aimed != null ? aimed.NetworkObject : null;
@@ -243,7 +249,7 @@ namespace CatCooks.Food
                 else if (rmb)
                 {
                     Cookware aimed = Aimed();
-                    bool haveStuff = !_self.IsEmpty;
+                    bool haveStuff = HasPourContents;
                     if (haveStuff) { want = Action.Pour; target = aimed != null ? aimed.NetworkObject : null; }
                     else if (aimed != null && !aimed.IsEmpty) { want = Action.Scoop; target = aimed.NetworkObject; }
                 }
@@ -339,12 +345,24 @@ namespace CatCooks.Food
             _scoopedTotal = 0;
         }
 
+        public override void ServerOnPickup(PlayerHand hand)
+        {
+            if (_self != null && _rb != null)
+                foreach (CookwareDock dock in FindObjectsByType<CookwareDock>(FindObjectsSortMode.None))
+                    if (dock.HasCraneClaim(_rb)) dock.ReleaseForPickup(_self, _rb);
+            base.ServerOnPickup(hand);
+        }
+
         public override void ServerOnDrop(PlayerHand hand, Vector3 tossDirection, float force = 0f)
         {
+            _poseAnchor = null;
+            _baseTracked = false;
+            if (_interpSaved) RestoreBody();
             ScoopSummary();
             _action.Value = 0;
             _target.Value = null;
             base.ServerOnDrop(hand, tossDirection, force);
+            if (TryGetComponent(out PlovPot kazan)) kazan.PublishReleasePose();
         }
 
         // ───────────────────────── ТЕСТ: ПОСТАВИТЬ НА КОСТРИЩЕ ─────────────────────────
@@ -361,8 +379,9 @@ namespace CatCooks.Food
             float bd = _placeReach;
             foreach (CookwareDock d in _docks)
             {
-                if (d == null || !d.IsFree || _self == null || !d.Accepts(_self)) continue;
+                if (d == null || d.gameObject.scene != gameObject.scene || !d.CanSeatFromHands(_self)) continue;
                 Vector3 v = d.transform.position - from;
+                if (Mathf.Abs(v.y) > _placeReach) continue;
                 float h = new Vector2(v.x, v.z).magnitude;
                 if (h < bd) { bd = h; best = d; }
             }
@@ -372,7 +391,7 @@ namespace CatCooks.Food
         // ЛКМ с тарой в руках — поставить на точку стыковки.
         public override void ServerPrimaryUse(UseContext ctx)
         {
-            if (!_placeOnDock || ctx.Hand == null) return;
+            if (!_placeOnDock || ctx.Hand == null || ctx.Hand.HeldItem != this) return;
             CookwareDock dock = NearestDock(ctx.Origin);
             if (dock == null) return;
             // смотрим на тару — значит льём в неё, а не ставим ведро на подставку
@@ -385,8 +404,12 @@ namespace CatCooks.Food
 
             ctx.Hand.ServerDrop(Vector3.zero, 0f);
             // Точка сама ставит ровно: дном вниз, на подставку, и фиксирует (большая тара — тоже).
-            dock.ServerPlace(_self);
-            if (_log) Debug.Log($"[Тара] «{name}» поставлена на «{dock.name}»", this);
+            if (!dock.ServerPlace(_self, out string failure))
+            {
+                if (_log) Debug.LogWarning($"[Тара] «{name}»: {failure}", this);
+            }
+            else if (_log && !TryGetComponent<PlovPot>(out _))
+                Debug.Log($"[Тара] «{name}» поставлена на «{dock.name}»", this);
         }
 
         private void OnGUI()
@@ -403,6 +426,19 @@ namespace CatCooks.Food
 
         // ───────────────────────── СЕРВЕР: ЗАЧЕРПНУТЬ ─────────────────────────
 
+        private void ServerPourFries()
+        {
+            if (CurrentAction != Action.Pour || _self == null || _self.RawFries < FriesRecipe.SticksPerShovel ||
+                _target.Value == null || Time.time < _nextFriesPour || ServerHolder == null ||
+                ServerHolder.HeldItem != this) return;
+            _nextFriesPour = Time.time + .22f;
+            if (Time.time - _actionSince < .28f || (TryGetComponent(out PotLidSocket lid) && lid.HasLid)) return;
+            Cookware vessel = TargetCookware();
+            float reach = _range + 1.5f;
+            if (vessel != null && (vessel.MouthPoint - transform.position).sqrMagnitude <= reach * reach &&
+                vessel.TryGetComponent(out CodOilPan pan)) pan.ServerDropFries(_self);
+        }
+
         private void ServerScoop(float dt)
         {
             // Время позы считает сервер сам: у клиента-владельца поза крутится только на его машине.
@@ -411,6 +447,7 @@ namespace CatCooks.Food
             Cookware from = TargetCookware();
             string why = null;
             if (from == null) why = "цель не тара";
+            else if (from.HasCookedFries) why = "картофель фри вылавливается лопатой";
             else if (from.IsEmpty) why = $"«{from.name}» опустела";
             else if (_self.IsFull) why = null;
             else if (from == _self) why = "цель — само ведро";
@@ -487,7 +524,12 @@ namespace CatCooks.Food
 
         private void LateUpdate()
         {
-            if (_poseAnchor == null || Time.frameCount - _poseFrame > 1) { _baseTracked = false; return; }
+            if (!IsOwner || !IsHeldNet || _poseAnchor == null || Time.frameCount - _poseFrame > 1)
+            {
+                _poseAnchor = null;
+                _baseTracked = false;
+                return;
+            }
             ApplyHeldPose(_poseAnchor);
         }
 

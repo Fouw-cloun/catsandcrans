@@ -57,6 +57,22 @@ namespace CatCooks.Food
         {
             var h = new Hint();
             if (cw == null) return h;
+            if (TatinRules.TryReadMix(cw, out var mix))
+            {
+                if (mix.Dough > 0) return h;
+                h.Product = TatinRules.MixProblem(mix, out h.Badge);
+                h.Valid = h.Product != null || mix.Quality > 0;
+                if (h.Product == null)
+                {
+                    h.Badge = '\0';
+                    h.Action = "Перемешать";
+                    h.Running = cw.TatinMixProgress > 0;
+                }
+                return h;
+            }
+            CCConcreteTruckVehicle truck = cw.GetComponentInParent<CCConcreteTruckVehicle>();
+            if (truck != null && truck.cookware == cw &&
+                (truck.KvassStage != CookRecipeBook.Kvass.Stage.None || !string.IsNullOrEmpty(truck.KvassHint))) return h;
             if (cw.IsEmpty)
             {
                 bool loose = false;
@@ -70,6 +86,7 @@ namespace CatCooks.Food
             if (tips.Count == 0) return h;                                  // рецепт не узнан (нужно хотя бы два компонента)
             CookRecipeBook.TipView t = tips[0];
             if (t.Recipe == null || t.Recipe.IsMistake) return h;
+            if (CookRecipeBook.Kvass.IsMixRecipe(t.Recipe)) return h;
             if (t.Running && t.Recipe.Steps.Count > 0)
             {
                 h.Valid = true; h.Running = true;
@@ -108,7 +125,8 @@ namespace CatCooks.Food
             switch (k)
             {
                 case CookStepKind.Whip: return "Взбить";
-                case CookStepKind.Mix: return "Перемешать";
+                case CookStepKind.Mix:
+                case CookStepKind.KvassMix: return "Перемешать";
                 case CookStepKind.Grind: return cw != null && cw.GetComponent<CookwareStomp>() != null ? "Топтать" : "Измельчить";
                 case CookStepKind.Freeze: return "Заморозить";
                 case CookStepKind.Heat:

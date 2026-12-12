@@ -1,3 +1,5 @@
+﻿// CatCooks 243.5 FiloEgg
+// CatCooks 243.4 FiloTray
 using System.Collections.Generic;
 using System.Text;
 using UnityEngine;
@@ -83,6 +85,7 @@ namespace CatCooks.Food
             BuildCutletDefaults(_recipes);
             // v54: Морс клюквенный: давить в рюмке → сок + жмых → отвар в бетономешалке → сок и сахар, кипятить.
             BuildMorsDefaults(_recipes);
+            BuildKvassDefaults(_recipes);
             // Шашлык (набор 1): маринад для свиной шеи — CookRecipeBook.Shashlik.cs.
             BuildShashlikDefaults(_recipes);
             if (Log) Debug.Log($"[Рецепты] в книге: {_recipes.Count}" + (_recipes.Count > 0 ? " (" + string.Join(", ", _recipes.ConvertAll(r => r.Title)) + ")" : ""));
@@ -96,8 +99,16 @@ namespace CatCooks.Food
         public static bool ServerProcess(Cookware cw, CookStepKind kind, float seconds = 0f)
         {
             if (cw == null || !cw.IsServerInitialized) return false;
+            if (cw.TryGetComponent(out ChurrosDoughPot choux) && choux.ClaimsRecipe())
+                return (kind == CookStepKind.Mix || kind == CookStepKind.Whip) && choux.ServerStir(seconds);
+            if (cw.TryGetComponent(out ChurrosFinishVat finish) && finish.ClaimsRecipe())
+                return (kind == CookStepKind.Mix || kind == CookStepKind.Whip) && finish.ServerStir(seconds);
+            bool codBatter = cw.TryGetComponent(out CodBatterVat vat) && vat.ClaimsMix();
+            if (codBatter && kind != CookStepKind.Mix) return false;
+            bool shortcrust = TatinRules.TryReadMix(cw, out var mix);
+            if (shortcrust && kind != CookStepKind.Mix) return false;
             Ensure();
-            if (_recipes.Count == 0) return false;
+            if (!shortcrust && !codBatter && _recipes.Count == 0) return false;
             CookwareJournal j = CookwareJournal.Of(cw);
             j.Sync();
 
@@ -110,6 +121,17 @@ namespace CatCooks.Food
                 _last[key] = now;
             }
             j.LogProcess(kind, dt);
+            if (codBatter)
+            {
+                if (j.Recipe != null) j.ResetRecipe();
+                vat.ServerMix(dt);
+                return true;
+            }
+            if (shortcrust)
+            {
+                TatinRules.ServerMix(cw, j, mix, dt);
+                return true;
+            }
 
             // v19: смесь по пропорциям (шоколадная паста): перебор → испорчено, досыпал → исправилось
             if (kind == CookStepKind.Mix && FoodBlend.ServerMix(cw, dt)) return true;
@@ -160,10 +182,12 @@ namespace CatCooks.Food
                 int hsh = CookwareLiquidVisual.ViewHash(cw);
                 KeyValuePair<int, float> nm;
                 if (_noMatch.TryGetValue((cw, kind), out nm) && nm.Key == hsh && Time.time < nm.Value) return ServerSlop(cw, j, kind, dt, hsh);
+                CookRecipeDef filo243 = kind == CookStepKind.Mix ? FiloChoice243(cw,j,true) : null;
                 string bestWhy = null;
                 foreach (CookRecipeDef r in _recipes)
                 {
                     if (r == null || r.Driver != CookDriver.Book || r.Steps.Count == 0 || r.Result == null || r.Steps[0].Kind != kind) continue;
+                    if (filo243 != null && r != filo243) continue;
                     if (CheckIngredients(cw, j, r, out int batches, out float score, out string why))
                     {
                         j.Recipe = r; j.StepIndex = 0; j.StepProgress = 0f; j.Batches = batches; j.Score = score;
@@ -208,8 +232,9 @@ namespace CatCooks.Food
         /// <summary>Сколько секунд мешать не по рецепту, пока всё не превратится в «Бурду».</summary>
         public const float SlopSeconds = 8f;
         public const string Slop = "Бурда";
+        public const string LiquidSlop = "Жидкая бурда";
         private static readonly Dictionary<Cookware, KeyValuePair<int, float>> _slop = new Dictionary<Cookware, KeyValuePair<int, float>>();
-        private static ProductDef _slopDef;
+        private static ProductDef _slopDef, _liquidSlopDef;
 
         /// <summary>v35b: смесь в этой таре уже начала портиться (выбросишь всё — забудется).</summary>
         private static bool SlopStarted(Cookware cw)
@@ -226,13 +251,13 @@ namespace CatCooks.Food
         /// </summary>
         private static bool ServerSlop(Cookware cw, CookwareJournal j, CookStepKind kind, float dt, int hash)
         {
-            if (_slopDef == null)
-            {
-                FoodDatabase db = Db();
-                if (db != null) _slopDef = FindExact(db, "бурда");
-                if (_slopDef == null) return false;                          // продукта нет — меню Котлеты → 1
-            }
-            if (cw.CountOf(_slopDef.Id) > 0 && cw.ViewCount <= 1) { _slop.Remove(cw); return false; }   // уже бурда
+            FoodDatabase db = Db();
+            if (db == null || db.Table == null) return false;
+            _slopDef ??= FindExact(db, Slop.ToLowerInvariant());
+            _liquidSlopDef ??= FindExact(db, LiquidSlop.ToLowerInvariant());
+            bool alreadySpoiled = (_slopDef != null && cw.CountOf(_slopDef.Id) > 0) ||
+                                  (_liquidSlopDef != null && cw.CountOf(_liquidSlopDef.Id) > 0);
+            if (alreadySpoiled && cw.ViewCount <= 1) { _slop.Remove(cw); return false; }
             bool started = SlopStarted(cw);
             CookRecipeDef near = null;
             foreach (CookRecipeDef r in _recipes)
@@ -240,10 +265,20 @@ namespace CatCooks.Food
                 if (r == null || !r.FailsToSlop || r.Steps.Count == 0 || r.Steps[0].Kind != kind) continue;
                 // v54: варка идёт сама (огонь горит, пока досыпаешь) — бурдой становится, только когда в таре ВСЁ из рецепта,
                 // но мимо пропорций (досыпал сахар — не портится, пересыпал вдвое — портится). Мешать/молоть — как было: 2 компонента.
-                int needClose = kind == CookStepKind.Heat ? Components(r) : 2;
+                int needClose = kind == CookStepKind.Heat || kind == CookStepKind.KvassMix ? Components(r) : 2;
                 if ((started && kind != CookStepKind.Heat) || Closeness(j, r) >= needClose) { near = r; break; }
             }
             if (near == null) { _slop.Remove(cw); return false; }
+            ProductDef result = near.Result;
+            bool liquid = kind == CookStepKind.KvassMix || (result != null &&
+                (MorsArt.IsDrink(MorsArt.Identify(result.Title)) || FoodHeapLook.IsLiquid(result, result.StartState)));
+            ProductDef slop = liquid ? _liquidSlopDef : _slopDef;
+            if (slop == null)
+            {
+                if (!liquid) return false;
+                j.Hint = $"В базе нет продукта «{LiquidSlop}»";
+                return true;
+            }
             // v35b: счёт НЕ сбрасывается, если поправили состав — начало портиться, значит будет бурда
             float t = started ? _slop[cw].Value : 0f;
             int before = Mathf.FloorToInt(t / SlopSeconds * 4f);
@@ -252,20 +287,26 @@ namespace CatCooks.Food
             if (Log && Mathf.FloorToInt(t / SlopSeconds * 4f) > before && t < SlopSeconds)
                 Debug.Log($"[Рецепты] «{cw.name}»: мешаешь не по рецепту «{near.Title}» — смесь портится {Mathf.RoundToInt(t / SlopSeconds * 100f)}% " +
                           "(уже не спасти — будет бурда)", cw);
-            j.Hint = $"не по рецепту «{near.Title}» — портится в бурду {Mathf.RoundToInt(Mathf.Clamp01(t / SlopSeconds) * 100f)}%";
+            j.Hint = $"не по рецепту «{near.Title}» — получится «{slop.Title}» {Mathf.RoundToInt(Mathf.Clamp01(t / SlopSeconds) * 100f)}%";
             if (t < SlopSeconds) return true;
 
             int total = 0;
+            int water = kind == CookStepKind.KvassMix ? cw.CountOf(near.Base.Id) : 0;
             var snap = new List<BagView>();
             for (int i = 0; i < cw.ViewCount; i++) snap.Add(cw.GetView(i));
             foreach (BagView v in snap)
-                if (v.Count > 0 && v.Product != _slopDef.Id) total += cw.ServerTake(v.Product, v.Count);
-            if (total > 0) cw.ServerAddPinch(_slopDef.Id, _slopDef.StartState, total, 0, false);
+                if (v.Count > 0 && v.Product != slop.Id) total += cw.ServerTake(v.Product, v.Count);
+            int output = kind == CookStepKind.KvassMix ? water : total;
+            if (output > 0)
+            {
+                if (liquid) cw.ServerAddContent(slop.Id, FoodState.Poured, output, 0, true);
+                else cw.ServerAddPinch(slop.Id, slop.StartState, output, 0, false);
+            }
             _slop.Remove(cw);
             j.Sync();
-            j.LastResult = $"{Slop} ×{total} порц. — намешали не пойми что";
+            j.LastResult = $"{slop.Title} ×{output} порц. — намешали не пойми что";
             j.Hint = null;
-            if (Log) Debug.Log($"[Рецепты] «{cw.name}»: ВСЁ В БУРДУ ({total} порц.) — «{near.Title}» перепутан совсем. Ведро — в помойку (или крысам).", cw);
+            if (Log) Debug.Log($"[Рецепты] «{cw.name}»: «{slop.Title}» ×{output} порц. — «{near.Title}» перепутан совсем.", cw);
             return true;
         }
 
@@ -278,12 +319,22 @@ namespace CatCooks.Food
         public static bool ServerProcessAny(Cookware cw, float seconds, params CookStepKind[] kinds)
         {
             if (cw == null || !cw.IsServerInitialized || kinds == null || kinds.Length == 0) return false;
+            if (cw.TryGetComponent(out ChurrosDoughPot choux) && choux.ClaimsRecipe())
+                return (System.Array.IndexOf(kinds, CookStepKind.Mix) >= 0 ||
+                    System.Array.IndexOf(kinds, CookStepKind.Whip) >= 0) && choux.ServerStir(seconds);
+            if (cw.TryGetComponent(out ChurrosFinishVat finish) && finish.ClaimsRecipe())
+                return (System.Array.IndexOf(kinds, CookStepKind.Mix) >= 0 ||
+                    System.Array.IndexOf(kinds, CookStepKind.Whip) >= 0) && finish.ServerStir(seconds);
+            if ((cw.TryGetComponent(out CodBatterVat vat) && vat.ClaimsMix()) || TatinRules.TryReadMix(cw, out _))
+                return System.Array.IndexOf(kinds, CookStepKind.Mix) >= 0 && ServerProcess(cw, CookStepKind.Mix, seconds);
             Ensure();
             if (_recipes.Count == 0) return ServerProcess(cw, kinds[0], seconds);
             // v19: в таре смесь по пропорциям — это «перемешать»
             if (System.Array.IndexOf(kinds, CookStepKind.Mix) >= 0 && FoodBlend.Applies(cw)) return ServerProcess(cw, CookStepKind.Mix, seconds);
             CookwareJournal j = CookwareJournal.Of(cw);
             j.Sync();
+            if (System.Array.IndexOf(kinds,CookStepKind.Mix)>=0 && FiloChoice243(cw,j,true)!=null)
+                return ServerProcess(cw,CookStepKind.Mix,seconds);
             CookStepKind pick = kinds[0];
             bool found = false;
             if (j.Recipe != null && j.StepIndex < j.Recipe.Steps.Count)
@@ -348,6 +399,11 @@ namespace CatCooks.Food
         public static bool Wants(Cookware cw, CookStepKind kind)
         {
             if (cw == null) return false;
+            if (cw.TryGetComponent(out ChurrosDoughPot choux) && choux.ClaimsRecipe())
+                return kind == CookStepKind.Mix || kind == CookStepKind.Whip;
+            if (cw.TryGetComponent(out ChurrosFinishVat finish) && finish.ClaimsRecipe())
+                return kind == CookStepKind.Mix || kind == CookStepKind.Whip;
+            if ((cw.TryGetComponent(out CodBatterVat vat) && vat.ClaimsMix()) || TatinRules.TryReadMix(cw, out _)) return kind == CookStepKind.Mix;
             Ensure();
             CookwareJournal j = CookwareJournal.Peek(cw);
             if (j != null && j.Recipe != null && j.StepIndex < j.Recipe.Steps.Count && j.Recipe.Steps[j.StepIndex].Kind == kind) return true;
@@ -471,7 +527,9 @@ namespace CatCooks.Food
             if (into != null)
             {
                 // Всё по рецепту — в один продукт, порций столько же (объём сохраняется).
+                int kvassWater = step.Kind == CookStepKind.KvassMix ? cw.CountOf(r.Base.Id) : 0;
                 int total = 0;
+                int pairs245 = IsFilo243(r) ? Pairs245(cw,out _,out _) : 0;
                 var snap = new List<BagView>();
                 for (int i = 0; i < cw.ViewCount; i++) snap.Add(cw.GetView(i));
                 bool onlyBase = last && r.OnlyBaseBecomesResult && r.Base != null;
@@ -497,7 +555,7 @@ namespace CatCooks.Food
                 foreach (BagView v in snap)
                 {
                     if (v.Count <= 0 || v.Product == into.Id) continue;
-                    if (onlyBase ? !r.IsBase(v.Product) : (!r.Uses(v.Product) && !r.IsSmallExtra(v.Product))) continue;   // v31: немного молока вмешивается
+                    if (onlyBase ? !r.IsBase(v.Product) : (!Uses245(r,v.Product) && !r.IsSmallExtra(v.Product))) continue;   // v31: немного молока вмешивается
                     CookwareTaste.Carry(cw, v.Product, into.Id);                // вкус переходит дальше (фарш → отбитый)
                     total += cw.ServerTake(v.Product, v.Count);
                 }
@@ -519,8 +577,9 @@ namespace CatCooks.Food
                     total += n;
                 }
                 // объём после шага: взбитое пышнее (×2), перебитое оседает (×0.6)
+                total -= pairs245;
                 float vk = step.VolumeK > 0.01f ? step.VolumeK : 1f;
-                int outN = Mathf.Max(total > 0 ? 1 : 0, Mathf.RoundToInt(total * vk));
+                int outN = step.Kind == CookStepKind.KvassMix ? kvassWater : Mathf.Max(total > 0 ? 1 : 0, Mathf.RoundToInt(total * vk));
                 // v84: результат не добавка (пена, масса, тесто) и не влезает в тару (взбили 30 яиц в банке) — лишнее мягко
                 // вылезает через край кучкой у тары, а не раздувает тару втрое (было: «банка взорвалась»)
                 int spill = 0;
@@ -616,7 +675,7 @@ namespace CatCooks.Food
             float devSum = 0f; int devN = 0;
 
             int baseHave = r.Base != null ? BaseHave(cw, j, r) : 0;
-            batches = r.BatchesFor(cw, baseHave);
+            batches = IsFilo243(r) ? FiloBatches243(baseHave) : r.BatchesFor(cw, baseHave);
             if (r.Base != null)
             {
                 if (baseHave > 0) kinds++;
@@ -636,7 +695,12 @@ namespace CatCooks.Food
                     int need = r.BaseFillsContainer
                         ? Mathf.CeilToInt(full * r.BaseMinFill)
                         : FoodUnits.ToPortions(r.BaseAmount, r.BaseUnit);
-                    if (baseHave < need)
+                    if (IsFilo243(r))
+                    {
+                        if (baseHave < 5*batches || baseHave > 7*batches)
+                            sb.Append($"Вода: {baseHave} порц., нужно {5*batches}–{7*batches}; ");
+                    }
+                    else if (baseHave < need)
                         sb.Append($"{r.Base.Title}: {FoodUnits.Describe(baseHave, r.BaseUnit)}, нужно " +
                                   (r.BaseFillsContainer ? "полную тару" : FoodUnits.Describe(need, r.BaseUnit)) + "; ");
                 }
@@ -645,7 +709,7 @@ namespace CatCooks.Food
             foreach (CookRecipeDef.Ingredient ing in r.Ingredients)
             {
                 if (ing.Product == null) continue;
-                int have = Have(cw, j, ing, out int dirty);
+                int have = Have(cw, j, ing, out int dirty) + EggExtra245(cw,r,ing);
                 if (have > 0 || dirty > 0) kinds++;
                 int need = NeedOf(ing, batches);
                 int slack = SlackOf(r, ing, need);
@@ -653,7 +717,7 @@ namespace CatCooks.Food
                 if (dirty > 0)
                     sb.Append($"{ing.Product.Title}: {ing.Describe(dirty)} грязные/гнилые — не в счёт; ");
                 if (ing.Reduces && have > need) { if (need > 0) devSum -= Mathf.Abs(have - need) / (float)need; }   // перебор уварится — не в минус
-                if (IsHidden(ing)) continue;                                        // v85: деталь с чертежа — только оценка
+                if (IsHidden(ing) && !IsFilo243(r)) continue;                                        // v85: деталь с чертежа — только оценка
                 if (have < need - slack)
                     sb.Append($"{ing.Product.Title}: {ing.Describe(have)}, нужно {ing.Describe(need)}" + (ing.Reduces ? " (больше — можно, лишнее уварится)" : "") + "; ");
                 else if (have > need + slack && !ing.Reduces)
@@ -664,11 +728,22 @@ namespace CatCooks.Food
                 for (int i = 0; i < cw.ViewCount; i++)
                 {
                     BagView v = cw.GetView(i);
-                    if (v.Count == 0 || r.Uses(v.Product) || SmallExtraOk(cw, r, v)) continue;
+                    if (v.Count == 0 || Uses245(r,v.Product) || SmallExtraOk(cw, r, v)) continue;
                     ProductDef d = db != null ? db.Get(v.Product) : null;
                     sb.Append(r.IsSmallExtra(v.Product) ? $"многовато: {(d != null ? d.Title : "?")} (немного — можно); " : $"лишнее: {(d != null ? d.Title : "?")}; ");
                 }
 
+            if(IsFilo243(r))
+            {
+                Pairs245(cw,out int whites245,out int yolks245);
+                if(whites245!=yolks245) sb.Append("Нужны парные белки и желтки. ");
+                for(int i245=0;i245<cw.ViewCount;i245++)
+                {
+                    var part245=cw.GetView(i245);
+                    if(EggPart245(part245.Product)!=0 && (part245.State==FoodState.Frozen || FoodStateInfo.IsSpoiled(part245.State)))
+                        sb.Append("Убери испорченные или замороженные яйца. ");
+                }
+            }
             if (r.OrderMatters && !OrderOk(j, r, out string ow)) sb.Append(ow + "; ");
 
             score = Mathf.Clamp(100f * (1f - (devN > 0 ? devSum / devN : 0f)), 0f, 100f);
@@ -909,15 +984,19 @@ namespace CatCooks.Food
         /// </summary>
         public static string Suggest(Cookware cw, CookwareJournal j)
         {
+            if (TatinRules.TryReadMix(cw, out var mix)) return TatinRules.MixHint(cw, mix);
             if (cw == null || j == null || j.IsEmpty || j.Recipe != null) return null;
             Ensure();
             // Рецепты с самым полным набором компонентов в таре; при ничьей (одни сливки — это и
             // масло, и сметана, и мороженое) показываем до трёх вариантов.
+            var filo243 = FiloChoice243(cw,j,false);
+            if (filo243 != null) return "Тесто фило · " + Tip(cw,j,filo243,4).NextAction;
             var ties = new List<CookRecipeDef>();
             int bestKinds = 0;
             foreach (CookRecipeDef r in _recipes)
             {
                 if (r == null || r.IsMistake || r.Base == null || (j.CountOf(r.Base.Id) <= 0 && (r.BaseAlt == null || j.CountOf(r.BaseAlt.Id) <= 0))) continue;
+                if (Kvass.IsMixRecipe(r) && (!Kvass.IsDrum(cw) || !Kvass.HasRusks(cw))) continue;
                 if (r.Result != null && cw.CountOf(r.Result.Id) > 0 && r.OnlyBaseBecomesResult) continue;   // бульон уже сварен — подсказываем следующее (борщ)
                 int kinds = 1;
                 foreach (CookRecipeDef.Ingredient ing in r.Ingredients)
@@ -925,6 +1004,7 @@ namespace CatCooks.Food
                 if (kinds > bestKinds) { ties.Clear(); bestKinds = kinds; }
                 if (kinds == bestKinds) ties.Add(r);
             }
+            if(cw.IsBankaTray) ties.RemoveAll(IsFilo243);
             if (ties.Count == 0) return null;
             var all = new StringBuilder();
             for (int k = 0; k < Mathf.Min(3, ties.Count); k++)
@@ -1047,13 +1127,20 @@ namespace CatCooks.Food
         public static List<TipView> Analyze(Cookware cw, CookwareJournal j, int max = 3)
         {
             var res = new List<TipView>();
-            if (cw == null || j == null) return res;
+            if (cw == null || j == null || TatinRules.TryReadMix(cw, out _)) return res;
             Ensure();
+            var filo243 = FiloChoice243(cw,j,false);
+            if (filo243 != null && max > 0)
+            {
+                res.Add(Tip(cw,j,filo243,4));
+                return res;
+            }
             var cands = new List<(CookRecipeDef r, int kinds, int exact)>();
             foreach (CookRecipeDef r in _recipes)
             {
                 if (r == null || r.IsMistake || r.Base == null) continue;
                 if (j.Recipe != null && r != j.Recipe) continue;
+                if (Kvass.IsMixRecipe(r) && (!Kvass.IsDrum(cw) || !Kvass.HasRusks(cw))) continue;
                 if (r.Result != null && cw.CountOf(r.Result.Id) > 0 && r.OnlyBaseBecomesResult) continue;
                 // v168: «есть как надо» — в содержимом или нарезанным куском в таре (ломти шеи, кольца лука, дольки лимона);
                 // «станет» (Pending) — кусок, который ещё надо смолоть/натереть. Рецепт, где компоненты уже в нужном виде, — выше.
@@ -1076,8 +1163,15 @@ namespace CatCooks.Food
             }
             // v33b: сначала — рецепт, где совпало БОЛЬШЕ всего компонентов (корыто с фаршем, мякишем и луком — котлеты, а не
             // «хлебная масса» по одному мякишу); при равенстве — где больше уже готовых как надо (v168), потом — доля совпавших
+            if(cw.IsBankaTray && j.Recipe == null) cands.RemoveAll(x=>IsFilo243(x.r));
             cands.Sort((a, b) =>
             {
+                if(cw.IsBankaTray && a.kinds==b.kinds)
+                {
+                    bool ra=CheckIngredients(cw,j,a.r,out _,out _,out _);
+                    bool rb=CheckIngredients(cw,j,b.r,out _,out _,out _);
+                    if(ra!=rb)return ra?-1:1;
+                }
                 int c = b.kinds.CompareTo(a.kinds);
                 if (c != 0) return c;
                 c = b.exact.CompareTo(a.exact);
@@ -1099,6 +1193,7 @@ namespace CatCooks.Food
             int baseNeed = r.BaseFillsContainer ? Mathf.CeilToInt(full * r.BaseMinFill) : FoodUnits.ToPortions(r.BaseAmount, r.BaseUnit);
             bool running = j.Recipe == r;
             int batches = running ? Mathf.Max(1, j.Batches) : r.BatchesFor(cw, Mathf.Max(baseHave, 1));
+            if (IsFilo243(r) && !running) batches=FiloBatches243(baseHave);
             v.Batches = batches; v.Running = running;
             var todo = new List<string>();
 
@@ -1132,7 +1227,7 @@ namespace CatCooks.Food
             foreach (CookRecipeDef.Ingredient ing in r.Ingredients)
             {
                 if (ing.Product == null) continue;
-                int have = Have(cw, j, ing, out int dirty);
+                int have = Have(cw, j, ing, out int dirty) + EggExtra245(cw,r,ing);
                 int need = NeedOf(ing, batches);
                 int slack = SlackOf(r, ing, need);
                 var row = new TipRow
@@ -1145,7 +1240,7 @@ namespace CatCooks.Food
                 row.HaveText = ing.Describe(have);
                 row.NeedText = ing.Describe(need);
                 row.RangeText = slack > 0 ? $"{ing.Describe(row.Min)} … {ing.Describe(row.Max)}" : ing.Describe(need);
-                row.Hidden = IsHidden(ing);
+                row.Hidden = IsHidden(ing) && !IsFilo243(r);
                 if (row.Hidden)
                 {
                     row.Status = have < row.Min ? -1 : have > row.Max ? 1 : 0;              // v85: не блокирует, только для аналитика
@@ -1171,7 +1266,7 @@ namespace CatCooks.Food
                 for (int i = 0; i < cw.ViewCount; i++)
                 {
                     BagView bv = cw.GetView(i);
-                    if (bv.Count == 0 || r.Uses(bv.Product)) continue;
+                    if (bv.Count == 0 || Uses245(r,bv.Product)) continue;
                     ProductDef d = db != null ? db.Get(bv.Product) : null;
                     string t = d != null ? d.Title : "?";
                     if (r.IsSmallExtra(bv.Product))
@@ -1217,6 +1312,7 @@ namespace CatCooks.Food
             }
             else if (ok && r.Steps.Count > 0) v.NextAction = "всё есть → " + StepTool(r.Steps[0].Kind, r.Driver);
             else if (todo.Count > 0) v.NextAction = string.Join("; ", todo.GetRange(0, Mathf.Min(3, todo.Count)));
+            if (IsFilo243(r)) FiloTip243(cw,j,r,v);
             return v;
         }
 
@@ -1228,6 +1324,7 @@ namespace CatCooks.Food
                 case CookStepKind.Whip: return d == CookDriver.Vibrator ? "взбить вибратором" : "взбить миксером (венчик в таре, ЛКМ)";
                 case CookStepKind.Freeze: return "заморозить азотом";
                 case CookStepKind.Ferment: return "ждать, пока сквасится";
+                case CookStepKind.KvassMix: return "включить рычаг вращения барабана бетоновоза";
                 case CookStepKind.Heat: return "варить: поставить на огонь (костёр, горелка под ковш), должно кипеть";
                 case CookStepKind.Grind: return "измельчить: отбойник носиком в тару, зажать ЛКМ";
                 case CookStepKind.Rest: return "выдержать: просто подождать (можно снять с огня)";
@@ -2384,12 +2481,17 @@ namespace CatCooks.Food
         /// <summary>Шаг 6: масло чесночное с зеленью (для пампушек) и затирка.</summary>
         private static void BuildBorschStep6(List<CookRecipeDef> list, FoodDatabase db)
         {
-            ProductDef oil = FindExact(db, "масло подсолнечное"), clove = FindExact(db, "зубчик чеснока") ?? Find(db, "зубчик");
+            ProductDef butter = FindExact(db, "сливочное масло") ?? FindExact(db, "масло сливочное");
+            ProductDef oil = FindExact(db, "масло подсолнечное") ?? butter;
+            ProductDef clove = FindExact(db, "зубчик чеснока") ?? Find(db, "зубчик");
             ProductDef dill = FindExact(db, "укроп"), parsley = FindExact(db, "петрушка"), salt = FindExact(db, "соль"), lard = FindExact(db, "сало");
             ProductDef gOil = FindExact(db, "масло чесночное с зеленью"), zat = FindExact(db, "затирка");
             ProductDef herb = dill != null ? dill : parsley, herbAlt = dill != null ? parsley : null;
             if (oil != null && clove != null && herb != null && gOil != null)
                 AddAuto(list, Borsch.GarlicOil, r => GarlicOil(r, oil, clove, herb, herbAlt, gOil));
+            CookRecipeDef garlicOil = list.Find(recipe => recipe != null && recipe.Title == Borsch.GarlicOil);
+            if (butter != null && garlicOil != null && CodAssets.IsVegetableOil(garlicOil.Base) && garlicOil.BaseAlt == null)
+                garlicOil.BaseAlt = butter;
             if (lard != null && clove != null && salt != null && herb != null && zat != null)
             {
                 AddAuto(list, Borsch.Zatirka, r => Zatirka(r, lard, clove, salt, herb, herbAlt, zat, CookStepKind.Grind, Borsch.Zatirka));
@@ -2906,6 +3008,10 @@ namespace CatCooks.Food
         }
 
         /// <summary>Забыть загруженные рецепты (после правки ассетов в редакторе).</summary>
-        public static void Reload() { _recipes = null; }
+        public static void Reload()
+        {
+            _recipes = null;
+            _slopDef = _liquidSlopDef = null;
+        }
     }
 }

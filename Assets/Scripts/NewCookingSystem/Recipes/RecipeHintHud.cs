@@ -70,6 +70,7 @@ namespace CatCooks.Food
 
         private static string Build(Cookware cw)
         {
+            if (TatinRules.TryReadMix(cw, out var mix)) return TatinRules.MixHint(cw, mix);
             if (cw.IsEmpty)
             {
                 bool loose = false;
@@ -82,6 +83,7 @@ namespace CatCooks.Food
             List<CookRecipeBook.TipView> tips = CookRecipeBook.Analyze(cw, j, 1);
             if (tips.Count == 0) return Options(cw, j);
             CookRecipeBook.TipView t = tips[0];
+            if (t.Recipe == null || CookRecipeBook.Kvass.IsMixRecipe(t.Recipe)) return null;
             var sb = new StringBuilder();
             sb.Append("<b>").Append(t.Recipe.Title).Append("</b>   ");
             if (t.Running)
@@ -122,6 +124,7 @@ namespace CatCooks.Food
             foreach (CookRecipeDef r in CookRecipeBook.Recipes)
             {
                 if (r == null || r.IsMistake || r.Base == null || r.Result == null || r.Driver != CookDriver.Book) continue;
+                if (CookRecipeBook.Kvass.IsMixRecipe(r)) continue;
                 if (j.CountOf(r.Base.Id) <= 0 && (r.BaseAlt == null || j.CountOf(r.BaseAlt.Id) <= 0)) continue;
                 if (r.Ingredients.Count == 0) continue;
                 if (!names.Contains(r.Title)) names.Add(r.Title);

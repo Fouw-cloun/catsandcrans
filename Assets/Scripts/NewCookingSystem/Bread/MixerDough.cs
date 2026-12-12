@@ -140,6 +140,19 @@ namespace CatCooks.Food
                 }
             }
 
+            if (TatinDough.IsIn(_cw))
+            {
+                if (!spinning && IsTurned() && Time.time >= _pourAt)
+                {
+                    _pourAt = Time.time + .4f;
+                    OpeningPose(out Vector3 mouth, out Vector3 direction);
+                    Vector3 side = Vector3.ProjectOnPlane(direction, Vector3.up);
+                    if (side.sqrMagnitude < .04f) side = transform.forward;
+                    TatinDough.TryDraw(_cw, mouth, side);
+                }
+                return;
+            }
+
             // высыпание: только когда барабан стоит и бочку повернули ручкой
             ProductDef dough = Dough;
             int have = dough != null ? _cw.CountOf(dough.Id) : 0;

@@ -1,13 +1,22 @@
 using System.Collections.Generic;
 using FishNet;
+using FishNet.Object;
 using UnityEngine;
 using SH = CatCooks.Food.CookRecipeBook.Shashlik;
 
 namespace CatCooks.Food
 {
+    public struct ShashlikServingPiece
+    {
+        public NetworkObject Piece;
+        public Vector3 LocalPosition;
+        public Quaternion LocalRotation;
+        public Vector3 Scale;
+    }
+
     /// <summary>
     /// v171: ТАРЕЛКА ШАШЛЫКА — подача и звёзды. Вешается сама на каждую тарелку (Cookware, в названии «тарел» / plate).
-    /// На тарелку шашлык попадает с шампура: ЛКМ жареным шампуром по тарелке — 3 куска мяса и кольца лука падают собой.
+    /// ЛКМ жареным шампуром по тарелке раскладывает мясо и кольца, сохраняя их при переноске.
     ///
     /// Звёзды (1–5):
     ///   1 — шашлык на тарелке (жареное мясо);
@@ -18,6 +27,7 @@ namespace CatCooks.Food
     /// Угли — максимум 1★. Подсказка над тарелкой (видно с 8 м). Каждый игрок считает сам по кускам (они синхронизированы).
     /// </summary>
     [DisallowMultipleComponent]
+    [DefaultExecutionOrder(100)]
     public sealed class ShashlikPlate : MonoBehaviour
     {
         [SerializeField] private bool _hud = true;
@@ -31,11 +41,14 @@ namespace CatCooks.Food
         public int Stars { get; private set; }
         public int Meat => _meat;
         public int Onion => _onion;
+        internal bool ShowsRating => _hud && _meat > 0;
 
         private static ProductDef _neck, _inMar, _mar, _overP, _onionRaw, _onionMar;
         private static float _resolveAt;
         private static readonly Collider[] _buf = new Collider[64];
         private readonly HashSet<FoodPiece> _seen = new HashSet<FoodPiece>();
+        private readonly List<FoodPiece> _pieces = new List<FoodPiece>();
+        private static readonly RaycastHit[] _aimHits = new RaycastHit[48];
 
         private void Awake() => _cw = GetComponent<Cookware>();
 
@@ -43,10 +56,40 @@ namespace CatCooks.Food
         public static bool IsPlate(Cookware cw)
         {
             if (cw == null) return false;
-            if (cw.GetComponent<ShashlikPlate>() != null) return true;
+            if (cw.GetComponent<ShashlikPlate>() != null || cw.GetComponent<KroshkaPlate>() != null) return true;
             string t = cw.Def != null && cw.Def.Title != null ? cw.Def.Title.ToLowerInvariant() : "";
             string n = cw.name.ToLowerInvariant();
             return t.Contains("тарел") || t.Contains("plate") || t.Contains("блюд") || n.Contains("тарел") || n.Contains("plate") || n.Contains("tarel");
+        }
+
+        internal static ShashlikPlate GetOrAdd(Cookware plate)
+        {
+            ShashlikPlate existing = plate.GetComponent<ShashlikPlate>();
+            return existing != null ? existing : plate.gameObject.AddComponent<ShashlikPlate>();
+        }
+
+        internal static Cookware AimedPlate(Vector3 origin, Vector3 direction, float reach, Transform held)
+        {
+            if (direction.sqrMagnitude < 0.001f) return null;
+            int count = Physics.RaycastNonAlloc(origin, direction.normalized, _aimHits, reach, ~0, QueryTriggerInteraction.Collide);
+            float distance = float.MaxValue;
+            Cookware best = null;
+            for (int i = 0; i < count; i++)
+            {
+                RaycastHit hit = _aimHits[i];
+                Collider col = hit.collider;
+                if (col == null || hit.distance < 0.05f || hit.distance >= distance || col.transform.IsChildOf(held) ||
+                    col.GetComponentInParent<PlayerInteractor>() != null) continue;
+                Cookware cw = col.GetComponentInParent<Cookware>();
+                if (cw == null)
+                {
+                    KroshkaPotato potato = col.GetComponentInParent<KroshkaPotato>();
+                    if (potato != null && potato.PlateNob != null) cw = potato.PlateNob.GetComponent<Cookware>();
+                }
+                if (IsPlate(cw)) { best = cw; distance = hit.distance; }
+                else if (!col.isTrigger) { best = null; distance = hit.distance; }
+            }
+            return best;
         }
 
         /// <summary>Габарит тарелки по видимым мешам (мир).</summary>
@@ -56,11 +99,42 @@ namespace CatCooks.Food
             bool any = false;
             foreach (Renderer r in cw.GetComponentsInChildren<Renderer>())
             {
-                if (r == null || r is ParticleSystemRenderer || !r.enabled || (r.gameObject.hideFlags & HideFlags.DontSave) != 0) continue;
+                if (r == null || r is ParticleSystemRenderer || r is LineRenderer || !r.enabled || (r.gameObject.hideFlags & HideFlags.DontSave) != 0) continue;
+                if (r.name.Contains("(auto)") || (r.transform.parent != null && r.transform.parent.name.Contains("(auto)"))) continue;
                 if (!any) { b = r.bounds; any = true; } else b.Encapsulate(r.bounds);
             }
             if (!any) b = new Bounds(cw.MouthPoint, Vector3.one * 0.3f);
             return b;
+        }
+
+        internal static Vector3 LabelPoint(Cookware plate)
+        {
+            Bounds bounds = PlateBounds(plate);
+            return new Vector3(bounds.center.x, bounds.max.y + 0.6f, bounds.center.z);
+        }
+
+        internal static void Pin(FoodPiece piece)
+        {
+            piece.PickupLocked = true;
+            Rigidbody body = piece.GetComponent<Rigidbody>();
+            if (body != null) { body.detectCollisions = false; body.isKinematic = true; }
+            foreach (Collider col in piece.GetComponentsInChildren<Collider>(true)) col.enabled = false;
+        }
+
+        private void LateUpdate()
+        {
+            if (_cw == null) return;
+            Transform plate = _cw.transform;
+            for (int i = 0; i < _cw.ServedShashlik.Count; i++)
+            {
+                ShashlikServingPiece placed = _cw.ServedShashlik[i];
+                NetworkObject no = placed.Piece;
+                if (no == null || !no.IsSpawned) continue;
+                if (no.TryGetComponent(out FoodPiece piece) && !piece.PickupLocked) Pin(piece);
+                Transform tr = no.transform;
+                if (tr.localScale != placed.Scale) tr.localScale = placed.Scale;
+                tr.SetPositionAndRotation(plate.TransformPoint(placed.LocalPosition), plate.rotation * placed.LocalRotation);
+            }
         }
 
         private static void Resolve()
@@ -87,24 +161,62 @@ namespace CatCooks.Food
         {
             if (_cw == null || Time.time < _at) return;
             _at = Time.time + 0.3f;
+            RefreshRating();
+        }
+
+        internal bool HasPlatedPieces
+        {
+            get
+            {
+                for (int i = 0; i < _cw.ServedShashlik.Count; i++)
+                {
+                    NetworkObject no = _cw.ServedShashlik[i].Piece;
+                    if (no != null && no.IsSpawned) return true;
+                }
+                return false;
+            }
+        }
+
+        internal void CollectPieces(List<FoodPiece> result)
+        {
             Resolve();
-            _meat = 0; _onion = 0; _done = true; _gold = true; _marinated = true; _over = false; _coal = false; _under = false;
-            float coreSum = 0f; int coreN = 0;
-            Bounds pb = PlateBounds(_cw);
-            Vector3 c = new Vector3(pb.center.x, pb.max.y + 0.15f, pb.center.z);
-            Vector3 half = new Vector3(Mathf.Max(0.1f, pb.extents.x) + 0.05f, Mathf.Max(0.25f, pb.extents.y + 0.25f), Mathf.Max(0.1f, pb.extents.z) + 0.05f);
-            int n = Physics.OverlapBoxNonAlloc(c, half, _buf, Quaternion.identity, ~0, QueryTriggerInteraction.Ignore);
             _seen.Clear();
+            for (int i = 0; i < _cw.ServedShashlik.Count; i++)
+            {
+                NetworkObject no = _cw.ServedShashlik[i].Piece;
+                if (no != null && no.IsSpawned && no.TryGetComponent(out FoodPiece fp) && !fp.IsConsumed && _seen.Add(fp))
+                    result.Add(fp);
+            }
+            if (_seen.Count > 0) return;
+
+            // Старые тарелки могли получить жареные куски через физику.
+            Bounds pb = PlateBounds(_cw);
+            Vector3 c = pb.center + Vector3.up * 0.12f;
+            Vector3 half = pb.extents + Vector3.up * 0.16f;
+            int n = Physics.OverlapBoxNonAlloc(c, half, _buf, Quaternion.identity, ~0, QueryTriggerInteraction.Ignore);
             for (int i = 0; i < n; i++)
             {
                 FoodPiece fp = _buf[i] != null ? _buf[i].GetComponentInParent<FoodPiece>() : null;
-                if (fp == null || fp.IsConsumed || fp.IsHeld || !_seen.Add(fp)) continue;
-                if (!Grilled(fp.State)) continue;
-                ushort id = fp.ProductId;
-                if (IsMeatId(id)) Count(id, fp.State, fp.Count, fp.Cook, fp.FormScore, ref coreSum, ref coreN);
-                else if (IsOnionId(id)) { if (fp.State != FoodState.Burnt) _onion += Mathf.Max(1, fp.Count); }
+                if (fp == null || fp.IsConsumed || fp.IsHeld || fp.IsHeldNet || fp.PickupLocked || !Grilled(fp.State) ||
+                    (!IsMeatId(fp.ProductId) && !IsOnionId(fp.ProductId)) || !_seen.Add(fp)) continue;
+                Vector3 p = fp.transform.position - pb.center;
+                if (Mathf.Abs(p.x) <= pb.extents.x && Mathf.Abs(p.z) <= pb.extents.z && !result.Contains(fp)) result.Add(fp);
             }
-            // тарелка проглотила куски (если она «съедает») — по содержимому
+        }
+
+        internal void RefreshRating()
+        {
+            _pieces.Clear();
+            CollectPieces(_pieces);
+            _meat = 0; _onion = 0; _done = true; _gold = true; _marinated = true; _over = false; _coal = false; _under = false;
+            float coreSum = 0f; int coreN = 0;
+            foreach (FoodPiece fp in _pieces)
+            {
+                ushort id = fp.ProductId;
+                if (IsMeatId(id)) Count(id, fp.State, 1, fp.Cook, fp.FormScore, ref coreSum, ref coreN);
+                else if (IsOnionId(id) && fp.State != FoodState.Burnt) _onion++;
+            }
+            // Содержимое можно увидеть на тарелках, поданных до v184.
             for (int i = 0; i < _cw.ViewCount; i++)
             {
                 BagView v = _cw.GetView(i);
@@ -169,8 +281,9 @@ namespace CatCooks.Food
                 for (int i = 0; i < Cookware.All.Count; i++)
                 {
                     Cookware c = Cookware.All[i];
-                    if (c == null || c.GetComponent<ShashlikPlate>() != null || !IsPlate(c)) continue;
-                    c.gameObject.AddComponent<ShashlikPlate>();
+                    if (!IsPlate(c)) continue;
+                    GetOrAdd(c);
+                    KroshkaPlate.GetOrAdd(c);
                 }
             }
         }
@@ -184,8 +297,7 @@ namespace CatCooks.Food
             if (!_hud || Event.current.type != EventType.Repaint || _cw == null || _meat == 0) return;
             Camera cam = Camera.main;
             if (cam == null) return;
-            Bounds pb = PlateBounds(_cw);
-            Vector3 w = new Vector3(pb.center.x, pb.max.y + 0.6f, pb.center.z);
+            Vector3 w = LabelPoint(_cw);
             if ((w - cam.transform.position).sqrMagnitude > 64f) return;
             Vector3 sp = cam.WorldToScreenPoint(w);
             if (sp.z <= 0f) return;

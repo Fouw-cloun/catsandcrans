@@ -46,6 +46,8 @@ Shader "CatCooks/Anime Heap"
         _HLayerCount ("Слои по высоте: сколько", Range(2, 16)) = 6
         _HDetail ("Узор: мелкость (1 — как задумано)", Range(0.3, 3)) = 1
         _HSpeck ("Крапинки двух цветов", Range(0, 1)) = 0.8
+        _HCinnamonCoverage ("Доля корицы в сахаре", Range(0, 0.25)) = 0
+        _HCinnamonColor ("Цвет корицы", Color) = (0.49, 0.28, 0.17, 1)
         _HContact ("Низ у пола темнее (ложится)", Range(0, 1)) = 0.7
         _HSmooth ("Порошок: сгладить свет по форме горки", Range(0, 1)) = 0
         _HDepthGrad ("Тень глубины: низ кучки темнее (мягко)", Range(0, 0.6)) = 0.15
@@ -81,6 +83,8 @@ Shader "CatCooks/Anime Heap"
             float _HShadeDepth, _HDeep, _HSat, _HLightLift, _HAmbient;
             float _HT1, _HT2, _HT3, _HSoft, _HBrush, _HBrushScale, _HTermGlow;
             float _HLayers, _HLayerCount, _HDetail, _HSpeck, _HContact, _HSmooth, _HGrain, _HDepthGrad;
+            float _HCinnamonCoverage;
+            float4 _HCinnamonColor;
             float _HSpec, _HSpecSize, _HSpecBreak, _HSparkle, _HRim, _HBounceAmt, _HSss;
             float4 _HSssColor;
             float _HInk, _HInkWidth, _HOutline, _HOutlineDark;
@@ -107,6 +111,31 @@ Shader "CatCooks/Anime Heap"
             return lerp(lerp(cch21(i), cch21(i + float2(1, 0)), f.x), lerp(cch21(i + float2(0, 1)), cch21(i + float2(1, 1)), f.x), f.y);
         }
         float cchfbm(float2 p) { return cchvn(p) * 0.55 + cchvn(p * 2.03 + 7.1) * 0.3 + cchvn(p * 4.1 + 3.3) * 0.15; }
+
+        float3 cchCinnamonAxes(float3 p)
+        {
+            return float3(dot(p, float3(1, 2, 2)), dot(p, float3(2, 1, -2)),
+                dot(p, float3(-2, 2, -1))) / 3.0;
+        }
+
+        // Объёмные ячейки дают зёрна одного размера на склоне и на макушке кучки.
+        float cchCinnamonChip(float3 uvw, float radius, float density, out float tone)
+        {
+            float3 cell = floor(uvw);
+            float3 cellHash = frac((cell + float3(9.3, 17.1, 24.7)) * float3(0.1031, 0.1030, 0.0973));
+            cellHash += dot(cellHash, cellHash.yzx + 33.33);
+            float3 jitter = frac((cellHash.xxy + cellHash.yzz) * cellHash.zyx);
+            float seed = frac(cellHash.x * cellHash.y + cellHash.z);
+            float3 delta = frac(uvw) - 0.5 - (jitter - 0.5) * 0.28;
+            float3 d = abs(delta);
+            float edge = max(length(delta), dot(d, float3(0.64, 0.65, 0.63)));
+            float width = clamp(length(fwidth(uvw)) * 0.5, 0.008, 0.28);
+            float chipRadius = min(0.35, radius * lerp(0.79, 1.15, seed));
+            tone = saturate(0.55 + dot(delta, float3(0.16, 0.36, -0.18)) / max(chipRadius, 0.01));
+            float chip = (1.0 - smoothstep(chipRadius - width, chipRadius + width, edge)) * step(seed, density);
+            float mean = density * radius * radius * radius * 3.7;
+            return lerp(chip, mean, smoothstep(0.09, 0.27, width));
+        }
 
         // палитра из цвета продукта: свет / тень / глубокая тень
         void CCHPalette(float3 alb, out float3 hi, out float3 sh, out float3 deep)
@@ -319,6 +348,20 @@ Shader "CatCooks/Anime Heap"
                     float r = cch21(c.xz + c.y * 7.31);
                     float3 tint = r < 0.3 ? float3(1, 1, 1) : (r < 0.55 ? float3(0.84, 0.92, 1.0) : (r < 0.8 ? float3(0.93, 0.87, 1.0) : float3(1.0, 0.96, 0.86)));
                     alb *= tint;
+                    if (_HCinnamonCoverage > 0.0)
+                    {
+                        float3 axisScale = float3(length(TransformObjectToWorldDir(float3(1, 0, 0), false)),
+                            length(TransformObjectToWorldDir(float3(0, 1, 0), false)),
+                            length(TransformObjectToWorldDir(float3(0, 0, 1), false)));
+                        float3 grains = q * axisScale / max(max(axisScale.x, max(axisScale.y, axisScale.z)), 0.0001);
+                        float radiusScale = pow(_HCinnamonCoverage * 9.0, 1.0 / 3.0);
+                        float fineTone, coarseTone;
+                        float fine = cchCinnamonChip(cchCinnamonAxes(grains) * 26.0, 0.30 * radiusScale, 0.94, fineTone);
+                        float coarse = cchCinnamonChip(cchCinnamonAxes(grains.yzx) * 11.0 + float3(2.71, 1.43, 4.07),
+                            0.33 * radiusScale, 0.37, coarseTone);
+                        float shade = lerp(0.80, 1.23, coarse > fine ? coarseTone : fineTone);
+                        alb = lerp(alb, _HCinnamonColor.rgb * shade, max(fine, coarse));
+                    }
                 }
 
                 float3 hi, sh, deep;

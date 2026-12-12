@@ -1,0 +1,34 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: f951d737ef5540b1a91971442a24355e, type: 3}
+  m_Name: CodAssets
+  m_EditorClassIdentifier: Assembly-CSharp::CatCooks.Food.CodAssets
+  WholeProduct: {fileID: 11400000, guid: 29e6b0e993af05a4eab1f2ac3f499ba3, type: 2}
+  FilletProduct: {fileID: 11400000, guid: 3fafd04f311923e47bdbe56063842484, type: 2}
+  Batter: {fileID: 11400000, guid: 3f2d1fd9368ba8948806de683ed9091f, type: 2}
+  ToughBatter: {fileID: 11400000, guid: b20c203e5865c03478153f864d995d68, type: 2}
+  Flour: {fileID: 11400000, guid: 31d85b30bd4eef1478b09b47183a64e1, type: 2}
+  Water: {fileID: 11400000, guid: 6b6c5084bdb55ae4ca6130c1dc6c0e21, type: 2}
+  Salt: {fileID: 11400000, guid: 0231f5b8db8dfe94d8bcdbbce6dbe7a8, type: 2}
+  Oil: {fileID: 11400000, guid: 6fc25cc7315ec4446bbe35fe835ef8e7, type: 2}
+  Sauce: {fileID: 11400000, guid: 8a7fd5346a8ba694b982fecae89e0404, type: 2}
+  WholePrefab: {fileID: 9049918831177668532, guid: 6377df469e4049c4f9d8157a2dcd2b7f, type: 3}
+  FramePrefab: {fileID: 6885672088202682078, guid: b85dab262a2bfbd4bada7af79d0bb65c, type: 3}
+  FilletPrefab: {fileID: 8230085152231348508, guid: 0a9efdf52727f6f4693305c384547864, type: 3}
+  BatterSurface: {fileID: 2100000, guid: ae8263b8a1573e347a59c5af5803154b, type: 2}
+  FilletLooks:
+  - {fileID: 2100000, guid: c4d62a6c4b327e140856dcb9aed0cf83, type: 2}
+  - {fileID: 2100000, guid: 28d22f2d179dc5249af6afe42a4129fe, type: 2}
+  - {fileID: 2100000, guid: af67764483a34d44d97ca392cfe1d056, type: 2}
+  - {fileID: 2100000, guid: 84b6b24902b94324fbbd5c3ce6c5495f, type: 2}
+  - {fileID: 2100000, guid: 81412578f0887d446851ce24a61a1465, type: 2}
+  ServingEnabled: 0

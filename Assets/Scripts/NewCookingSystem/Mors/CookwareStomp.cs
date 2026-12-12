@@ -17,6 +17,7 @@ namespace CatCooks.Food
     public sealed class CookwareStomp : NetworkBehaviour
     {
         public static readonly List<CookwareStomp> All = new List<CookwareStomp>();
+        internal const float PomegranateImpactSpeed = 1.65f;
 
         [Tooltip("Насколько шире полости засчитывать лапы (м) — кот стоит на ягодах выше дна")]
         [SerializeField] private float _margin = 0.35f;
@@ -79,9 +80,23 @@ namespace CatCooks.Food
 
         public bool Contains(Vector3 feet)
         {
+            if (FruitUnderfoot(feet) != null) return true;
             Bounds b = Area;
             return feet.x >= b.min.x && feet.x <= b.max.x && feet.z >= b.min.z && feet.z <= b.max.z && feet.y >= b.min.y - 0.2f && feet.y <= b.max.y + 0.3f;
         }
+
+        internal PomegranateFruit FruitUnderfoot(Vector3 feet)
+        {
+            Cookware cw = Cookware;
+            if (cw == null) return null;
+            PomegranateFruit fruit = PomegranateFruit.NearestIn(cw, feet);
+            if (fruit == null) return null;
+            if (fruit.WithinReach(feet, .92f)) return fruit;
+            return cw.TryGetComponent(out SherbetPress press) && press.ContainsWorkPoint(feet) ? fruit : null;
+        }
+
+        internal bool CanLandInPress(Vector3 feet) => Cookware != null &&
+            Cookware.TryGetComponent(out SherbetPress press) && press.ContainsWorkPoint(feet);
 
         /// <summary>Свой игрок приземлился в рюмке (зовёт MorsStompWatcher).</summary>
         public void LocalLanded(Vector3 feet, float speed) => CmdStomp(feet, speed);
@@ -90,7 +105,9 @@ namespace CatCooks.Food
         private void CmdStomp(Vector3 feet, float speed, NetworkConnection conn = null)
         {
             Cookware cw = Cookware;
-            if (cw == null || !Contains(feet) || speed < 2f) return;
+            if (cw == null || speed < PomegranateImpactSpeed) return;
+            PomegranateFruit fruit = FruitUnderfoot(feet);
+            if (fruit == null && (speed < 2f || !Contains(feet))) return;
             float now = Time.time;
             int who = conn != null ? conn.ClientId : -1;
             float step = now - _lastAt;
@@ -106,13 +123,18 @@ namespace CatCooks.Food
             _lastConn = who;
             int portions = 1 + (_combo >= 3 ? 1 : 0) + (unison ? 1 : 0);
 
-            FoodPiece p = MorsCrush.Nearest(cw, feet);
-            int done = 0;
-            Vector3 at = feet;
-            if (p != null) { at = p.transform.position; done = MorsCrush.ServerCrushPiece(cw, p, portions); }
-            else if (cw.TotalCount > 0) CookRecipeBook.ServerProcess(cw, CookStepKind.Grind, 0.5f * portions);   // клюква уже в содержимом — топчем как отбойник
-            ServerSplash(at, (byte)Mathf.Clamp(portions, 1, 3), (byte)Mathf.Clamp(unison ? 99 : _combo, 0, 255));
-            if (_log) Debug.Log($"[Рюмка] прыжок ({speed:0.0} м/с){(unison ? " В УНИСОН" : _combo >= 3 ? $" В РИТМ ×{_combo}" : "")} — раздавлено {done} порц.", this);
+            FoodPiece p = fruit != null ? fruit : MorsCrush.Nearest(cw, feet);
+            // Приземление внутри тары уже проверено выше. Как у клюквы, давим ближайший кусок.
+            Vector3 at = fruit != null ? fruit.PressCenter : p != null ? p.transform.position : feet;
+            int done = p != null ? MorsCrush.ServerCrushPiece(cw, p, portions) : 0;
+            bool groundBerry = p == null && cw.TotalCount > 0 && CookRecipeBook.ServerProcess(cw, CookStepKind.Grind, 0.5f * portions);
+            if (done > 0 || groundBerry)
+                ServerSplash(at, (byte)Mathf.Clamp(portions, 1, 3), (byte)Mathf.Clamp(unison ? 99 : _combo, 0, 255));
+            if (_log)
+            {
+                string result = fruit != null ? $"гранат, засчитано ударов {done}" : $"раздавлено {done} порц.";
+                Debug.Log($"[Рюмка] прыжок ({speed:0.0} м/с){(unison ? " В УНИСОН" : _combo >= 3 ? $" В РИТМ ×{_combo}" : "")} — {result}", this);
+            }
         }
 
         /// <summary>Брызги клюквы у всех. Сервер.</summary>

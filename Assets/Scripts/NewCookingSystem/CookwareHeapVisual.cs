@@ -25,6 +25,7 @@ namespace CatCooks.Food
         [Range(0.2f, 1f)][SerializeField] private float _inLiquidScale = 0.6f;
 
         private CookwareLiquidVisual _liquid;
+        private ChurrosDoughPot _churros;
 
         private FoodHeapRenderer _heap;
         private int _seed;
@@ -34,7 +35,11 @@ namespace CatCooks.Food
             _heap = GetComponent<FoodHeapRenderer>();
             if (_cookware == null) _cookware = GetComponentInParent<Cookware>();
             // Жидкость в той же таре — её продукты горкой не рисуем.
-            if (_cookware != null) _liquid = _cookware.GetComponentInChildren<CookwareLiquidVisual>(true);
+            if (_cookware != null)
+            {
+                _liquid = _cookware.GetComponentInChildren<CookwareLiquidVisual>(true);
+                _churros = _cookware.GetComponent<ChurrosDoughPot>();
+            }
         }
 
         private void OnEnable()
@@ -78,11 +83,15 @@ namespace CatCooks.Food
         // v88: состав постоянен внутри шага, меняется только синхронизированный прогресс.
         private int _phaseSeen = -1;
         private int _cutletSeen = -1;
+        private bool _shortcrustShown;
+        private bool _chouxShown;
         private bool _cutletFolding;
         private ProductDef _cutletResult;
         private void Update()
         {
-            if (_cookware != null && (_phaseSeen != _cookware.PotatoVisualPhase || _cutletSeen != _cookware.CutletMixStep)) Refresh();
+            if (_cookware != null && (_phaseSeen != _cookware.PotatoVisualPhase || _cutletSeen != _cookware.CutletMixStep ||
+                _shortcrustShown != (_liquid != null && _liquid.ShortcrustVisible) ||
+                _chouxShown != ((_churros != null && _churros.CoversLiquid) || ChurrosServing.OwnPlateArt(_cookware)))) Refresh();
         }
 
         private void Refresh()
@@ -91,13 +100,25 @@ namespace CatCooks.Food
             // v23.1 (FPS): пересобираем горку только если поменялся состав (а не таймер готовки)
             int h = CookwareLiquidVisual.ViewHash(_cookware);
             int phase = _cookware.PotatoVisualPhase;
-            if (h == _viewHash && phase == _phaseSeen && _cutletSeen == _cookware.CutletMixStep) return;
+            bool shortcrust = _liquid != null && _liquid.ShortcrustVisible;
+            bool choux = (_churros != null && _churros.CoversLiquid) || ChurrosServing.OwnPlateArt(_cookware);
+            if (h == _viewHash && phase == _phaseSeen && _cutletSeen == _cookware.CutletMixStep &&
+                shortcrust == _shortcrustShown && choux == _chouxShown) return;
+            _shortcrustShown = shortcrust;
+            _chouxShown = choux;
             _cutletSeen = _cookware.CutletMixStep;
             _phaseSeen = phase;
             _viewHash = h;
             FoodDatabase db = FoodDatabase.Instance;
 
             if (db == null) { _phaseSeen = -1; return; }
+            if (shortcrust || choux)
+            {
+                if (_liquid != null) _liquid.PotatoCover = false;
+                _heap.UsePotato(default);
+                _heap.Show(0, Color.clear, _seed);
+                return;
+            }
             if (_cutletFolding && _cutletSeen < 0)
             {
                 _heap.SetCutletFold(1f,0f,0f);

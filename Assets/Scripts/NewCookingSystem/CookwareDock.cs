@@ -1,5 +1,7 @@
+using System.Collections;
 using System.Collections.Generic;
 using FishNet;
+using FishNet.Component.Transforming;
 using FishNet.Object;
 using UnityEngine;
 
@@ -60,6 +62,8 @@ namespace CatCooks.Food
         [SerializeField] private bool _snapToFloor = true;
         [Tooltip("Зазор над полом, м — чтобы тара не цеплялась за пол")]
         [Min(0f)][SerializeField] private float _floorClearance = 0.005f;
+        [SerializeField] private bool _centerMouth;
+        [SerializeField] private Transform _mouthHeightLimit;
 
         [Header("Куда может смотреть носик тары")]
         [Tooltip("Вдоль синей оси точки (Z+)")]
@@ -76,8 +80,13 @@ namespace CatCooks.Food
 
         private Cookware _current;
         private Cookware _locked;
+        private Rigidbody _seatedKazanBody;
+        private Vector3 _seatedKazanLocalPosition;
+        private Quaternion _seatedKazanLocalRotation;
+        private RigidbodyInterpolation _seatedKazanInterpolation;
         private readonly HashSet<Rigidbody> _jointed = new HashSet<Rigidbody>();
         private float _jointScan;
+        internal System.Predicate<Cookware> CandidateFilter { get; set; }
 
         /// <summary>Подключённая тара (или null). Работает у всех игроков.</summary>
         public Cookware Current => _current;
@@ -87,7 +96,7 @@ namespace CatCooks.Food
 
         private void Update()
         {
-            Cookware found = FindNearest(_radius);
+            Cookware found = _seatedKazanBody != null && _locked != null ? _locked : FindNearest(_radius);
             if (found != _current)
             {
                 if (_log && InstanceFinder.IsServerStarted)
@@ -108,10 +117,13 @@ namespace CatCooks.Food
             foreach (Cookware c in Cookware.All)
             {
                 if (c == null || !Accepts(c)) continue;
+                if (c.TryGetComponent(out PlovPot kazan) && kazan.Bowl == null) continue;
+                if (_releasedUntilOutside.Count != 0 && c.TryGetComponent(out Rigidbody body) &&
+                    _releasedUntilOutside.Contains(body)) continue;
                 if (BakeOven.Holds(c)) continue;             // стоит в духовке на решётке — не наша
                 // Сама станция (точка — её ребёнок) и бетономешалка — не тара для точки: магнит её не тянет
                 if (transform.IsChildOf(c.transform) || c.GetComponent<MixerDough>() != null) continue;
-                Vector3 p = c.transform.position;
+                Vector3 p = DockPoint(c);
                 float dy = p.y - dock.y;
                 if (dy > _heightAbove || dy < -_heightBelow) continue;
                 float d = new Vector2(p.x - dock.x, p.z - dock.z).magnitude;
@@ -121,12 +133,19 @@ namespace CatCooks.Food
             return best;
         }
 
+        private static Vector3 DockPoint(Cookware c)
+        {
+            if (c.TryGetComponent<PlovPot>(out _) && BowlCentre(c, out Vector3 centre)) return centre;
+            return c.transform.position;
+        }
+
         /// <summary>Свободна ли точка: никто не стоит, не подъезжает.</summary>
         public bool IsFree => _current == null && _snapping == null && _locked == null;
         public float MagnetRadius => _magnetRadius;
 
         public bool Accepts(Cookware c)
         {
+            if (CandidateFilter != null && !CandidateFilter(c)) return false;
             if (_accept == null || _accept.Length == 0) return true;
             foreach (CookwareDef d in _accept) if (d == c.Def) return true;
             return false;
@@ -146,6 +165,7 @@ namespace CatCooks.Food
         private Cookware _snapping;
         private Rigidbody _snapRb;
         private readonly Dictionary<Rigidbody, float> _ignoreUntil = new Dictionary<Rigidbody, float>();
+        private readonly HashSet<Rigidbody> _releasedUntilOutside = new HashSet<Rigidbody>();
 
         // ───────────────────────── КРАН ─────────────────────────
         //
@@ -161,17 +181,52 @@ namespace CatCooks.Food
             return _locked != null && _locked.GetComponent<Rigidbody>() == body;
         }
 
+        public bool HasOtherClaim(Cookware c) =>
+            (_locked != null && _locked != c) || (_snapping != null && _snapping != c);
+
+        internal bool CanSeatFromHands(Cookware vessel)
+        {
+            if (vessel == null || !isActiveAndEnabled || !Accepts(vessel) || HasOtherClaim(vessel) ||
+                BakeOven.SeatedAt(transform.position)) return false;
+            // The proximity scan can report the vessel in the player's hands. It does not occupy the support.
+            if (_current == null || _current == vessel) return true;
+            return _current.TryGetComponent(out InteractableItem item) && (item.ServerHolder != null || item.IsHeldNet);
+        }
+
         /// <summary>Кран забирает тело: перестать держать и не хватать его снова пару секунд.</summary>
         public void ReleaseForCrane(Rigidbody body)
         {
-            if (body == null || !InstanceFinder.IsServerStarted || !HasCraneClaim(body)) return;
+            if (!ReleaseBody(body)) return;
+            _ignoreUntil[body] = Time.time + 2.5f;
+            if (_log) Debug.Log($"[Стыковка] «{body.name}» отдана крану", this);
+        }
+
+        private bool ReleaseBody(Rigidbody body)
+        {
+            if (body == null || !InstanceFinder.IsServerStarted || !HasCraneClaim(body)) return false;
             if (_snapRb == body) { _snapping = null; _snapRb = null; }
-            if (_locked != null && _locked.GetComponent<Rigidbody>() == body) _locked = null;
+            if (_locked != null && _locked.GetComponent<Rigidbody>() == body) ClearLock();
             body.isKinematic = false;
             body.useGravity = true;
             body.WakeUp();
-            _ignoreUntil[body] = Time.time + 2.5f;
-            if (_log) Debug.Log($"[Стыковка] «{body.name}» отдана крану", this);
+            return true;
+        }
+
+        internal void ReleaseForPickup(Cookware vessel, Rigidbody body)
+        {
+            if (vessel == null || body == null || !InstanceFinder.IsServerStarted) return;
+            ReleaseBody(body);
+            _ignoreUntil.Remove(body);
+            _releasedUntilOutside.Add(body);
+            if (_current == vessel) _current = null;
+        }
+
+        private bool HasLeftMagnet(Rigidbody body)
+        {
+            if (body == null) return true;
+            Vector3 delta = (body.TryGetComponent(out Cookware vessel) ? DockPoint(vessel) : body.position) - transform.position;
+            float radius = _magnetRadius + .15f;
+            return delta.x * delta.x + delta.z * delta.z > radius * radius;
         }
 
         private bool IgnoredForCrane(Rigidbody rb)
@@ -190,8 +245,72 @@ namespace CatCooks.Food
 
         private void FixedUpdate()
         {
-            if (_magnet && InstanceFinder.IsServerStarted) ServerMagnet(Time.fixedDeltaTime);
+            if (!InstanceFinder.IsServerStarted) return;
+            if (_releasedUntilOutside.Count != 0) _releasedUntilOutside.RemoveWhere(HasLeftMagnet);
+            if (KeepKazanSeated()) return;
+            if (_magnet) ServerMagnet(Time.fixedDeltaTime);
         }
+
+        private void OnDisable()
+        {
+            if (_seatedKazanBody == null) return;
+            Rigidbody body = _seatedKazanBody;
+            ClearLock();
+            if (InstanceFinder.IsServerStarted && body.gameObject.activeInHierarchy)
+            {
+                body.isKinematic = false;
+                body.useGravity = true;
+            }
+        }
+
+        private void ClearLock()
+        {
+            if (_seatedKazanBody != null) _seatedKazanBody.interpolation = _seatedKazanInterpolation;
+            _seatedKazanBody = null;
+            _locked = null;
+        }
+
+        private void Lock(Cookware vessel, Rigidbody body, Vector3 position, Quaternion rotation)
+        {
+            if (_locked != vessel) ClearLock();
+            _locked = vessel;
+            if (body == null || !vessel.TryGetComponent<PlovPot>(out _)) return;
+            if (_seatedKazanBody != body) _seatedKazanInterpolation = body.interpolation;
+            _seatedKazanBody = body;
+            _seatedKazanLocalPosition = transform.InverseTransformPoint(position);
+            _seatedKazanLocalRotation = Quaternion.Inverse(transform.rotation) * rotation;
+            // На опоре точную позу задаёт док. У Rigidbody может ещё быть кадр интерполяции от переноски.
+            body.interpolation = RigidbodyInterpolation.None;
+        }
+
+        private bool KeepKazanSeated()
+        {
+            if (_seatedKazanBody == null || _locked == null) return false;
+            Rigidbody body = _seatedKazanBody;
+            if ((_locked.TryGetComponent(out InteractableItem item) && (item.ServerHolder != null || item.IsHeldNet)) ||
+                IgnoredForCrane(body))
+            {
+                ClearLock();
+                return false;
+            }
+            if (!Accepts(_locked) || BakeOven.SeatedAt(transform.position))
+            {
+                ClearLock();
+                body.isKinematic = false;
+                body.useGravity = true;
+                return false;
+            }
+            // Смещённый корень казана может оказаться за радиусом, даже когда чаша точно над огнём.
+            Vector3 position = transform.TransformPoint(_seatedKazanLocalPosition);
+            Quaternion rotation = transform.rotation * _seatedKazanLocalRotation;
+            if (!body.isKinematic || !MatchesPose(body.transform, position, rotation) ||
+                (body.position - position).sqrMagnitude > .0001f)
+                ApplyPlacement(_locked, body, position, rotation);
+            return true;
+        }
+
+        private static bool MatchesPose(Transform body, Vector3 position, Quaternion rotation) =>
+            (body.position - position).sqrMagnitude <= .0001f && Quaternion.Angle(body.rotation, rotation) <= .5f;
 
         private void ServerMagnet(float dt)
         {
@@ -200,8 +319,10 @@ namespace CatCooks.Food
             // Стоит на месте — отпускаем, только если унесли.
             if (_locked != null)
             {
-                Vector3 lp = _locked.transform.position;
-                if (new Vector2(lp.x - dp.x, lp.z - dp.z).magnitude > _magnetRadius * 1.2f) _locked = null;
+                Vector3 lp = DockPoint(_locked);
+                bool released = CandidateFilter != null &&
+                    (!CandidateFilter(_locked) || (_locked.TryGetComponent(out Rigidbody lockedBody) && !lockedBody.isKinematic));
+                if (released || new Vector2(lp.x - dp.x, lp.z - dp.z).magnitude > _magnetRadius * 1.2f) ClearLock();
                 else return;
             }
 
@@ -214,8 +335,9 @@ namespace CatCooks.Food
                 if (movingLoad != null && movingLoad.IsAttached)
                 { _snapRb.isKinematic = false; _snapping = null; _snapRb = null; return; }
                 Vector3 p = _snapRb.position;
+                Vector3 centre = DockPoint(_snapping);
                 // Схватили посреди притягивания и понесли — бросаем.
-                if (new Vector2(p.x - dp.x, p.z - dp.z).magnitude > _magnetRadius * 1.3f)
+                if (new Vector2(centre.x - dp.x, centre.z - dp.z).magnitude > _magnetRadius * 1.3f)
                 {
                     _snapping = null; _snapRb = null;
                     return;
@@ -228,7 +350,7 @@ namespace CatCooks.Food
 
                 if ((np - _snapPos).sqrMagnitude < 0.000004f && Quaternion.Angle(nr, _snapRot) < 0.5f)
                 {
-                    _locked = _snapping;
+                    Lock(_snapping, _snapRb, _snapPos, _snapRot);
                     if (_log) Debug.Log($"[Стыковка] «{_snapping.Def?.Title}» встала на место", this);
                     _snapping = null; _snapRb = null;
                 }
@@ -240,24 +362,23 @@ namespace CatCooks.Food
             if (c == null) return;
             Rigidbody rb = c.GetComponent<Rigidbody>();
             if (rb == null) return;
+            if (c.TryGetComponent(out PlovPot kazan) && !kazan.CanSeatBowl(rb, out _)) return;
             if (rb.isKinematic || IsJointed(rb) || IgnoredForCrane(rb)) return;   // в руках, на тросе, у крана
             if (rb.linearVelocity.sqrMagnitude > 4f) return;        // ещё летит
 
-            NetworkObject nob = c.NetworkObject;
-            if (nob != null && nob.Owner.IsValid) nob.RemoveOwnership();
-
             _snapRot = TargetRotation(rb.rotation, c);
             _snapPos = TargetPosition(c, rb, _snapRot);
+            if (!MouthFits(c, _snapPos, _snapRot)) return;
+            NetworkObject nob = c.NetworkObject;
+            if (nob != null && nob.Owner.IsValid) nob.RemoveOwnership();
             rb.linearVelocity = Vector3.zero;
             rb.angularVelocity = Vector3.zero;
             rb.isKinematic = true;          // дальше ведём сами, физика не мешает
             if (_instantSnap)
             {
                 // Сразу в точку: без подъёма снизу и без шанса провалиться по пути.
-                rb.position = _snapPos;
-                rb.rotation = _snapRot;
-                c.transform.SetPositionAndRotation(_snapPos, _snapRot);
-                _locked = c;
+                Lock(c, rb, _snapPos, _snapRot);
+                ApplyPlacement(c, rb, _snapPos, _snapRot);
                 if (_log) Debug.Log($"[Стыковка] «{c.Def?.Title}» встала на место (сразу)", this);
                 return;
             }
@@ -270,27 +391,116 @@ namespace CatCooks.Food
         /// дном вниз (запомненная поза тары), дно — на пол/подставку под точкой, центр дна — в точке.
         /// Большая тара (духовка-бочка) не успевает «долететь» до магнита — ставим напрямую.
         /// </summary>
-        public bool ServerPlace(Cookware c)
+        public bool ServerPlace(Cookware c) => ServerPlace(c, out _);
+
+        internal bool ServerPlace(Cookware c, out string failure, bool reportPlacement = false)
         {
-            if (c == null || !InstanceFinder.IsServerStarted) return false;
+            failure = "Точка или посуда недоступна на сервере.";
+            if (c == null || !isActiveAndEnabled || (!c.IsServerInitialized && !InstanceFinder.IsServerStarted)) return false;
+            failure = "Подставка занята, находится вне сцены посуды или не принимает её.";
+            if (c.gameObject.scene != gameObject.scene || transform.IsChildOf(c.transform) ||
+                !Accepts(c) || HasOtherClaim(c) || BakeOven.SeatedAt(transform.position)) return false;
+            Rigidbody rb = c.GetComponent<Rigidbody>();
+            bool isKazan = c.TryGetComponent(out PlovPot kazan);
+            if (isKazan && !kazan.CanSeatBowl(rb, out failure)) return false;
+            failure = "Посуда ещё в руках или закреплена на кране.";
+            if ((c.TryGetComponent(out InteractableItem item) && item.ServerHolder != null) ||
+                (rb != null && rb.TryGetComponent(out CraneLoad load) && load.IsAttached)) return false;
+
+            GetPlacementPose(c, out Vector3 pos, out Quaternion rot);
+            MeshRenderer bowl = isKazan ? kazan.Bowl : null;
+            Vector3 before = bowl != null ? bowl.transform.TransformPoint(bowl.localBounds.center) : c.transform.position;
+            Vector3 bowlLocal = c.transform.InverseTransformPoint(before);
             NetworkObject nob = c.NetworkObject;
             if (nob != null && nob.Owner.IsValid) nob.RemoveOwnership();     // позой теперь владеет сервер
-            Rigidbody rb = c.GetComponent<Rigidbody>();
-            Quaternion rot = TargetRotation(c.transform.rotation, c);
-            Vector3 pos = TargetPosition(c, rb, rot);
             if (rb != null)
             {
-                rb.linearVelocity = Vector3.zero;
-                rb.angularVelocity = Vector3.zero;
-                rb.isKinematic = true;
-                rb.position = pos;
-                rb.rotation = rot;
+                _releasedUntilOutside.Remove(rb);
+                _ignoreUntil.Remove(rb);
             }
-            c.transform.SetPositionAndRotation(pos, rot);
-            _snapping = null; _snapRb = null;
-            _locked = c;
-            if (_log) Debug.Log($"[Стыковка] «{c.Def?.Title}» поставлена в «{name}» (ровно, зафиксирована)", this);
+            _snapping = null;
+            _snapRb = null;
+            Lock(c, rb, pos, rot);
+            ApplyPlacement(c, rb, pos, rot);
+            failure = null;
+            if ((_log || reportPlacement) && isKazan)
+                StartCoroutine(VerifyKazanPlacement(c, rb, bowl, bowlLocal, before));
+            else if (_log)
+                Debug.Log($"[Стыковка] «{c.Def?.Title}» поставлена в «{name}» (ровно, зафиксирована)", this);
             return true;
+        }
+
+        private static void ApplyPlacement(Cookware vessel, Rigidbody rb, Vector3 position, Quaternion rotation)
+        {
+            if (rb != null)
+            {
+                if (!rb.isKinematic)
+                {
+                    rb.linearVelocity = Vector3.zero;
+                    rb.angularVelocity = Vector3.zero;
+                }
+                rb.isKinematic = true;
+                rb.position = position;
+                rb.rotation = rotation;
+            }
+            vessel.transform.SetPositionAndRotation(position, rotation);
+            if (vessel.TryGetComponent(out NetworkTransform sync)) sync.Teleport();
+        }
+
+        private IEnumerator VerifyKazanPlacement(Cookware vessel, Rigidbody rb, MeshRenderer bowl,
+            Vector3 bowlLocal, Vector3 before)
+        {
+            yield return new WaitForFixedUpdate();
+            if (vessel == null || rb == null || _locked != vessel || _seatedKazanBody != rb) yield break;
+            Vector3 position = transform.TransformPoint(_seatedKazanLocalPosition);
+            Quaternion rotation = transform.rotation * _seatedKazanLocalRotation;
+            Vector3 actual = bowl != null ? bowl.transform.TransformPoint(bowl.localBounds.center) : vessel.transform.position;
+            Vector3 expected = vessel.transform.TransformPoint(bowlLocal);
+            string note = $"«{vessel.name}» #{vessel.GetInstanceID()} · «{transform.parent?.name}/{name}» " +
+                          $"{transform.position:F2} · чаша {before:F2} → {actual:F2}";
+            if (!rb.isKinematic || !MatchesPose(vessel.transform, position, rotation) ||
+                (rb.position - position).sqrMagnitude > .0001f || (expected - actual).sqrMagnitude > .0004f)
+                Debug.LogWarning($"[Казан] Поза после шага физики сбилась · {note} · ожидается {expected:F2}", vessel);
+            else
+                Debug.Log($"[Казан] Проверена постановка · {note}", vessel);
+        }
+
+        public void GetPlacementPose(Cookware c, out Vector3 position, out Quaternion rotation)
+        {
+            rotation = TargetRotation(c.transform.rotation, c);
+            position = TargetPosition(c, c.GetComponent<Rigidbody>(), rotation);
+        }
+
+        internal static Vector3 FindParkingSpot(Cookware c, Vector3 seat, Vector3 side, float distance)
+        {
+            Vector3 across = Vector3.Cross(side, Vector3.up);
+            Vector3 pivotOffset = Vector3.ProjectOnPlane(c.transform.position - DockPoint(c), Vector3.up);
+            float bottom = c.TryGetComponent(out CookwareCavity cavity) ? cavity.BottomWorld.y : c.transform.position.y;
+            float pivotHeight = c.transform.position.y - bottom;
+            foreach (Vector3 direction in new[] { side, -side, across, -across })
+            {
+                Vector3 at = seat + direction * distance;
+                float bestFloor = float.NegativeInfinity;
+                foreach (RaycastHit hit in Physics.RaycastAll(at + Vector3.up, Vector3.down, 5f, ~0,
+                             QueryTriggerInteraction.Ignore))
+                {
+                    if (hit.normal.y < .65f || hit.rigidbody != null || hit.transform.IsChildOf(c.transform) ||
+                        hit.collider.gameObject.scene != c.gameObject.scene) continue;
+                    bestFloor = Mathf.Max(bestFloor, hit.point.y);
+                }
+                if (float.IsNegativeInfinity(bestFloor)) continue;
+                at.y = bestFloor + pivotHeight + .12f;
+                return at + pivotOffset;
+            }
+            return seat + side * distance + Vector3.up * .5f + pivotOffset;
+        }
+
+        private bool MouthFits(Cookware c, Vector3 position, Quaternion rotation)
+        {
+            if (_mouthHeightLimit == null) return true;
+            Vector3 local = c.transform.InverseTransformPoint(c.MouthPoint);
+            Vector3 world = position + rotation * Vector3.Scale(local, c.transform.lossyScale);
+            return world.y <= _mouthHeightLimit.position.y;
         }
 
         /// <summary>
@@ -362,9 +572,11 @@ namespace CatCooks.Food
             Transform root = c.transform;
             bool any = false;
             Vector3 lmin = Vector3.one * float.MaxValue, lmax = Vector3.one * float.MinValue;
+            MeshRenderer bowl = c.TryGetComponent(out PlovPot kazan) ? kazan.Bowl : null;
 
             foreach (MeshFilter mf in c.GetComponentsInChildren<MeshFilter>())
             {
+                if (bowl != null && mf.gameObject != bowl.gameObject) continue;
                 // Кучка внутри тары и прочие авто-объекты в габарит не входят.
                 if (mf.sharedMesh == null || (mf.gameObject.hideFlags & HideFlags.DontSave) != 0) continue;
                 Renderer r = mf.GetComponent<Renderer>();
@@ -401,8 +613,8 @@ namespace CatCooks.Food
             Vector3 bottomCentre = new Vector3((wmin.x + wmax.x) * 0.5f, wmin.y, (wmin.z + wmax.z) * 0.5f);
             // Центр по горизонтали — не по габариту (у сковороды ручка тянет его вбок), а по ЧАШЕ:
             // дочерний «DockCenter» (поставь руками, если надо точно) или центр дна из Cookware Fill Tuner.
-            Vector3 centreW;
-            if (BowlCentre(c, out centreW))
+            Vector3 centreW = c.MouthPoint;
+            if (_centerMouth || BowlCentre(c, out centreW))
             {
                 Vector3 w = m.MultiplyPoint3x4(root.InverseTransformPoint(centreW));
                 bottomCentre.x = w.x; bottomCentre.z = w.z;
@@ -413,6 +625,11 @@ namespace CatCooks.Food
         /// <summary>Центр чаши тары в мире: DockCenter (дочерний объект) → Cookware Fill Tuner → нет.</summary>
         private static bool BowlCentre(Cookware c, out Vector3 world)
         {
+            if (c.TryGetComponent<PlovPot>(out _) && c.TryGetComponent(out CookwareCavity cavity))
+            {
+                world = cavity.BottomWorld;
+                return true;
+            }
             Transform dc = c.transform.Find("DockCenter");
             if (dc != null) { world = dc.position; return true; }
             CookwareFillTuner t = c.GetComponent<CookwareFillTuner>();

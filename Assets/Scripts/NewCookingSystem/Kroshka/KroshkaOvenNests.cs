@@ -292,6 +292,24 @@ namespace CatCooks.Food
 
         private Vector3 Size(int i) => i < _sizes.Length ? _sizes[i] : new Vector3(1f, 0.4f, 1f);
 
+        // У открытой лодочки нет твёрдого коллайдера, но место на решётке уже занято.
+        internal bool OverlapsFoil(Vector3 center, Vector3 across, Vector3 along)
+        {
+            for (int i = 0; i < ZoneCount; i++)
+            {
+                Transform zone = _zones[i];
+                if (zone == null || StateOf(i) == None) continue;
+                Vector3 size = Size(i);
+                Vector3 point = zone.InverseTransformPoint(center);
+                Vector3 a = zone.InverseTransformVector(across), b = zone.InverseTransformVector(along);
+                const float foilLip = 0.07f;
+                if (Mathf.Abs(point.x) < size.x * 0.5f + foilLip + Mathf.Abs(a.x) + Mathf.Abs(b.x) &&
+                    Mathf.Abs(point.z) < size.z * 0.5f + foilLip + Mathf.Abs(a.z) + Mathf.Abs(b.z))
+                    return true;
+            }
+            return false;
+        }
+
         private void BuildSlots()
         {
             int n = ZoneCount;

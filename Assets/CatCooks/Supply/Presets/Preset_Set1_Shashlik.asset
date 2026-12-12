@@ -17,6 +17,7 @@ MonoBehaviour:
   IsDessert: 0
   InMenu: 1
   Portions: 40
+  ScaleTestByPlayers: 0
   BaseServings: 40
   ReservePercent: 10
   LimitedStock: 1
@@ -59,3 +60,4 @@ MonoBehaviour:
       1 \u043D\u0430 \u0432\u0435\u0434\u0440\u043E"
   Sides:
   - {fileID: 11400000, guid: 5e403c8dd11ac0241a8217e3f57eaf5f, type: 2}
+  - {fileID: 11400000, guid: f5c8877ee32d2a645994047c188b45da, type: 2}

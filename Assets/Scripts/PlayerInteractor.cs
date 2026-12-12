@@ -1,5 +1,7 @@
-using FishNet.Object;
+﻿using FishNet.Object;
 using FishNet.Object.Synchronizing;
+using FishNet.Connection;
+using CatCooks.Food;
 using CatCooks.SiteTools;
 using UnityEngine;
 
@@ -42,6 +44,25 @@ public interface IAimedInteract
 
 public class PlayerInteractor : NetworkBehaviour
 {
+    // CatCooks filo 247
+    private float _nextFilo247;
+    [FishNet.Object.ServerRpc]
+    private void CmdLayers247(UnityEngine.Vector3 from,UnityEngine.Vector3 aim,bool drop,bool repeat)
+    {
+        CatCooks.Food.FiloLayers.Act(this,from,aim,true,drop,repeat);
+    }
+    private bool ReadLayers247()
+    {
+        bool f=Input.GetKeyDown(KeyCode.F),g=Input.GetKeyDown(KeyCode.G);
+        if(!f && !g && Time.unscaledTime<_nextFilo247)return false;
+        _nextFilo247=Time.unscaledTime+.085f;
+        bool repeat=!f && !g && Input.GetKey(KeyCode.F);
+        var origin247=AimOrigin;
+        if(!CatCooks.Food.FiloLayers.Act(this,origin247.position,origin247.forward,false,g,repeat))return false;
+        if(f || g || repeat)CmdLayers247(origin247.position,origin247.forward,g,repeat);
+        return f || g || repeat;
+    }
+
     [Header("Прицел")]
     [Tooltip("Откуда целимся — обычно камера (CameraRoot/Main Camera)")]
     [SerializeField] private Transform _aimOrigin;
@@ -103,6 +124,7 @@ public class PlayerInteractor : NetworkBehaviour
         }
 
         if (Input.GetKeyDown(KeyCode.R) && TryBurstPipe()) return;
+        if(ReadLayers247())return;
         if (Input.GetKeyDown(KeyCode.F)) TryInteract();
         if (Input.GetKeyDown(KeyCode.G)) TryDrop();
 
@@ -139,8 +161,24 @@ public class PlayerInteractor : NetworkBehaviour
 
     // ───────── F: взять / взаимодействовать ─────────
 
+    [FishNet.Object.ServerRpc]
+    private void CmdFilo246(FishNet.Object.NetworkObject tray, UnityEngine.Vector3 from, UnityEngine.Vector3 aim)
+    {
+        CatCooks.Food.FiloHand.Give(this,tray,from,aim);
+    }
+
     private void TryInteract()
     {
+        if (Hand != null && !Hand.HasItem)
+        {
+            var filo246 = CatCooks.Food.FiloHand.Aim(this,AimOrigin.position,AimOrigin.forward);
+            if (filo246 != null)
+            {
+                CmdFilo246(filo246.NetworkObject,AimOrigin.position,AimOrigin.forward);
+                return;
+            }
+        }
+
         // F работает с пустой рукой: подобрать предмет / сесть в технику /
         // нажать часть техники (рычаг).
         //
@@ -293,7 +331,9 @@ public class PlayerInteractor : NetworkBehaviour
         InteractableItem item = target.GetComponent<InteractableItem>();
         if (item == null) return;
 
-        if (Vector3.Distance(transform.position, target.transform.position) > _reach + 1.5f)
+        float reach = _reach + 1.5f;
+        if (Vector3.Distance(transform.position, target.transform.position) > reach &&
+            (!item.TryGetComponent(out PlovPot kazan) || !kazan.CanReachBody(transform.position, reach)))
             return;
 
         item.ServerInteract(this);
@@ -347,6 +387,7 @@ public class PlayerInteractor : NetworkBehaviour
     private void CmdDrop(Vector3 origin, Vector3 tossDirection)
     {
         _hand.ServerSetAim(origin, tossDirection);                       // v86: отпустить — с учётом, откуда смотрит
+        if (TryPlaceBread()) return;
         _hand.ServerDrop(tossDirection);
     }
 
@@ -387,6 +428,8 @@ public class PlayerInteractor : NetworkBehaviour
         Vector3 flat = Vector3.ProjectOnPlane(direction, Vector3.up).normalized;
         if (flat.sqrMagnitude < .01f) flat = transform.forward;
 
+        if (CatCooks.Food.TatinDough.ServerPawUse(_hand, origin, direction, _reach)) return;
+
         // v36: котлеты — лапой взять комок фарша из тары / перевернуть котлету в лотке с сухарями
         if (CatCooks.Food.CutletPatty.ServerPawUse(this, origin, direction)) return;
 
@@ -415,9 +458,27 @@ public class PlayerInteractor : NetworkBehaviour
         if (item == null) return;
 
         _hand.ServerSetAim(origin, direction);                           // v86: бросок — в точку под прицелом
+        if (primary && TryPlaceBread()) return;
         UseContext ctx = new UseContext(base.Owner, origin, direction, charge, _hand);
         if (primary) item.ServerPrimaryUse(ctx);
         else item.ServerSecondaryUse(ctx);
+    }
+
+    private string _breadRackHint;
+    private float _breadRackHintUntil;
+
+    private bool TryPlaceBread()
+    {
+        if (!KvassBreadRack.TryPlaceHeld(_hand, _reach, out string hint)) return false;
+        if (base.Owner != null && base.Owner.IsActive) TargetBreadRackHint(base.Owner, hint ?? string.Empty);
+        return true;
+    }
+
+    [TargetRpc]
+    private void TargetBreadRackHint(NetworkConnection player, string hint)
+    {
+        _breadRackHint = hint;
+        _breadRackHintUntil = Time.unscaledTime + 2.5f;
     }
 
     // A focused player stays at the wheel and keeps the normal camera look.
@@ -514,7 +575,11 @@ public class PlayerInteractor : NetworkBehaviour
 
     private void OnGUI()
     {
-        if (!IsOwner || _pipeNut.Value==null || UiModal.AnyOpen) return;
+        if(IsOwner && !UiModal.AnyOpen)CatCooks.Food.FiloLayers.Gui();
+        if (!IsOwner || UiModal.AnyOpen) return;
+        if (!string.IsNullOrEmpty(_breadRackHint) && Time.unscaledTime < _breadRackHintUntil)
+            GUI.Box(new Rect(Screen.width * 0.5f - 215f, Screen.height * 0.78f, 430f, 26f), _breadRackHint);
+        if (_pipeNut.Value==null) return;
         var rect=new Rect(Screen.width*.5f-215f,Screen.height*.73f,430f,28f);
         GUI.Box(rect,$"Вентиль   {Mathf.RoundToInt(_pipeNut.Value.Open01*100f)}%     A закрыть   ·   D открыть   ·   F отпустить");
     }

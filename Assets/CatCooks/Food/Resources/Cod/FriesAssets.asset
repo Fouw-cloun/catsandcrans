@@ -1,0 +1,21 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 07188053142f4d49aaccc2f248a70c03, type: 3}
+  m_Name: FriesAssets
+  m_EditorClassIdentifier: Assembly-CSharp::CatCooks.Food.FriesAssets
+  Product: {fileID: 11400000, guid: cb4857294697e884ea38dc586b4e2f12, type: 2}
+  Serving: {fileID: 6488040060294021617, guid: db9fe3a77761f3448b62e20a60a9e435, type: 3}
+  LotMesh: {fileID: 4300000, guid: cdf2f98c73539a74b83a51705c97f56c, type: 2}
+  Raw: {fileID: 2100000, guid: cbb98e32c14aab44b9380b6b9fc49916, type: 2}
+  Pale: {fileID: 2100000, guid: d8f6e654542bbe84dad70c93bc21a858, type: 2}
+  Gold: {fileID: 2100000, guid: c934c87c6ed2b33468bd0de1d1bc72ab, type: 2}
+  Burnt: {fileID: 2100000, guid: 5682a4efffc075d40a861fff8b3001f0, type: 2}

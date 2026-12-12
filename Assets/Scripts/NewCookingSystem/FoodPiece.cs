@@ -241,8 +241,15 @@ namespace CatCooks.Food
 
         // ───────────────────────── РУКА И БРОСОК ─────────────────────────
 
+        internal void SetHandPickupAllowed(bool allowed)
+        {
+            _canPickup = allowed;
+            PickupLocked = !allowed;
+        }
+
         public override void ServerOnPickup(PlayerHand hand)
         {
+            if (TryGetComponent(out TatinPortion tart)) tart.ServerDetach();
             base.ServerOnPickup(hand);
             _held = true;
             // Взял из-под инструмента — процесс прерван, фиксируем, что вышло.
@@ -259,6 +266,8 @@ namespace CatCooks.Food
         public override void ServerPrimaryUse(UseContext ctx)
         {
             if (ctx.Hand == null || ctx.Hand.HeldItem != this) return;
+            if (TryGetComponent(out TatinPortion tart) && tart.ServerServeHeld(ctx)) return;
+            if (TryGetComponent(out KroshkaPotato potato) && potato.ServerServeHeld(ctx)) return;
             float force = Mathf.Lerp(_minThrowForce, _maxThrowForce, ctx.Charge);
             ctx.Hand.ServerDrop(ctx.Direction, force);
         }
@@ -492,12 +501,25 @@ namespace CatCooks.Food
         public int StackCount => _stack.Count;
         public bool IsStacked => _stacked.Value;
 
+        internal FoodPiece TopStackPiece
+        {
+            get
+            {
+                for (int i = _stack.Count - 1; i >= 0; i--)
+                {
+                    NetworkObject item = _stack[i];
+                    if (item != null && item.TryGetComponent(out FoodPiece piece)) return piece;
+                }
+                return null;
+            }
+        }
+
         /// <summary>Годится в стопку: целый некрупный продукт (не туша, не фарш, не жидкость).</summary>
         public bool Stackable
         {
             get
             {
-                if (Def == null || GetComponent<FoodCarcass>() != null) return false;
+                if (Def == null || GetComponent<FoodCarcass>() != null || TryGetComponent(out CodFillet _)) return false;
                 FoodState st = State;
                 if (st == FoodState.Minced || st == FoodState.Puree || st == FoodState.Grated || st == FoodState.PileSwollen) return false;
                 if (FoodHeapLook.IsLiquid(Def, st)) return false;
@@ -570,25 +592,34 @@ namespace CatCooks.Food
         private void ServerReleaseStack(Vector3 toss, float force)
         {
             if (_stack.Count == 0) return;
-            int i = 0;
             foreach (NetworkObject nob in _stack)
             {
-                if (nob == null) continue;
-                FoodPiece p = nob.GetComponent<FoodPiece>();
-                if (p == null) continue;
-                p._held = false; p._stackOwner = null;
-                p._stacked.Value = false;
-                p.SetPhysicsHeld(false);
-                nob.RemoveOwnership();
-                Rigidbody rb = p.GetComponent<Rigidbody>();
-                if (rb != null && !rb.isKinematic)
-                {
-                    Vector3 v = force > 0f ? toss.normalized * force * 0.9f : Vector3.zero;
-                    rb.linearVelocity = v + UnityEngine.Random.insideUnitSphere * 0.6f;
-                }
-                i++;
+                if (nob != null && nob.TryGetComponent(out FoodPiece piece)) piece.ReleaseFromStack(toss, force);
             }
             _stack.Clear();
+        }
+
+        [Server]
+        internal bool ServerReleaseStackPiece(FoodPiece piece)
+        {
+            if (piece == null || piece._stackOwner != this || !_stack.Remove(piece.NetworkObject)) return false;
+            piece.ReleaseFromStack(Vector3.zero, 0f);
+            return true;
+        }
+
+        private void ReleaseFromStack(Vector3 toss, float force)
+        {
+            _held = false;
+            _stackOwner = null;
+            _stacked.Value = false;
+            SetPhysicsHeld(false);
+            NetworkObject.RemoveOwnership();
+            Rigidbody body = GetComponent<Rigidbody>();
+            if (body != null && !body.isKinematic)
+            {
+                Vector3 speed = force > 0f ? toss.normalized * force * 0.9f : Vector3.zero;
+                body.linearVelocity = speed + UnityEngine.Random.insideUnitSphere * 0.6f;
+            }
         }
 
         /// <summary>Стопка над главным: слоями по 4 (2×2), горкой.</summary>

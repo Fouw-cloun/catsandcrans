@@ -73,7 +73,7 @@ namespace FishySteamworks.Server
         /// <summary>
         /// Socket for the connection.
         /// </summary>
-        private HSteamListenSocket _socket = new HSteamListenSocket(0);
+        private HSteamListenSocket _socket = HSteamListenSocket.Invalid;
         /// <summary>
         /// Packets received from local client.
         /// </summary>
@@ -192,23 +192,19 @@ namespace FishySteamworks.Server
         /// </summary>
         internal bool StopConnection()
         {
-            /* Try to close the socket before exiting early
-             * We never want to leave sockets open. */
-            if (_socket != HSteamListenSocket.Invalid)
+            HSteamListenSocket socket = _socket;
+            _socket = HSteamListenSocket.Invalid;
+            // SteamManager may already have shut Steamworks down on this scene teardown.
+            if (socket != HSteamListenSocket.Invalid && Transport is FishySteamworks steam && steam.IsNetworkAccessAvailable())
             {
 #if UNITY_SERVER
-                SteamGameServerNetworkingSockets.CloseListenSocket(_socket);
+                SteamGameServerNetworkingSockets.CloseListenSocket(socket);
 #else
-                SteamNetworkingSockets.CloseListenSocket(_socket);
+                SteamNetworkingSockets.CloseListenSocket(socket);
 #endif
-                if (_onRemoteConnectionStateCallback != null)
-                {
-                    _onRemoteConnectionStateCallback.Dispose();
-                    _onRemoteConnectionStateCallback = null;
-                }
-
-                _socket = HSteamListenSocket.Invalid;
             }
+            _onRemoteConnectionStateCallback?.Dispose();
+            _onRemoteConnectionStateCallback = null;
 
             _pendingConnectionChanges.Clear();
             if (base.GetLocalConnectionState() == LocalConnectionState.Stopped)

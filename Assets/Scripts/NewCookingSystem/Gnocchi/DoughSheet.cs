@@ -1,3 +1,4 @@
+﻿// CatCooks Baklava 243.1
 using System.Collections.Generic;
 using FishNet.Object;
 using UnityEngine;
@@ -32,7 +33,7 @@ namespace CatCooks.Food
     }
 
     /// <summary>Тип теста: пресет толщины, мягкости и вида. «Своё» — поля руками.</summary>
-    public enum DoughKind : byte { Gnocchi = 0, Pelmeni = 1, Custom = 2 }
+    public enum DoughKind : byte { Gnocchi = 0, Pelmeni = 1, Custom = 2, Baklava = 3 }
 
     /// <summary>
     /// БОЛЬШОЕ ТЕСТО (ньокки, потом пельмени) — мягкий шар на подстилке, который плющат и раскатывают.
@@ -50,8 +51,12 @@ namespace CatCooks.Food
     /// </summary>
     [RequireComponent(typeof(MeshFilter))]
     [RequireComponent(typeof(MeshRenderer))]
-    public sealed class DoughSheet : NetworkBehaviour, IHammerTarget, IScoopReceiver, ISpatulaTarget, IScoopSource
+    public sealed class DoughSheet : NetworkBehaviour, IHammerTarget, IScoopReceiver, ISpatulaTarget, IScoopSource, CatCooks.Food.IFiloRoll
     {
+    // CatCooks filo 247
+        public int Amount247 {get;set;}
+        public bool Thin247 => _kind==DoughKind.Baklava && _h!=null && CoreThickness(out int cells)<=_targetMax*S && cells>0;
+
         [Header("Тип теста (пресет)")]
         [Tooltip("Ньокки — толстое жёлтое картофельное, комковатое. Пельмени — тонкое, тугое, гладкое. Своё — поля ниже руками.\nСменил — поля ниже выставятся сами")]
         [SerializeField] private DoughKind _kind = DoughKind.Gnocchi;
@@ -525,6 +530,7 @@ namespace CatCooks.Food
             float kRoll = Mathf.Clamp01(travel / c * _rollPerPass);
             float kPlow = Mathf.Clamp01(_plowRate * Mathf.Max(0.3f, travel / c));
             float bottom = Mathf.Max(0f, l.y);
+            if (_kind == DoughKind.Baklava && bottom < .05f * S) bottom = 0f;
             Vector2 g = new Vector2(l.x, l.z);
             int nu = Mathf.Max(1, Mathf.CeilToInt(width / (c * 0.5f)));
             int nd = Mathf.Max(1, Mathf.CeilToInt(R * 0.97f / (c * 0.5f)));
@@ -540,14 +546,10 @@ namespace CatCooks.Food
                     float h = _h[i];
                     if (h <= hmin + 0.001f) continue;
                     float dd = Vector2.Dot(CellPos(x, y) - g, lf);
-                    float dc = Mathf.Clamp(dd, 0f, R * 0.97f);
-                    float surf = Mathf.Max(hmin, bottom + R - Mathf.Sqrt(R * R - dc * dc));   // круглый профиль вальца
-                    float nh = h;
-                    if (h > surf + contact) nh = Mathf.Max(surf, h - (h - surf) * kPlow);        // срезал кучу — погнал вперёд
-                    else if (dd < c * 0.75f && h > bottom - contact) nh = h - (h - hmin) * kRoll; // едет поверху — раскатывает
+                    float nh = DrumHeight(h, hmin, bottom, R, dd, c, contact, kRoll, kPlow, out bool plows);
                     if (nh >= h) continue;
                     removed += h - nh; _h[i] = nh;
-                    if (h > surf + contact) plowed += h - nh;
+                    if (plows) plowed += h - nh;
                 }
             if (removed <= 0f) return;
 
@@ -576,6 +578,17 @@ namespace CatCooks.Food
                 _hintAt = Time.time;
                 Debug.Log($"[Тесто] «{name}»: каток — {(plowed > removed * 0.5f ? $"толкает кучу (срезал {plowed * c * c * 1000f:0} л за кадр)" : "раскатывает")} · {Stats()}", this);
             }
+        }
+
+        internal static float DrumHeight(float height, float minimum, float bottom, float radius, float forward,
+            float cell, float contact, float rolling, float pushing, out bool plows)
+        {
+            float at = Mathf.Clamp(forward, 0f, radius * .97f);
+            float surface = Mathf.Max(minimum, bottom + radius - Mathf.Sqrt(radius * radius - at * at));
+            plows = height > surface + contact;
+            if (plows) return Mathf.Max(surface, height - (height - surface) * pushing);
+            if (forward < cell * .75f && height > bottom - contact) return height - (height - minimum) * rolling;
+            return height;
         }
 
 
@@ -906,7 +919,7 @@ namespace CatCooks.Food
         /// <summary>Толщина пласта без тонкой кромки (по клеткам толще половины минимума катка).</summary>
         private float CoreThickness(out int cells)
         {
-            float thr = Mathf.Max(0.012f * S, _rollMin * S * 0.5f), s = 0f; cells = 0;
+            float thr = Mathf.Max((_kind == DoughKind.Baklava ? .004f : .012f) * S, _rollMin * S * .5f), s = 0f; cells = 0;
             foreach (float h in _h) if (h > thr) { s += h; cells++; }
             return cells > 0 ? s / cells : 0f;
         }
@@ -945,6 +958,7 @@ namespace CatCooks.Food
 
         public bool ServerSpatulaHit(Vector3 point, Vector3 dir, out string why)
         {
+            if(_kind==DoughKind.Baklava){why="Подними раскатанный лист через F";return false;}
             why = null;
             if (!base.IsServerInitialized) return false;
             float mean = CoreThickness(out int cnt);
@@ -1067,6 +1081,7 @@ namespace CatCooks.Food
         /// <summary>Есть что черпать лопатой: нарезанная полоса или кусок размером с ньокк. Клиент и сервер.</summary>
         public bool PeekScoop(out ushort product, out FoodState state)
         {
+            if (_kind == DoughKind.Baklava) { product = 0; state = FoodState.Kneaded; return false; }
             product = GnocchiProduct.Id; state = GnocchiProduct.Raw;
             if (_kind == DoughKind.Pelmeni)                                      // пельменное тесто: лопатой — только готовые пельмени
             {
@@ -1092,6 +1107,7 @@ namespace CatCooks.Food
         /// <summary>Лопата берёт ньокки с конца полосы (по мягким резам) или весь кусок-ньокк. Пусто — кусок исчезает.</summary>
         public int ServerScoop(int max, out ushort product, out FoodState state, out byte cook, out byte clean)
         {
+            if (_kind == DoughKind.Baklava) { product = 0; state = FoodState.Kneaded; cook = clean = 0; return 0; }
             if (_kind == DoughKind.Pelmeni) return ServerScoopPelmeni(max, out product, out state, out cook, out clean);
             product = GnocchiProduct.Id; state = GnocchiProduct.Raw; cook = 0;
             clean = (byte)Mathf.RoundToInt(Quality01 * 100f);
@@ -1411,6 +1427,7 @@ namespace CatCooks.Food
             if (!base.IsServerInitialized || portions <= 0) return false;
             float v = PortionVolume * portions;
             if (!ServerDropLump(world, v)) return false;
+            if(_kind==DoughKind.Baklava)Amount247+=portions;
             _vol0 = (_vol0 > 0f ? _vol0 : Volume - v) + v;
             return true;
         }
@@ -1423,6 +1440,7 @@ namespace CatCooks.Food
         // БЕЗ [Server]: зовётся ДО Spawn — у ещё не заспавненного объекта FishNet такой метод молча пропускает
         public void ServerPresetBall(DoughKind kind, int portions, int portionsPerBall, GameObject selfPrefab)
         {
+            Amount247=portions;
             _kind = kind;
             if (kind != DoughKind.Custom) ApplyPreset(kind);
             _kindApplied = kind; _presetVer = PresetVersion;
@@ -2487,7 +2505,10 @@ namespace CatCooks.Food
             string qc = q >= 0.85f ? "#9BE37A" : q >= 0.6f ? "#FFD25A" : "#FF6A4A";
             string fl = $"<color={qc}>качество {q * 100f:0}%</color>" + (dq > 0.005f ? $" <color=#FF8A5A>(грязное {dq * 100f:0}% — лежало на голом полу!)</color>" : "") + (_stuck > 0 ? $" · прилипало {_stuck}" : "");
             string text;
-            if (mean > tMax * 1.05f)
+            if (_kind == DoughKind.Baklava)
+                text = $"<b>Фило</b> {L:0.00}×{W:0.00} м · {mean*1000f:0} мм · " +
+                    (mean > tMax ? "раскатай катком крест-накрест" : "<color=#9BE37A>тонкий лист готов</color>") + " · " + fl;
+            else if (mean > tMax * 1.05f)
             {
                 string th = mean > _hammerMin * S * 1.6f ? "толсто — кувалдой или въезжай катком" : "ещё катком (крест-накрест)";
                 text = $"<b>Тесто</b> · толщина {mean * 100f:0} см ({th}; режется с {tMax * 100f:0} см, тоньше {_rollMin * S * 100f:0} см не раскатать) · {fl}";
@@ -2520,7 +2541,7 @@ namespace CatCooks.Food
         // ───────────────────────── пресеты ─────────────────────────
 
         public DoughKind Kind => _kind;
-        public static string KindTitle(DoughKind k) => k == DoughKind.Gnocchi ? "ньокки (картофельное)" : k == DoughKind.Pelmeni ? "пельмени" : "своё";
+        public static string KindTitle(DoughKind k) => k == DoughKind.Baklava ? "пахлава · фило" : k == DoughKind.Gnocchi ? "ньокки (картофельное)" : k == DoughKind.Pelmeni ? "пельмени" : "своё";
 
         /// <summary>Толщины — игровые, не настоящие: ньокки заметно толще, пельмени — заметно тоньше. Сетка та же (производительность та же).</summary>
         private void ApplyPreset(DoughKind k)
@@ -2535,6 +2556,17 @@ namespace CatCooks.Food
                 _rollMin = 0.17f; _targetMin = 0.17f; _targetMax = 0.21f; _rideMax = 0.22f;
                 _pieceMin = 0.12f; _pieceMax = 0.21f;                                  // 2–3 клетки сетки   // тоньше 17 см каток не берёт — дошёл до упора = готово
                 _rollPerPass = 0.3f; _rollContact = 0.05f;
+            }
+            else if (k == DoughKind.Baklava)
+            {
+                _doughColor = new Color(.995f,.904f,.68f);
+                _lumpy = .024f; _lumpHeight = .0008f;
+                _ballRadius = .36f; _sag = .24f; _maxH = .65f;
+                _maxSlope = 1.45f; _flowRate = .024f;
+                _hammerMin = .06f; _rollMin = .009f;
+                _targetMin = .009f; _targetMax = .015f; _rideMax = .021f;
+                _pieceMin = .18f; _pieceMax = 2.4f;
+                _rollPerPass = .53f; _rollContact = .016f;
             }
             else if (k == DoughKind.Pelmeni)
             {

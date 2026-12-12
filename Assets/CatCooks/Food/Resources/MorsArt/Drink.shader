@@ -6,6 +6,7 @@ Shader "CatCooks/Food/Mors Drink"
         _DrinkColor("Drink",Color)=(.7,.08,.18,1)
         _Water("Water",Float)=0
         _Pulse("Surface highlights",Float)=.6
+        _KvassTone("Amber highlights",Float)=0
         _Agitation("Slosh",Float)=0
         _Src("Source blend",Float)=1
         _Dst("Destination blend",Float)=0
@@ -31,7 +32,7 @@ Shader "CatCooks/Food/Mors Drink"
             CBUFFER_START(UnityPerMaterial)
                 half4 _DrinkColor;
                 float4 _Rings[4];
-                half _Water,_Pulse,_Agitation,_Stream;
+                half _Water,_Pulse,_Agitation,_Stream,_KvassTone;
             CBUFFER_END
             struct V {float4 p:POSITION; float3 n:NORMAL; float2 uv:TEXCOORD0;};
             struct I {float4 clip:SV_POSITION; float3 world:TEXCOORD0; half3 n:TEXCOORD1; float3 pos:TEXCOORD2; half fog:TEXCOORD3; float2 uv:TEXCOORD4;};
@@ -70,7 +71,8 @@ Shader "CatCooks/Food/Mors Drink"
                 half3 base=_DrinkColor.rgb;
                 half3 pigment=lerp(base*half3(.61,.49,.67),base*half3(1.13,.99,1.05),.28+.72*ink.x);
                 half rim=pow(1-saturate(abs(dot(normalize(i.n),GetWorldSpaceNormalizeViewDir(i.world)))),2);
-                half3 glint=lerp(lerp(base,half3(1,.68,.72),.62),half3(.76,.97,1),_Water);
+                half3 highlight=lerp(half3(1,.68,.72),half3(1,.85,.58),_KvassTone);
+                half3 glint=lerp(lerp(base,highlight,.62),half3(.76,.97,1),_Water);
                 half flash=ink.y*(.67+.12*_Pulse);
                 if (_Stream>.5)
                 {
