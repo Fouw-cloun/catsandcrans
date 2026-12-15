@@ -27,7 +27,7 @@ namespace CatCooks.Food
 
         // ───────────────────────── 1 ─────────────────────────
 
-        [MenuItem(Root + "1. Продукты и рецепт «Руб для брискета»", priority = 160)]
+        [MenuItem("CatCooks/Блюда/Гриль/Брискет/1. Продукты и рецепт «Руб для брискета»", priority = 160)]
         public static void MakeProducts()
         {
             var log = new StringBuilder();
@@ -70,7 +70,7 @@ namespace CatCooks.Food
 
         // ───────────────────────── 2 ─────────────────────────
 
-        [MenuItem(Root + "2. Брискет в сцену (кусок + ломтик)", priority = 161)]
+        [MenuItem("CatCooks/Блюда/Гриль/Брискет/2. Брискет в сцену (кусок + ломтик)", priority = 161)]
         public static void MakeBrisket()
         {
             var log = new StringBuilder();
@@ -136,7 +136,7 @@ namespace CatCooks.Food
 
         // ───────────────────────── 3 ─────────────────────────
 
-        [MenuItem(Root + "3. Рулон пенофола (выдели модель или сделаю)", priority = 162)]
+        [MenuItem("CatCooks/Блюда/Гриль/Брискет/3. Рулон пенофола (выдели модель или сделаю)", priority = 162)]
         public static void MakeRoll()
         {
             var log = new StringBuilder();
@@ -250,12 +250,12 @@ namespace CatCooks.Food
 
         // ───────────────────────── 4 ─────────────────────────
 
-        [MenuItem(Root + "4. Бутылка горчицы (и остальные бутылки — обновить)", priority = 163)]
+        [MenuItem("CatCooks/Блюда/Гриль/Брискет/4. Бутылка горчицы (и остальные бутылки — обновить)", priority = 163)]
         public static void MakeMustard() => CatCooksBBQSetup.MakeBottles();
 
         // ───────────────────────── 5 ─────────────────────────
 
-        [MenuItem(Root + "5. Связать: брискет → ломтик, говяжья туша → брискет", priority = 164)]
+        [MenuItem("CatCooks/Блюда/Гриль/Брискет/5. Связать: брискет → ломтик, говяжья туша → брискет", priority = 164)]
         public static void Link()
         {
             var log = new StringBuilder();
@@ -312,7 +312,7 @@ namespace CatCooks.Food
 
         // ───────────────────────── 6 ─────────────────────────
 
-        [MenuItem(Root + "6. Проверить брискет", priority = 165)]
+        [MenuItem("CatCooks/Блюда/Гриль/Брискет/6. Проверить брискет", priority = 165)]
         public static void Check()
         {
             var sb = new StringBuilder();

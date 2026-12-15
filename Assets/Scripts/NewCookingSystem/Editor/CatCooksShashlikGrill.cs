@@ -29,7 +29,7 @@ namespace CatCooks.Food
         private const string RackName = "Рама для шампуров (на костёр)";
         private const int PerZone = 3;
 
-        [MenuItem("CatCooks/Шашлык/7. Рама для шампуров на костёр (жарка) и снятие на тарелку", priority = 347)]
+        [MenuItem("CatCooks/Блюда/Гриль/Шашлык/7. Рама для шампуров на костёр (жарка) и снятие на тарелку", priority = 347)]
         public static void Menu()
         {
             var log = new StringBuilder("ШАШЛЫК → 7. Рама на костёр\n");

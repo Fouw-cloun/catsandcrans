@@ -9,7 +9,7 @@ GameObject:
   serializedVersion: 6
   m_Component:
   - component: {fileID: 6290730825843898225}
-  m_Layer: 0
+  m_Layer: 7
   m_Name: Spout
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -42,7 +42,7 @@ GameObject:
   - component: {fileID: 492375347323930257}
   - component: {fileID: 1070969856725545342}
   - component: {fileID: 4546784868792247875}
-  m_Layer: 0
+  m_Layer: 7
   m_Name: Label
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -137,7 +137,7 @@ GameObject:
   - component: {fileID: 5852953098385911489}
   - component: {fileID: 4342179799529694938}
   - component: {fileID: 725245296310339364}
-  m_Layer: 0
+  m_Layer: 7
   m_Name: Shaker_Thyme
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -390,6 +390,7 @@ MonoBehaviour:
   _holdPositionOffset: {x: 0, y: 0, z: 0}
   _holdEulerOffset: {x: 0, y: 0, z: 0}
   _carrySpeed: 1
+  _preserveDisabledColliders: 0
   _product: {fileID: 11400000, guid: 4ba3034a0aabc48439661a898eb62f9e, type: 2}
   _capacity: 30
   _infinite: 1
@@ -415,4 +416,13 @@ MonoBehaviour:
   _grainsPerSecond: 90
   _puffScale: 0.6
   _landPuffEvery: 0.22
+  _manualShake: 1
+  _tiltSensitivity: 6
+  _flowFromDeg: 80
+  _flowFullDeg: 135
+  _trickle: 0.6
+  _shakeFlow: 7
+  _dumpFlow: 10
+  _clumpChance: 0.7
+  _clumpMax: 12
   _log: 1

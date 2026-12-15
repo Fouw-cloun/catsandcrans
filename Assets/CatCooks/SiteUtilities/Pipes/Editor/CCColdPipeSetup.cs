@@ -9,7 +9,7 @@ namespace CatCooks.SiteTools
 {
     public static class CCColdPipeSetup
     {
-        [MenuItem("CatCooks/Строительные сети/Обновить струи трёх труб")]
+        [MenuItem("CatCooks/Стройка/Сети/Обновить струи трёх труб")]
         static void UpgradeSelection()
         {
             if (Application.isPlaying || Selection.activeGameObject==null) return;

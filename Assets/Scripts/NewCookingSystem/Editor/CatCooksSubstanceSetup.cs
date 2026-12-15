@@ -36,7 +36,7 @@ namespace CatCooks.Food.EditorTools
         const string ButterExcept = "горел, шалфе, растоплен";
         const string OldPowderWords = "закваск, сахар, мук, соль, перец молот, паприк, ванил, специ, крахмал, дрожж, сода, миндальная смесь, сухой руб, чеснок суш";
 
-        [MenuItem("CatCooks/Вещества/1. Создать профили и таблицу (масло, какао-порошок)", priority = 90)]
+        [MenuItem("CatCooks/Кухня/Вещества/1. Создать профили и таблицу (масло, какао-порошок)", priority = 90)]
         public static void CreateAll()
         {
             var log = new StringBuilder();
@@ -144,7 +144,7 @@ namespace CatCooks.Food.EditorTools
             Debug.Log(log.ToString());
         }
 
-        [MenuItem("CatCooks/Вещества/2. Проверка (отчёт, префабы не меняются)", priority = 91)]
+        [MenuItem("CatCooks/Диагностика/Проверить вещества", priority = 91)]
         public static void Check()
         {
             var r = new StringBuilder();

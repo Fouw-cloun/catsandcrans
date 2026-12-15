@@ -25,7 +25,7 @@ namespace CatCooks.Food
 
         // ───────────────────────── 1. СТАНЦИЯ ─────────────────────────
 
-        [MenuItem(Root + "1. Станция: новый измельчитель + бочка-корыто сзади", priority = 1)]
+        [MenuItem("CatCooks/Кухня/Оборудование/Измельчитель/1. Станция: новый измельчитель + бочка-корыто сзади", priority = 1)]
         public static void BuildStation()
         {
             if (EditorApplication.isPlaying) { Dialog("Выйди из Play Mode."); return; }
@@ -85,7 +85,7 @@ namespace CatCooks.Food
             Dialog("Станция собрана. Подробно — в консоли. Сохрани сцену.");
         }
 
-        [MenuItem(Root + "2. Только бочка-корыто (у камеры сцены)", priority = 2)]
+        [MenuItem("CatCooks/Кухня/Оборудование/Измельчитель/2. Только бочка-корыто (у камеры сцены)", priority = 2)]
         public static void BuildTroughOnly()
         {
             if (EditorApplication.isPlaying) { Dialog("Выйди из Play Mode."); return; }
@@ -103,7 +103,7 @@ namespace CatCooks.Food
 
         // ───────────────────────── 3. ФИЗИКА + ТОЧКА ДЛЯ ТАРЫ ─────────────────────────
 
-        [MenuItem(Root + "3. Сделать физичными + точка для тары (обновить, не пересобирая)", priority = 3)]
+        [MenuItem("CatCooks/Кухня/Оборудование/Измельчитель/3. Сделать физичными + точка для тары (обновить, не пересобирая)", priority = 3)]
         public static void UpgradeMenu()
         {
             if (EditorApplication.isPlaying) { Dialog("Выйди из Play Mode."); return; }
@@ -387,7 +387,7 @@ namespace CatCooks.Food
 
         // ───────────────────────── 4. БОЛЬШИЕ ВЕСЫ ─────────────────────────
 
-        [MenuItem(Root + "4. Большие весы (под бочку-корыто, у камеры сцены)", priority = 4)]
+        [MenuItem("CatCooks/Кухня/Оборудование/Измельчитель/4. Большие весы (под бочку-корыто, у камеры сцены)", priority = 4)]
         public static void BuildScale()
         {
             if (EditorApplication.isPlaying) { Dialog("Выйди из Play Mode."); return; }
@@ -512,7 +512,7 @@ namespace CatCooks.Food
             return null;
         }
 
-        [MenuItem(Root + "5. Поставка: лук и хлеб к мясу по весу (все пресеты)", priority = 5)]
+        [MenuItem("CatCooks/Кухня/Оборудование/Измельчитель/5. Поставка: лук и хлеб к мясу по весу (все пресеты)", priority = 5)]
         public static void OnionSupply()
         {
             var log = new StringBuilder("ПОСТАВКА: ЛУК К МЯСУ\n");
@@ -676,7 +676,7 @@ namespace CatCooks.Food
 
         // ───────────────────────── 6. ЕДИНАЯ МЕРКА: ВМЕСТИМОСТЬ БОЧКИ-КОРЫТА ─────────────────────────
 
-        [MenuItem(Root + "6. Бочка-корыто: вместимость по объёму (единая мерка)", priority = 6)]
+        [MenuItem("CatCooks/Кухня/Оборудование/Измельчитель/6. Бочка-корыто: вместимость по объёму (единая мерка)", priority = 6)]
         public static void TroughCapacity()
         {
             var log = new StringBuilder("ВМЕСТИМОСТЬ ПО ОБЪЁМУ\n");
@@ -707,7 +707,7 @@ namespace CatCooks.Food
 
         // ───────────────────────── 7. ЕДИНАЯ МЕРКА: ВМЕСТИМОСТЬ ВСЕЙ ТАРЫ ─────────────────────────
 
-        [MenuItem(Root + "7. Вся тара: вместимость по объёму (единая мерка)", priority = 7)]
+        [MenuItem("CatCooks/Кухня/Оборудование/Измельчитель/7. Вся тара: вместимость по объёму (единая мерка)", priority = 7)]
         public static void AllCapacity()
         {
             var log = new StringBuilder("ВМЕСТИМОСТЬ ВСЕЙ ТАРЫ ПО ОБЪЁМУ (чётное число вёдер)\n");

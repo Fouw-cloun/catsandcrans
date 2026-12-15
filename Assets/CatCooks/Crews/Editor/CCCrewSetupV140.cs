@@ -18,7 +18,7 @@ namespace CatCooks.Crews.Editor
     /// </summary>
     public static partial class CCCrewSetup
     {
-        [MenuItem("CatCooks/Бригады/13. Каменщики: бригада, кучи кирпича и раствора, поддоны раствора у кранов", priority = 0)]
+        [MenuItem("CatCooks/Стройка/Специалисты/13. Каменщики: бригада, кучи кирпича и раствора, поддоны раствора у кранов", priority = 0)]
         public static void AddMasons()
         {
             if (EditorApplication.isPlayingOrWillChangePlaymode) { Debug.LogError("[Бригады] выйди из Play"); return; }

@@ -28,7 +28,7 @@ namespace CatCooks.Food
 
         // ───────────────────────── 1. ПРОДУКТЫ И РЕЦЕПТЫ ─────────────────────────
 
-        [MenuItem("CatCooks/Барбекю/1. Продукты и рецепты", priority = 140)]
+        [MenuItem("CatCooks/Блюда/Гриль/Барбекю/1. Продукты и рецепты", priority = 140)]
         public static void CreateAll()
         {
             var log = new StringBuilder();
@@ -90,7 +90,7 @@ namespace CatCooks.Food
 
         // ───────────────────────── 2. РЁБРА ─────────────────────────
 
-        [MenuItem("CatCooks/Барбекю/2. Рёбра в сцену (пласт + одно ребро)", priority = 141)]
+        [MenuItem("CatCooks/Блюда/Гриль/Барбекю/2. Рёбра в сцену (пласт + одно ребро)", priority = 141)]
         public static void MakeRibs()
         {
             var log = new StringBuilder();
@@ -271,7 +271,7 @@ namespace CatCooks.Food
                          Icon = Icon.Garlic, Line1 = "ЧЕСНОК", Line2 = "СУШЁНЫЙ" },
         };
 
-        [MenuItem("CatCooks/Барбекю/3. Бутылки и банки в сцену (с этикетками)", priority = 142)]
+        [MenuItem("CatCooks/Блюда/Гриль/Барбекю/3. Бутылки и банки в сцену (с этикетками)", priority = 142)]
         public static void MakeBottles()
         {
             var log = new StringBuilder();
@@ -764,7 +764,7 @@ namespace CatCooks.Food
             return true;
         }
 
-        [MenuItem("CatCooks/Барбекю/3б. Мешок коричневого сахара (выдели мешок сахара)", priority = 143)]
+        [MenuItem("CatCooks/Блюда/Гриль/Барбекю/3б. Мешок коричневого сахара (выдели мешок сахара)", priority = 143)]
         public static void BrownSugarSack()
         {
             var log = new StringBuilder();
@@ -801,7 +801,7 @@ namespace CatCooks.Food
 
         // ───────────────────────── 4–7. ИНСТРУМЕНТЫ ─────────────────────────
 
-        [MenuItem("CatCooks/Барбекю/4. Клещи (выдели модель или сделаю)", priority = 144)]
+        [MenuItem("CatCooks/Блюда/Гриль/Барбекю/4. Клещи (выдели модель или сделаю)", priority = 144)]
         public static void MakeTongs()
         {
             var log = new StringBuilder();
@@ -849,7 +849,7 @@ namespace CatCooks.Food
             Finish(go, "Клещи", "ЛКМ по рёбрам — перевернуть; ПКМ — взять/отпустить; взятые ЛКМ — поставить на решётку/стол", log);
         }
 
-        [MenuItem("CatCooks/Барбекю/5. Пульверизатор (выдели модель или сделаю)", priority = 145)]
+        [MenuItem("CatCooks/Блюда/Гриль/Барбекю/5. Пульверизатор (выдели модель или сделаю)", priority = 145)]
         public static void MakeSpray()
         {
             var log = new StringBuilder();
@@ -887,7 +887,7 @@ namespace CatCooks.Food
             Finish(go, "Пульверизатор", "ЛКМ по ведру с моп-соусом — заправить; ЛКМ по рёбрам — пшик", log);
         }
 
-        [MenuItem("CatCooks/Барбекю/6. Кисть (выдели модель или сделаю строительную)", priority = 146)]
+        [MenuItem("CatCooks/Блюда/Гриль/Барбекю/6. Кисть (выдели модель или сделаю строительную)", priority = 146)]
         public static void MakeBrush()
         {
             var log = new StringBuilder();
@@ -932,7 +932,7 @@ namespace CatCooks.Food
             Finish(go, "Кисть", "ЛКМ по таре с глазурью — макнуть; ЛКМ зажать на рёбрах и водить мышью — мазать", log);
         }
 
-        [MenuItem("CatCooks/Барбекю/7. Электрорубанок (выдели модель или сделаю)", priority = 147)]
+        [MenuItem("CatCooks/Блюда/Гриль/Барбекю/7. Электрорубанок (выдели модель или сделаю)", priority = 147)]
         public static void MakePlaner()
         {
             var log = new StringBuilder();
@@ -1018,7 +1018,7 @@ namespace CatCooks.Food
 
         // ───────────────────────── 8. ВИД СОУСОВ В ТАРЕ ─────────────────────────
 
-        [MenuItem("CatCooks/Барбекю/8. Соусы и специи в выделенной таре (вёдра, кастрюля, ковш)", priority = 148)]
+        [MenuItem("CatCooks/Блюда/Гриль/Барбекю/8. Соусы и специи в выделенной таре (вёдра, кастрюля, ковш)", priority = 148)]
         public static void AddMasses()
         {
             var log = new StringBuilder();
@@ -1064,7 +1064,7 @@ namespace CatCooks.Food
 
         // ───────────────────────── 9. СВЯЗАТЬ ─────────────────────────
 
-        [MenuItem("CatCooks/Барбекю/9. Связать префабы рёбер и тушу (выдели тушу)", priority = 149)]
+        [MenuItem("CatCooks/Блюда/Гриль/Барбекю/9. Связать префабы рёбер и тушу (выдели тушу)", priority = 149)]
         public static void Link()
         {
             var log = new StringBuilder();
@@ -1119,7 +1119,7 @@ namespace CatCooks.Food
 
         // ───────────────────────── 10. ПРОВЕРКА ─────────────────────────
 
-        [MenuItem("CatCooks/Барбекю/10. Проверить барбекю", priority = 150)]
+        [MenuItem("CatCooks/Блюда/Гриль/Барбекю/10. Проверить барбекю", priority = 150)]
         public static void Check()
         {
             _sb = new StringBuilder(); _err = 0; _warn = 0;

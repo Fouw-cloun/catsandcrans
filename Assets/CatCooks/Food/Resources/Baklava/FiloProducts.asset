@@ -12,5 +12,8 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: f27b9031267764a4f94bf05992931080, type: 3}
   m_Name: FiloProducts
   m_EditorClassIdentifier: Assembly-CSharp::CatCooks.Food.FiloProducts
+  Walnut: {fileID: 2121819105106457653, guid: ae90c06e51d51e9469c594513ef84eb6, type: 3}
+  Pistachio: {fileID: 2995060669577284042, guid: c001eeb501148c14799d37578a8a8745, type: 3}
+  Filling: {fileID: 11400000, guid: fec3722154597af40bd35584b3a820bc, type: 2}
   Sweet: {fileID: 11400000, guid: fa3b12f5787a6ae439a5c9dc3c9483af, type: 2}
   Syrup: {fileID: 11400000, guid: ebf7b8e8196967d4dad640b64f664389, type: 2}

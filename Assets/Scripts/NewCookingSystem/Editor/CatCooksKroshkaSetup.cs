@@ -43,7 +43,7 @@ namespace CatCooks.Food
             }
         }
 
-        [MenuItem("CatCooks/Крошка-картошка/2. Продукты: печёная картошка, масло из сливок, тёртый сыр", priority = 361)]
+        [MenuItem("CatCooks/Блюда/Основные/Крошка-картошка/2. Продукты: печёная картошка, масло из сливок, тёртый сыр", priority = 361)]
         public static void MakeStep2()
         {
             var log = new StringBuilder("КРОШКА-КАРТОШКА → 2. Продукты\n");

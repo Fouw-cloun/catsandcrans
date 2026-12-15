@@ -14,7 +14,7 @@ using UnityEngine;
 /// </summary>
 public static class FoodRegistryTools
 {
-    [MenuItem("CatCooks/Пересобрать реестр еды")]
+    [MenuItem("CatCooks/Кухня/Пересобрать реестр еды")]
     public static void Rebuild()
     {
         FoodRegistry reg = LoadRegistry();
@@ -33,7 +33,7 @@ public static class FoodRegistryTools
         Validate();
     }
 
-    [MenuItem("CatCooks/Проверить реестр еды")]
+    [MenuItem("CatCooks/Диагностика/Проверить реестр еды")]
     public static void Validate()
     {
         FoodRegistry reg = LoadRegistry();

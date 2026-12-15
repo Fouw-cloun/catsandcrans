@@ -97,7 +97,10 @@ namespace CatCooks.Food
                 if (view.Product != a.Dough.Id || view.Count <= 0) continue;
                 float r = TatinPan.NearestRadius(at);
                 int reference = TatinRules.DoughForCats(TatinRules.Cats());
-                int wanted = hand != null ? Mathf.Min(view.Count, Handful(reference)) : view.Count;
+                bool well=CatCooks.Food.Supply.SupplyDelivery.Instance &&
+                    CatCooks.Food.Supply.SupplyDelivery.Instance.WellingtonActive;
+                if(well)reference=TatinRules.DoughForCats(12);
+                int wanted = hand != null ? Mathf.Min(view.Count,well?reference:Handful(reference)) : view.Count;
                 Vector3 flat = Flat(direction);
                 Vector3 landing = hand != null ? at + flat * .30f + Vector3.up * .12f
                     : at + flat * Mathf.Max(.22f, r * .50f);
@@ -226,6 +229,13 @@ namespace CatCooks.Food
                     hit.distance >= distance) continue;
                 distance = hit.distance;
                 target = hit;
+            }
+            if(target.collider && target.collider.GetComponentInParent<WellingtonCut>() is WellingtonCut meat)
+            {
+                if(!meat.Cover(this)){_notice.Value="Охлади рулет и раскатай пласт 16–30 порций";return;}
+                ctx.Hand.ServerDrop(dir,0f);
+                NetworkObject.Despawn();
+                return;
             }
             if (target.collider != null && target.collider.GetComponentInParent<TatinPan>() is TatinPan pan)
             {

@@ -30,7 +30,7 @@ namespace CatCooks.Level
         private Vector2 _scroll;
         private string _root;
 
-        [MenuItem("CatCooks/Застройка/Атмосфера: чистка папки", priority = 960)]
+        [MenuItem("CatCooks/Мир/Свет и стиль/Атмосфера: чистка папки", priority = 960)]
         public static void Open() { GetWindow<CityAtmosphereCleanup>(true, "Атмосфера: чистка").Init(); }
 
         private void Init()

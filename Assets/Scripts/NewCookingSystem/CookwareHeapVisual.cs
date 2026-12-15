@@ -91,7 +91,7 @@ namespace CatCooks.Food
         {
             if (_cookware != null && (_phaseSeen != _cookware.PotatoVisualPhase || _cutletSeen != _cookware.CutletMixStep ||
                 _shortcrustShown != (_liquid != null && _liquid.ShortcrustVisible) ||
-                _chouxShown != ((_churros != null && _churros.CoversLiquid) || ChurrosServing.OwnPlateArt(_cookware)))) Refresh();
+                _chouxShown != ((_churros != null && _churros.CoversLiquid) || ChurrosServing.OwnPlateArt(_cookware) || CoffeePrep.Served(_cookware) || CoffeePrep.VegPlate(_cookware)))) Refresh();
         }
 
         private void Refresh()
@@ -101,7 +101,7 @@ namespace CatCooks.Food
             int h = CookwareLiquidVisual.ViewHash(_cookware);
             int phase = _cookware.PotatoVisualPhase;
             bool shortcrust = _liquid != null && _liquid.ShortcrustVisible;
-            bool choux = (_churros != null && _churros.CoversLiquid) || ChurrosServing.OwnPlateArt(_cookware);
+            bool choux = (_churros != null && _churros.CoversLiquid) || ChurrosServing.OwnPlateArt(_cookware) || CoffeePrep.Served(_cookware) || CoffeePrep.VegPlate(_cookware);
             if (h == _viewHash && phase == _phaseSeen && _cutletSeen == _cookware.CutletMixStep &&
                 shortcrust == _shortcrustShown && choux == _chouxShown) return;
             _shortcrustShown = shortcrust;
@@ -201,6 +201,9 @@ namespace CatCooks.Food
             ushort mainProduct = 0;
             FoodState mainState = FoodState.None;
             float r = 0f, g = 0f, b = 0f;
+            // Cookware.DrawPastaPile already renders these portions as nests.
+            int asianStage=AsianPrep.Kind(_cookware);
+            var noodles=RamenPrep.Tray(_cookware)?PastaProfile.Ramen:null;
             bool wet = false;                                                    // v23.28: есть жидкость — сыпучее (ваниль, сахар) в ней растворено
             for (int i = 0; i < _cookware.ViewCount && !wet; i++)
             {
@@ -210,6 +213,12 @@ namespace CatCooks.Food
             for (int i = 0; i < _cookware.ViewCount; i++)
             {
                 BagView v = _cookware.GetView(i);
+                if(CoffeePrep.A && ((v.Product==CoffeePrep.A.Green.Id && CoffeePrep.Pan(_cookware)) || (v.Product==CoffeePrep.A.Pods.Id && CoffeePrep.Tray(_cookware))))continue;
+                if(asianStage!=0 && (asianStage>=15 || AsianPrep.IsStageProduct(v.Product) || AsianPrep.IsAnko(v.Product) || AsianPrep.IsSyrup(v.Product) ||
+                    v.Product==AsianPrep.Get.Beans.Id || v.Product==AsianPrep.Get.Starch.Id ||
+                    v.Product==AsianPrep.Get.Brown.Id))continue;
+                if(noodles && noodles.DirectPress && noodles.Ribbon && noodles.Raw &&
+                   (v.Product==noodles.Raw.Id || v.Product==noodles.Ribbon.Id))continue;
                 ProductDef itemDef = db.Get(v.Product);
                 bool prepSolid = CutletPrepArt.Owns(FoodSubstance.Of(itemDef,v.State));
                 if (prepSolid)

@@ -26,7 +26,7 @@ namespace CatCooks.Food
     {
         const string ModelDir = "Assets/Models/Bread";
 
-        [MenuItem("CatCooks/Хлеб/5. Авто: формы и хлеб (выдели формы и модели хлеба)", priority = 84)]
+        [MenuItem("CatCooks/Блюда/Выпечка и сладкое/Хлеб/5. Авто: формы и хлеб (выдели формы и модели хлеба)", priority = 84)]
         public static void Run()
         {
             var log = new StringBuilder();

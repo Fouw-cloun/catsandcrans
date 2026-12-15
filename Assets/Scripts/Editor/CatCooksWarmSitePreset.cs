@@ -50,7 +50,7 @@ public static class CatCooksWarmSitePreset
     private const string OldPalDir = "Assets/CatCooks/Atmosphere/Palettes";
     private const string OldStyleDir = "Assets/CatCooks/Atmosphere/Styles";
 
-    [MenuItem("CatCooks/Атмосфера/Добавить пресет «Тёплая стройка»", false, 7)]
+    [MenuItem("CatCooks/Мир/Атмосфера/Добавить пресет «Тёплая стройка»", false, 7)]
     private static void Create()
     {
         EnsureFolder(PalDir);
@@ -264,7 +264,7 @@ public static class CatCooksWarmSitePreset
         return r;
     }
 
-    [MenuItem("CatCooks/Атмосфера/Где лежат пресеты", false, 11)]
+    [MenuItem("CatCooks/Мир/Атмосфера/Где лежат пресеты", false, 11)]
     private static void Report()
     {
         var sb = new System.Text.StringBuilder("═══ ПРЕСЕТЫ АТМОСФЕРЫ ═══\n\n");

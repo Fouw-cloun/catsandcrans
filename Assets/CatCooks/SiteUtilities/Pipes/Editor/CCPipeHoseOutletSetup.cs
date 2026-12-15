@@ -12,7 +12,7 @@ namespace CatCooks.SiteTools
     /// </summary>
     public static class CCPipeHoseOutletSetup
     {
-        [MenuItem("CatCooks/Строительные сети/Выход для шланга на торце трубы (выдели торец)")]
+        [MenuItem("CatCooks/Стройка/Сети/Выход для шланга на торце трубы (выдели торец)")]
         static void Make()
         {
             GameObject sel = Selection.activeGameObject;

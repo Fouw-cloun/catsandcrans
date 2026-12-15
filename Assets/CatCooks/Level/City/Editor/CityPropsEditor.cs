@@ -239,7 +239,7 @@ namespace CatCooks.Level
             if (!UnityEditor.EditorApplication.isPlaying && p.gameObject.scene.IsValid()) UnityEditor.SceneManagement.EditorSceneManager.MarkSceneDirty(p.gameObject.scene);
         }
 
-        [MenuItem("CatCooks/Застройка/Пропсы и машины (ближний слой)")]
+        [MenuItem("CatCooks/Мир/Город/Пропсы и машины (ближний слой)")]
         private static void Menu()
         {
             CityBlockGenerator g = Selection.activeGameObject != null ? Selection.activeGameObject.GetComponent<CityBlockGenerator>() : null;

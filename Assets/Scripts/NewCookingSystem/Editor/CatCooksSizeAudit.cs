@@ -14,7 +14,7 @@ namespace CatCooks.Food.EditorTools
     {
         private static readonly string[] Words = { "лук", "буханк", "батон", "багет", "хлеб", "картоф", "морков", "свёкл", "свекл", "чеснок", "капуст" };
 
-        [MenuItem("CatCooks/Проверка/Размеры и порции еды (отчёт)")]
+        [MenuItem("CatCooks/Диагностика/Размеры и порции еды (отчёт)")]
         private static void Run()
         {
             float S = Mathf.Max(0.25f, MeatCutSettings.WorldScale) / 4f;

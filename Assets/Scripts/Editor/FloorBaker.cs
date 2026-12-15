@@ -60,7 +60,7 @@ public class FloorBaker : EditorWindow
 
     private Vector2 _scroll;
 
-    [MenuItem("CatCooks/Запекатель этажа")]
+    [MenuItem("CatCooks/Стройка/Запекатель этажа")]
     private static void Open()
     {
         GetWindow<FloorBaker>("Запекатель этажа").minSize = new Vector2(400, 560);

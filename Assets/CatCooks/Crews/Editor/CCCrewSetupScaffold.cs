@@ -10,7 +10,7 @@ namespace CatCooks.Crews.Editor
     /// <summary>v150. Меню 15: леса и подъёмник (на крыше дома, работают на каменщиков).</summary>
     public static partial class CCCrewSetup
     {
-        [MenuItem("CatCooks/Бригады/15. Леса и подъёмник (для каменщиков)", priority = 15)]
+        [MenuItem("CatCooks/Стройка/Специалисты/15. Леса и подъёмник (для каменщиков)", priority = 15)]
         public static void AddScaffoldCrew()
         {
             if (!TeamMenuGuard()) return;

@@ -42,7 +42,7 @@ namespace CatCooks.Food
     ///   • КУВАЛДА: удар сминает пятно (до Hammer Min) — тесто выдавливается кольцом вокруг и оплывает.
     ///   • КАТОК: можно въехать прямо в шар — валец ПРОДАВЛИВАЕТ тесто, оно выдавливается вперёд и в стороны
     ///     (горка с другой стороны), каток постепенно заезжает наверх. По пласту — раскатывает тоньше и шире.
-    ///   • МУКА: мастерком ПКМ мукой по тесту. Без муки липнет к вальцу и кувалде — рвётся кусочками (минус).
+    ///   • МУКА: мастерком ПКМ мукой по тесту. Без муки липнет к кувалде — рвётся кусочками (минус).
     /// Поставили выше пола — падает и садится на пол / подстилку.
     /// ═══ НА КОРНЕ ═══ NetworkObject · Mesh Filter · Mesh Renderer · Mesh Collider · этот компонент. Без Rigidbody.
     /// Тест: CatCooks → Ньокки → 4. Ком теста в сцену.
@@ -105,8 +105,6 @@ namespace CatCooks.Food
         [SerializeField] private float _rollContact = 0.05f;
         [Tooltip("Каток едет ПО слою теста не толще этого, м. Толще — срезает круглым вальцом и толкает кучу вперёд")]
         [SerializeField] private float _rideMax = 0.12f;
-        [Tooltip("Голый валец (без муки): какая доля теста под ним прилипает за проезд клетки")]
-        [Range(0.05f, 0.6f)][SerializeField] private float _stickBite = 0.1f;
         [Tooltip("Доля срезанного, что размазывается в каждую сторону от вальца")]
         [Range(0f, 0.25f)][SerializeField] private float _smearSide = 0.04f;
         [Tooltip("Куча перед вальцом едет вместе с ним: 1 — со скоростью катка (толкает), меньше — валец её догоняет и сминает")]
@@ -379,7 +377,7 @@ namespace CatCooks.Food
                 }
             }
             why = DoughStick.IsFlour(product)
-                ? "тесто посыпать не надо — кинь муку на ИНСТРУМЕНТ: вальцы катка, кувалду (иначе липнет)"
+                ? "тесто посыпать не надо — кинь муку на ИНСТРУМЕНТ: кувалду. Для катка мука необязательна"
                 : "на тесто ничего не кидаем";
             return 0;
         }
@@ -496,24 +494,12 @@ namespace CatCooks.Food
                     float travel = move.magnitude;
                     if (travel < 1e-4f || travel > 1f) continue;
                     Vector3 fwd = move / travel;
-                    if (v.DrumJammed(d)) continue;                                  // залип — не катится
                     bool onDough = HeightAt(g, out _) || HeightAt(g + fwd * v.DrumRadius * 0.9f, out _);
-                    bool floured = !onDough || v.ServerDrumFlour(d, travel);
+                    if (onDough) v.ServerDrumFlour(d, travel);
                     RollLine(g, axle, fwd, travel, v.DrumWidth, v.DrumRadius);
                     if (_hasCuts || _hasSoft) HealCuts(g, v.DrumWidth * 0.6f);
                     if (!onDough) continue;
                     if (_circles.Count > 0) CrushCircles(g, axle, v.DrumWidth);       // каток по кружкам — смял
-                    if (!floured)
-                    {
-                        // голый валец — тесто сразу хватает его: кусок пласта уходит на валец, каток ЗАЛИП
-                        float st = StickUnder(g, axle, fwd, Cell * 2f, v.DrumWidth);
-                        v.ServerDrumJam(d, st); _stuckVol += st; _stuck++;
-                        Changed();
-                        Hint($"валец без муки — ЗАЛИП в тесте (качество {Quality01 * 100f:0}%)! Слезь, поруби налипшее шпателем (ЛКМ по вальцу), посыпь вальцы мукой");
-                        continue;
-                    }
-                    float shed = v.ServerDrumShed(d, travel);
-                    if (shed > 0f) ServerDropLump(g - fwd * v.DrumRadius * 0.6f, shed);
                 }
             }
         }
@@ -593,25 +579,6 @@ namespace CatCooks.Food
 
 
         private bool _edgeWarned;
-
-        /// <summary>Голый валец: тесто под ним прилипает и уходит на валец (пласт рвётся). Возвращает м³.</summary>
-        private float StickUnder(Vector3 ground, Vector3 axle, Vector3 fwd, float travel, float width)
-        {
-            float c = Cell;
-            Vector3 l = ground - transform.position;
-            Vector2 g = new Vector2(l.x, l.z), la = new Vector2(axle.x, axle.z).normalized, lf = new Vector2(fwd.x, fwd.z).normalized;
-            float f = Mathf.Min(0.45f, _stickBite * travel / c);
-            int nu = Mathf.Max(1, Mathf.CeilToInt(width / (c * 0.5f)));
-            _under.Clear();
-            float got = 0f;
-            for (int s = 0; s <= nu; s++)
-                for (int t = -1; t <= 1; t++)
-                {
-                    if (!Idx(g + la * (-width * 0.5f + width * s / nu) + lf * (t * c * 0.5f), out int i, out _, out _) || !_under.Add(i)) continue;
-                    float take = _h[i] * f; _h[i] -= take; got += take;
-                }
-            return got * c * c;
-        }
 
         /// <summary>Кусок теста (м³) шлёпнулся на пласт бугром. false — мимо теста (не над сеткой).</summary>
         [Server]

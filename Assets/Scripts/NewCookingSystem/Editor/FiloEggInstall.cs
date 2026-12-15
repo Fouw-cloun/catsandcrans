@@ -7,7 +7,7 @@ namespace CatCooks.Food
 {
     internal static class FiloEggInstall
     {
-        [MenuItem("CatCooks/Пахлава/1.2. Фило — яйца и визуал")]
+        [MenuItem("CatCooks/Архив/Разовые установки/Пахлава/1.2. Фило — яйца и визуал")]
         static void Run()
         {
             if(EditorApplication.isPlayingOrWillChangePlaymode){ Debug.LogWarning("Выйди из Play Mode");return; }

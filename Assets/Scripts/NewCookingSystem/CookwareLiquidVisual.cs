@@ -948,6 +948,7 @@ namespace CatCooks.Food
 
         public bool Handles(ushort productId)
         {
+            if(CoffeePrep.IsCustard(productId) || CoffeePrep.Liquid(productId) || AsianFinish.Brewed(productId) || AsianPrep.IsSyrup(productId) || PastaProfile.IsTare(productId) || Tonkotsu.Liquid(productId) || Chashu.Liquid(productId))return true;
             if (_cookware != null && (_isTray || _cookware.IsBankaTray) && SherbetAssets.Get is SherbetAssets tray &&
                 (tray.Pomace?.Id == productId || tray.Juice?.Id == productId || tray.Drink?.Id == productId)) return true;
             if (SherbetAssets.Get is SherbetAssets art && art.Pomace?.Id == productId &&
@@ -961,6 +962,7 @@ namespace CatCooks.Food
         /// <summary>Роль продукта в этой таре; false — не жидкость.</summary>
         public bool TryGetRole(ushort productId, out Role role)
         {
+            if(CoffeePrep.IsCustard(productId) || CoffeePrep.Liquid(productId) || AsianFinish.Brewed(productId) || AsianPrep.IsSyrup(productId) || PastaProfile.IsTare(productId) || Tonkotsu.Liquid(productId) || Chashu.Liquid(productId)){role=Role.Liquid;return true;}
             if (ChurrosServing.OwnsPlateCondiment(_cookware, productId)) { role = default; return false; }
             if (TatinDough.IsDough(productId) || (_churrosDough != null && _churrosDough.OwnsDough(productId))) { role = default; return false; }
             role = Role.Liquid;
@@ -2666,6 +2668,7 @@ namespace CatCooks.Food
             float wr = 0f, wg = 0f, wb = 0f; int wn = 0;                        // v23.65: средний цвет того, что взбивают (для тучек миксера)
             _yolkN = 0;
             ComputeHeapBase();
+            bool asianServing=AsianFinish.Serving(_cookware)!=0;
             for (int i = 0; i < _cookware.ViewCount; i++)
             {
                 BagView pv = _cookware.GetView(i);
@@ -2679,6 +2682,42 @@ namespace CatCooks.Food
             for (int i = 0; i < _cookware.ViewCount; i++)
             {
                 BagView v = _cookware.GetView(i);
+                if(asianServing)continue;
+                if(Chashu.Liquid(v.Product) && v.State!=FoodState.Frozen)
+                {
+                    _liquid+=v.Count;
+                    _liquidColor=Chashu.Get.Sauce.BaseColor;
+                    continue;
+                }
+                if(CoffeePrep.IsCustard(v.Product))
+                {
+                    _liquid+=v.Count;_liquidColor=CoffeePrep.A.Custard.BaseColor;continue;
+                }
+                if(CoffeePrep.Liquid(v.Product))
+                {
+                    _liquid+=v.Count;_liquidColor=CoffeePrep.A.Mix.BaseColor;continue;
+                }
+                if(AsianFinish.Brewed(v.Product))
+                {
+                    _liquid+=v.Count;_liquidColor=AsianFinish.A.Brewed.BaseColor;continue;
+                }
+                if(AsianPrep.IsSyrup(v.Product) || AsianPrep.IsAnko(v.Product))
+                {
+                    _liquid+=v.Count;viscN+=v.Count;
+                    _liquidColor=(AsianPrep.IsAnko(v.Product)?AsianPrep.Get.Anko:AsianPrep.Get.Syrup).BaseColor;
+                    continue;
+                }
+                if(PastaProfile.IsTare(v.Product))
+                {
+                    _liquid+=v.Count;_liquidColor=PastaProfile.Ramen.Tare.BaseColor;
+                    continue;
+                }
+                if(Tonkotsu.Liquid(v.Product) && v.State==FoodState.Poured)
+                {
+                    _liquid+=v.Count;
+                    _liquidColor=Tonkotsu.Get.Broth.BaseColor;
+                    continue;
+                }
                 if (trayArt != null)
                 {
                     if (trayArt.Pomace?.Id == v.Product) continue;
@@ -2856,6 +2895,19 @@ namespace CatCooks.Food
                     _prepLiquid = PrepLook.None;
                     _animeKind = 0;
                 }
+            }
+            int asianKind=AsianPrep.Kind(_cookware);
+            if(asianKind==AsianFinish.Brew || asianKind==AsianFinish.Tea || asianKind==AsianFinish.Bitter)
+            {
+                _waterLike=false;_animeKind=0;
+                _liquidColor=(asianKind==AsianFinish.Bitter?AsianFinish.A.Strong:AsianFinish.A.Brewed).BaseColor;
+            }
+            else if(asianKind==8)_liquidColor=new Color(.97f,.92f,.79f);
+            else if(asianKind>0 && asianKind<=7)
+            {
+                _waterLike=_oilSurface=false;_animeKind=0;
+                _liquidColor=asianKind==1 || asianKind==6?AsianPrep.Get.Anko.BaseColor:
+                    asianKind==4?AsianPrep.Get.Dough.BaseColor:AsianPrep.Get.Syrup.BaseColor;
             }
             _whipTint = wn > 0 ? new Color(wr / wn, wg / wn, wb / wn, 1f) : LiquidColor;
             _whipThick = _glossyK > 0.3f || _batterK > 0.3f || _animeKind == 3 || _animeKind == 4 || _animeKind == 7 || _animeKind >= 9
@@ -3398,6 +3450,18 @@ namespace CatCooks.Food
                 bool showSuissa = _suissaTone >= 0f && SurfaceOverride == null;
                 if (showSuissa) want = SuissaAssets.Surface ?? want;
                 if (SurfaceOverride == null && _sherbetSurface != null) want = _sherbetSurface;
+                int soyStage=_cookware ? _cookware.ChashuStatus:0;
+                bool soySurface=SurfaceOverride==null && Chashu.Get && Tonkotsu.Get && Tonkotsu.Get.Surface &&
+                    (soyStage>=200 || (_cookware && Chashu.Get.Soy && (_cookware.CountOf(Chashu.Get.Soy.Id)>0 || (PastaProfile.Ramen && _cookware.CountOf(PastaProfile.Ramen.Tare.Id)>0))));
+                if(soySurface)want=Tonkotsu.Get.Surface;
+                float tonkotsu=0;
+                if(SurfaceOverride==null && _cookware!=null && _cookware.ViewCount==1 && Tonkotsu.Get && Tonkotsu.Get.Surface)
+                {
+                    var first=_cookware.GetView(0);
+                    if(Tonkotsu.Liquid(first.Product) && first.State==FoodState.Poured)tonkotsu=1;
+                    else if(first.Product==Tonkotsu.Get.Water.Id)tonkotsu=Mathf.Max(_cookware.PastaCloud.Value*.01f,(_cookware.Ramen&255)/(float)Tonkotsu.Seconds);
+                    if(tonkotsu>0)want=Tonkotsu.Get.Surface;
+                }
                 if (ShortcrustVisible) want = TatinAssets.Get.Pastry;
                 if (_mr.sharedMaterial != want) _mr.sharedMaterial = want;
                 if (want != _animeSurfMat)
@@ -3433,6 +3497,7 @@ namespace CatCooks.Food
                 float sloshEnergy = Mathf.Clamp01(_slope.magnitude * 2.5f + _slopeVel.magnitude * 0.15f
                                                   + Mathf.Abs(_bounceVel) * 6f);
                 _mpb.SetColor(BaseColorId, Color.white);
+                if(soySurface || tonkotsu>0)_mpb.SetFloat("_Milkiness",soySurface ? -1f-Mathf.InverseLerp(500,530,soyStage):tonkotsu);
                 if (_plovOil > 0 || HasPlovBroth)
                 {
                     _mpb.SetVector(PlovBrothStyleId, _plovBroth);

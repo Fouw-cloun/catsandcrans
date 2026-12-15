@@ -13,7 +13,7 @@ namespace CatCooks.Food.EditorTools
     /// </summary>
     public static class CatCooksHeapFit
     {
-        [MenuItem("CatCooks/Тара/Горку — внутрь формы тары (выделенные или все)", priority = 60)]
+        [MenuItem("CatCooks/Кухня/Тара/Горку — внутрь формы тары (выделенные или все)", priority = 60)]
         public static void Fit()
         {
             var log = new StringBuilder("[Тара] горка по форме тары:\n");

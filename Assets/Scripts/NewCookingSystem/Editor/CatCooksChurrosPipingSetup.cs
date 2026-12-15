@@ -17,7 +17,7 @@ namespace CatCooks.Food
         private const string Data = Root + "/Resources/Churros";
         private static readonly string[] ShapeNames = { "Straight", "Arc", "Wave", "Curl" };
 
-        [MenuItem("CatCooks/Чуррос/2. Шприц и жарка", false, 20)]
+        [MenuItem("CatCooks/Блюда/Чуррос/2. Шприц и жарка", false, 20)]
         private static void Install()
         {
             try

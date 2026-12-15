@@ -192,6 +192,7 @@ public class MixerItem : InteractableItem, ISpinningTool
         else cw.ServerAgitate(0.85f);
         float dt = Mathf.Min(Time.deltaTime, 0.1f) * k;
         // Миксер и взбивает (яичная масса, меренга), и перемешивает (тесто, мороженое) — шаг выбирает рецепт.
+        if(cw.WhipCustard(dt) || cw.CoffeeWork(4,dt) || cw.AsianWork(4,dt) || RamenPrep.Mix(cw,dt))return;
         bool step = CookRecipeBook.ServerProcessAny(cw, Mathf.Max(0.0001f, dt), CookStepKind.Whip, CookStepKind.Mix);
         // Не рецепт — может, шоколад: жидкую пасту мешаем (темперируем, застывает быстрее), застывший — скребём.
         if (!step) ChocolateWork.ServerMix(cw, dt);

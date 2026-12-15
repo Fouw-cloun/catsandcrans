@@ -28,7 +28,7 @@ namespace CatCooks.Food
         public const string SkewerPath = Root + "/Shashlik_Shampur.prefab";
         public const int RackSlots = 8, RackMaxTotal = 48;
 
-        [MenuItem("CatCooks/Шашлык/5. Шампуры-арматура и стойка в сцену (нанизать)", priority = 344)]
+        [MenuItem("CatCooks/Блюда/Гриль/Шашлык/5. Шампуры-арматура и стойка в сцену (нанизать)", priority = 344)]
         public static void Menu()
         {
             var log = new StringBuilder("ШАШЛЫК → 5. Шампуры-арматура\n");

@@ -7,7 +7,7 @@ using W = CCWorkshopEditor;
 
 public static class CCBulldozerDriveCheckSetup
 {
-    [MenuItem("CatCooks/Vehicle Workshop/02G Check and tune bulldozer drive")]
+    [MenuItem("CatCooks/Техника/Бульдозер/02G Check and tune bulldozer drive")]
     public static void Apply()
     {
         var root = W.Selected();

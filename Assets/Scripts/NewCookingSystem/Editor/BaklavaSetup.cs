@@ -20,7 +20,7 @@ namespace CatCooks.Food
         const string Pending="CatCooks.Baklava243.Install";
         const string Recipes="Assets/CatCooks/Food/Recipes/Resources/CookRecipes";
         const string Presets="Assets/CatCooks/Supply/Presets";
-        [MenuItem("CatCooks/Пахлава/1. Орехи, доставка и фило")]
+        [MenuItem("CatCooks/Блюда/Пахлава/1. Орехи, доставка и фило")]
         static void Install()
         {
             if(EditorApplication.isPlayingOrWillChangePlaymode) { Debug.LogWarning("Выйди из Play Mode"); return; }

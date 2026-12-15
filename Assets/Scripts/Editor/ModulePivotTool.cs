@@ -53,7 +53,7 @@ public class ModulePivotTool : EditorWindow
 
     private Vector2 _scroll;
 
-    [MenuItem("CatCooks/Пивоты модулей")]
+    [MenuItem("CatCooks/Стройка/Пивоты модулей")]
     private static void Open()
     {
         GetWindow<ModulePivotTool>("Пивоты модулей").minSize = new Vector2(360, 380);

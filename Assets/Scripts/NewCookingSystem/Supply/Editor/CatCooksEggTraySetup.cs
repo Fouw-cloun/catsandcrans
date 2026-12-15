@@ -21,7 +21,7 @@ namespace CatCooks.Food.SupplyEditor
         const int Cols = 8, Rows = 3, Layers = 2;
         const float Floor = 0.08f, Board = 0.05f, Sheet = 0.03f;
 
-        [MenuItem("CatCooks/Доставка/5б. Ящик для яиц (48 шт., полный размер) из префаба яйца", priority = 5)]
+        [MenuItem("CatCooks/Кухня/Доставка/5б. Ящик для яиц (48 шт., полный размер) из префаба яйца", priority = 5)]
         public static void Build()
         {
             var log = new StringBuilder("ДОСТАВКА → 5б. Ящик для яиц\n");

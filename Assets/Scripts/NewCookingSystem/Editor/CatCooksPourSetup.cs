@@ -31,7 +31,7 @@ namespace CatCooks.Food
 
         // ───────────────────────── 1. ШЕЙДЕРЫ ─────────────────────────
 
-        [MenuItem("CatCooks/Струи/1. Подключить шейдеры", priority = 1)]
+        [MenuItem("CatCooks/Кухня/Струи/1. Подключить шейдеры", priority = 1)]
         public static void IncludeShaders()
         {
             var log = new StringBuilder();
@@ -81,7 +81,7 @@ namespace CatCooks.Food
 
         // ───────────────────────── 2. БИДОН / ВЕДРО ─────────────────────────
 
-        [MenuItem("CatCooks/Струи/2. Настроить выделенное (бидон, ведро)", priority = 2)]
+        [MenuItem("CatCooks/Кухня/Струи/2. Настроить выделенное (бидон, ведро)", priority = 2)]
         public static void SetupSelected()
         {
             GameObject[] sel = Selection.gameObjects;
@@ -113,7 +113,7 @@ namespace CatCooks.Food
             EditorUtility.DisplayDialog("Струи — настройка", log.Length > 0 ? log.ToString() : "Нечего настраивать.", "OK");
         }
 
-        [MenuItem("CatCooks/Струи/2. Настроить выделенное (бидон, ведро)", true)]
+        [MenuItem("CatCooks/Кухня/Струи/2. Настроить выделенное (бидон, ведро)", true)]
         private static bool SetupSelectedValidate() => Selection.gameObjects.Length > 0;
 
         private static bool SetupOne(GameObject go, StringBuilder log, bool undo)
@@ -241,7 +241,7 @@ namespace CatCooks.Food
 
         // ───────────────────────── 3. ВИТРИНА ─────────────────────────
 
-        [MenuItem("CatCooks/Струи/3. Витрина струй в сцене", priority = 3)]
+        [MenuItem("CatCooks/Архив/Струи/3. Витрина струй в сцене", priority = 3)]
         public static void CreateShowcase()
         {
             var go = new GameObject("PourShowcase");
@@ -279,7 +279,7 @@ namespace CatCooks.Food
             { "372e3ffde1def9b41b98f0716281b55e", "CatCooks_LiquidStream.shader (старая)" },
         };
 
-        [MenuItem("CatCooks/Струи/4. Найти старую систему жидкостей (перед удалением)", priority = 20)]
+        [MenuItem("CatCooks/Архив/Струи/4. Найти старую систему жидкостей (перед удалением)", priority = 20)]
         public static void FindOldLiquidSystem()
         {
             var log = new StringBuilder();

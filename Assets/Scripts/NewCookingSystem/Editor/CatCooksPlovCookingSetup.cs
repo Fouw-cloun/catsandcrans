@@ -16,7 +16,7 @@ namespace CatCooks.Food
     {
         private const string KazanBodyName = "Чаша казана";
 
-        [MenuItem("CatCooks/Плов/2а. Настроить казан", false, 120)]
+        [MenuItem("CatCooks/Блюда/Плов/2а. Настроить казан", false, 120)]
         private static void InstallKazan()
         {
             GameObject selected = Selection.activeGameObject;
@@ -322,7 +322,7 @@ namespace CatCooks.Food
         private static ulong SceneObjectId(NetworkObject obj) =>
             new SerializedObject(obj).FindProperty("SceneId").ulongValue;
 
-        [MenuItem("CatCooks/Плов/2б. Настроить промывку риса в рюмке", false, 121)]
+        [MenuItem("CatCooks/Блюда/Плов/2б. Настроить промывку риса в рюмке", false, 121)]
         private static void InstallRiceWash() => EditPlovKitchen((selected, assets, log) =>
         {
             RyumkaGate gate = selected.GetComponentInParent<RyumkaGate>() ?? selected.GetComponentInChildren<RyumkaGate>(true);

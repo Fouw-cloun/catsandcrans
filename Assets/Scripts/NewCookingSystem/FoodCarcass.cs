@@ -409,7 +409,14 @@ namespace CatCooks.Food
             bool veal = tag != null && mst != null && mst.VealLoinPrefab != null && tag.Species == MeatSpecies.Beef && CarcassModel.Kind(tag.Part) == 2
                         && (!mst.VealLoinLeftOnly || tag.Part == MeatPart.LoinL);
             bool ok;
-            if (veal) ok = SpawnMany(part, mst.VealLoinPrefab, 1, "телячья корейка целым куском");
+            if (tag != null && tag.Species==MeatSpecies.Pork && tag.Part==MeatPart.Brisket &&
+                Chashu.Selected && Chashu.Get.MeatPrefab)
+                ok=SpawnMany(part,Chashu.Get.MeatPrefab,3,"Грудинка чашу");
+            else if (tag != null && tag.Species==MeatSpecies.Beef && tag.Part==MeatPart.LoinR &&
+                     CatCooks.Food.Supply.SupplyDelivery.Instance &&
+                     CatCooks.Food.Supply.SupplyDelivery.Instance.WellingtonFillet)
+                ok=SpawnMany(part,CatCooks.Food.Supply.SupplyDelivery.Instance.WellingtonFillet,1,"Вырезка Веллингтона");
+            else if (veal) ok = SpawnMany(part, mst.VealLoinPrefab, 1, "телячья корейка целым куском");
             else if (_ribsPrefab != null && ribs) ok = SpawnWhole(part, _ribsPrefab, "рёбра");
             else if (_brisketPrefab != null && beefBrisket) ok = SpawnWhole(part, _brisketPrefab, "брискет");
             else if (lard) ok = SpawnMany(part, mst.LardPrefab, Mathf.Max(1, mst.LardPerBrisket), "сало пластами");
@@ -1660,11 +1667,14 @@ namespace CatCooks.Food
             int made = 0;
             for (int i = 0; i < count; i++)
             {
-                Vector3 at = c + Vector3.up * (0.05f + i * 0.08f) + side * ((i - (count - 1) * 0.5f) * 0.15f);
-                GameObject go = Instantiate(prefab, at, Quaternion.LookRotation(fwd.normalized, Vector3.up) * Quaternion.Euler(0f, i * 37f, 0f));
+                bool rolls=Chashu.Get && prefab==Chashu.Get.MeatPrefab;
+                bool fillet=CatCooks.Food.Supply.SupplyDelivery.Instance &&
+                    prefab==CatCooks.Food.Supply.SupplyDelivery.Instance.WellingtonFillet;
+                Vector3 at = c + Vector3.up * ((fillet ? 1.02f : .05f) + i * (rolls?.34f:.08f)) + side * ((i - (count - 1) * 0.5f) * (rolls?0f:.15f));
+                GameObject go = Instantiate(prefab, at, Quaternion.LookRotation(fwd.normalized, Vector3.up) * Quaternion.Euler(0f, rolls?0f:i * 37f, 0f));
                 if (go.GetComponent<FoodPiece>() == null) { Debug.LogError($"[Туша] на «{prefab.name}» нет Food Piece", prefab); Destroy(go); return made > 0; }
                 base.Spawn(go);
-                Push(go, at);
+                if(!rolls && !fillet)Push(go, at);
                 made++;
             }
             if (_log) Debug.Log($"[Туша] «{name}»: {what} — {made} шт. «{prefab.name}»", this);
@@ -1703,6 +1713,7 @@ namespace CatCooks.Food
             Vector3 at = PartCenter(part) + Vector3.up * 0.1f - Vector3.Cross(Vector3.up, fwd.normalized) * 0.25f;
             GameObject go = Instantiate(prefab, at, Quaternion.LookRotation(fwd.normalized, Vector3.up) * Quaternion.Euler(0f, 0f, 90f));
             base.Spawn(go);
+            Tonkotsu.Mark(go,_food);
             Push(go, at);
             if (_log) Debug.Log($"[Туша] «{name}»: кость ноги «{prefab.name}» — вместе с кусками", this);
         }
@@ -1724,6 +1735,7 @@ namespace CatCooks.Food
                 Vector3 at = c + Random.insideUnitSphere * 0.12f + Vector3.up * 0.08f;
                 GameObject go = Instantiate(prefab, at, Random.rotation);
                 base.Spawn(go);
+                Tonkotsu.Mark(go,_food);
                 Push(go, at);
                 if (_log) Debug.Log($"[Туша] выпала кость «{prefab.name}»", this);
             }

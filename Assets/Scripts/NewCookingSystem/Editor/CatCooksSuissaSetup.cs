@@ -20,7 +20,7 @@ namespace CatCooks.Food
         private const string ResourceDir = Root + "/Resources/Suissa";
         private const string PresetPath = "Assets/CatCooks/Supply/Presets/Preset_Set2_Friture_Suissa.asset";
 
-        [MenuItem("CatCooks/Лимонада суиса/Установить рецепт и доставку", false, 111)]
+        [MenuItem("CatCooks/Блюда/Лимонада суиса/Установить рецепт и доставку", false, 111)]
         private static void Install()
         {
             try

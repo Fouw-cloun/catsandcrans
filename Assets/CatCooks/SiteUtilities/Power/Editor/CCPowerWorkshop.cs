@@ -11,7 +11,7 @@ namespace CatCooks.SiteTools
         static readonly string[] Titles={"Опора с изоляторами","Трансформатор на колёсах","Малый щит на опору","Мачтовый прожектор","Тренога с широким светом","Тренога с двумя головами"};
         const string Steel="505D67", Yellow="D19838", Rubber="303638", Ceramic="B3C7BB", Ivory="D7D3BC", Green="527570", Ink="273840";
         static readonly Color Warm=new Color(1f,.76f,.49f);
-        [MenuItem("CatCooks/Строительные сети/Электрика")]
+        [MenuItem("CatCooks/Стройка/Сети/Электрика")]
         static void Open()=>GetWindow<CCPowerWorkshop>("Электрика");
         void OnGUI(){
             using(new EditorGUI.DisabledScope(Application.isPlaying)){

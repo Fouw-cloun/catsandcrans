@@ -56,6 +56,13 @@ namespace CatCooks.Food
 
             if (Input.GetMouseButtonDown(1))
             {
+                if((Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift)) &&
+                   KroshkaOvenNests.AimCup(new Ray(cam.transform.position,cam.transform.forward),ToolRay.Reach(_reach),
+                        cam.transform.root,transform,out _,out _,out _,out _))
+                {
+                    CmdClearCream(cam.transform.position,cam.transform.forward);
+                    return;
+                }
                 RibsRack r = Aim(cam, out RaycastHit h1);
                 if (r != null && r.IsBrisket) CmdUnwrap(r.NetworkObject);
                 else if (AimNest(h1, out KroshkaOvenNests k1, out int i1) && k1.StateOf(i1) != KroshkaOvenNests.None) CmdUnwrapNest(k1.NetworkObject, (byte)i1);
@@ -75,7 +82,7 @@ namespace CatCooks.Food
                     _t += Time.deltaTime;
                     if (_t >= _holdSeconds)
                     {
-                        CmdWrapNest(k.NetworkObject, (byte)ni);
+                        CmdWrapNest(k.NetworkObject, (byte)ni, Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift));
                         _t = 0f; _nestTarget = null; _waitRelease = true;
                     }
                     return;
@@ -108,21 +115,32 @@ namespace CatCooks.Food
         }
 
         [ServerRpc(RequireOwnership = true)]
-        private void CmdWrapNest(NetworkObject nests, byte index)
+        private void CmdWrapNest(NetworkObject nests, byte index, bool dessert)
         {
             if (nests == null) return;
             KroshkaOvenNests k = nests.GetComponent<KroshkaOvenNests>();
             if (k == null || (k.transform.position - transform.position).sqrMagnitude > 36f) return;
+            if(!ServerHolder || ServerHolder.HeldItem!=this)return;
+            if(dessert || k.Bath(index)>0){k.FoldBath(index,dessert);return;}
             k.ServerFoil(index, out string hint);
             if (_log && hint != null) Debug.Log("[Пенофол] " + hint, this);
         }
 
+        [ServerRpc(RequireOwnership = true)]
+        private void CmdClearCream(Vector3 from,Vector3 dir)
+        {
+            if(!ServerHolder || ServerHolder.HeldItem!=this || !(Vector3.Distance(from,ServerHolder.transform.position)<3f))return;
+            if(KroshkaOvenNests.AimCup(new Ray(from,dir),ToolRay.Reach(_reach),ServerHolder.transform,transform,
+                out var rack,out int row,out int cup,out _))rack.ClearCup(row,cup);
+        }
         [ServerRpc(RequireOwnership = true)]
         private void CmdUnwrapNest(NetworkObject nests, byte index)
         {
             if (nests == null) return;
             KroshkaOvenNests k = nests.GetComponent<KroshkaOvenNests>();
             if (k == null || (k.transform.position - transform.position).sqrMagnitude > 36f) return;
+            if(!ServerHolder || ServerHolder.HeldItem!=this)return;
+            if(k.Bath(index)>0){k.UndoBath(index);return;}
             k.ServerUnfoil(index, out string hint);
             if (_log && hint != null) Debug.Log("[Пенофол] " + hint, this);
         }
@@ -176,7 +194,7 @@ namespace CatCooks.Food
             if (!base.IsOwner || !_look.Held || Event.current.type != EventType.Repaint) return;
             if (_style == null) _style = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter, fontSize = 15, fontStyle = FontStyle.Bold };
             float cx = Screen.width * 0.5f, y = Screen.height * 0.66f;
-            string line = "пенофол · ЛКМ держать: брискет — завернуть, решётка духовки — гнездо для картошки · ПКМ — развернуть";
+            string line = "Пенофол · ЛКМ — завернуть или сделать форму · Shift + ЛКМ — баня · ПКМ — снять";
             GUI.Label(new Rect(cx - 380f, y, 760f, 24f), line, _style);
             if (_target == null && _nestTarget == null) return;
             float k = Mathf.Clamp01(_t / Mathf.Max(0.1f, _holdSeconds));

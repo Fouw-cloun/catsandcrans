@@ -29,8 +29,9 @@ namespace CatCooks.Food
                                       Hole = new Color(0.07f, 0.06f, 0.05f), Ply = new Color(0.80f, 0.64f, 0.42f),
                                       Red = new Color(0.86f, 0.12f, 0.10f), Green = new Color(0.20f, 0.70f, 0.25f), White = new Color(0.95f, 0.95f, 0.93f);
 
-        [MenuItem(Root + "1. Растворонасос с фильерами — модель в сцену", priority = 280)]
-        public static void MakePump()
+        [MenuItem("CatCooks/Блюда/Основные/Паста/1. Растворонасос с фильерами — модель в сцену", priority = 280)]
+        public static void MakePump()=>BuildStation(true);
+        internal static void BuildStation(bool dialog)
         {
             var log = new StringBuilder();
             Vector3 at = SceneView.lastActiveSceneView != null ? SceneView.lastActiveSceneView.pivot : Vector3.zero;
@@ -93,7 +94,7 @@ namespace CatCooks.Food
             EditorSceneManager.MarkSceneDirty(pump.scene);
             log.AppendLine("\nПовторный запуск обновляет модели на месте. Меши — в " + ModelDir + ".");
             log.AppendLine("Механики пока нет: это вид и коллайдеры. Сохрани префабами, если нужно.");
-            DS.Done("Паста — растворонасос", log);
+            if(dialog)DS.Done("Паста — растворонасос", log);
         }
 
         // ───────────────────────── части ─────────────────────────

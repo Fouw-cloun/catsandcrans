@@ -64,6 +64,8 @@ namespace CatCooks.Food
         private bool _based;
         private float _flapA, _leverA;
         private float _acc, _juiceAcc, _pulpAcc;
+        private PlovRiceRinser _rinse;
+        private MaterialPropertyBlock _streamTint;
         private LineRenderer _stream;
         private static ProductDef _juice, _pulp;
 
@@ -75,6 +77,7 @@ namespace CatCooks.Food
         public override void OnStartNetwork()
         {
             base.OnStartNetwork();
+            _rinse = GetComponent<PlovRiceRinser>();
             if (Cw != null && !TryGetComponent<SherbetPress>(out _)) gameObject.AddComponent<SherbetPress>();
         }
 
@@ -114,6 +117,17 @@ namespace CatCooks.Food
         /// <summary>F по рычагу (через RyumkaGateLever). Сервер.</summary>
         public void ServerToggle()
         {
+            if (_rinse != null && _rinse.isActiveAndEnabled && _rinse.HasRice)
+            {
+                _state.Value = (byte)(State == GateState.Closed ? GateState.Half : GateState.Closed);
+                if (State == GateState.Closed)
+                {
+                    _rinse.OnGateClosed();
+                    _flowing.Value = false;
+                }
+                RpcClank(Outlet);
+                return;
+            }
             byte next = (byte)((_state.Value + 1) % 3);
             _state.Value = next;
             if (_log) Debug.Log($"[Затвор рюмки] {(next == 0 ? "ЗАКРЫТ" : next == 1 ? "НАПОЛОВИНУ — стекает сок" : "ОТКРЫТ — бей кувалдой по рюмке, жмых упадёт")}", this);
@@ -187,6 +201,18 @@ namespace CatCooks.Food
         {
             Cookware cw = Cw;
             if (cw == null) return;
+            if (_rinse != null && _rinse.isActiveAndEnabled && _rinse.HasRice)
+            {
+                _acc = 0f;
+                bool draining = State != GateState.Closed && _rinse.Water > 0 && _rinse.CleanVessel;
+                if (draining)
+                {
+                    int removed = _rinse.ServerDrain(dt, _drainRate, out ProductDef water);
+                    if (removed > 0 && water != null) JuiceOut(cw, water, removed);
+                }
+                _flowing.Value = draining && _rinse.Water > 0;
+                return;
+            }
             bool flow = false;
             if (State != GateState.Closed)
             {
@@ -228,7 +254,12 @@ namespace CatCooks.Food
         {
             Vector3 o = Outlet;
             Cookware below = TaraBelow(o);
-            if (below != null) { below.ServerAddContent(juice.Id, juice.StartState, n, 0, true); return; }
+            if (below != null && below != cw && below.IsServerInitialized && below.Def != null &&
+                !(below.TryGetComponent(out PotLidSocket lid) && lid.HasLid))
+            {
+                n -= below.ServerAddContent(juice.Id, juice.StartState, n, 0, true);
+                if (n <= 0) return;
+            }
             CookwareSpill spill = cw.GetComponent<CookwareSpill>();
             LiquidPuddle prefab = spill != null ? spill.PuddlePrefab : LiquidPuddle.DefaultPrefab;
             if (prefab != null) LiquidPuddle.ServerAddAt(prefab, juice.Id, Floor(o), n);
@@ -332,6 +363,16 @@ namespace CatCooks.Food
                 }
                 _stream.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             }
+            bool washing = _rinse != null && _rinse.HasRice;
+            Color tint = washing ? Color.Lerp(new Color(.54f, .8f, .95f), Color.white, _rinse.Cloud) : _juiceColor;
+            if (washing)
+            {
+                _streamTint ??= new MaterialPropertyBlock();
+                _streamTint.SetColor("_BaseColor", tint);
+                _streamTint.SetColor("_Color", tint);
+                _stream.SetPropertyBlock(_streamTint);
+            }
+            else _stream.SetPropertyBlock(null);
             _stream.enabled = true;
             Vector3 o = Outlet;
             Cookware below = TaraBelow(o);
@@ -348,7 +389,7 @@ namespace CatCooks.Food
             _stream.SetPosition(1,Vector3.Lerp(o,landing,.38f)+transform.right*(Mathf.Sin(Time.time*6f)*taper));
             _stream.SetPosition(2,Vector3.Lerp(o,landing,.76f)+transform.right*(Mathf.Sin(Time.time*6f-.65f)*taper));
             _stream.SetPosition(3,landing);
-            if (Random.value < Time.deltaTime * 6f) LiquidFx.Splash(new Vector3(o.x, end.y + 0.03f, o.z), Vector3.up, _juiceColor, 6, 0.03f, 1.2f);
+            if (Random.value < Time.deltaTime * 6f) LiquidFx.Splash(new Vector3(o.x, end.y + 0.03f, o.z), Vector3.up, tint, 6, 0.03f, 1.2f);
         }
 
         // ───────────────────────── ПОДСКАЗКА ─────────────────────────
@@ -374,6 +415,8 @@ namespace CatCooks.Food
                         : (np > 0 || nc > 0 ? "бей КУВАЛДОЙ по рюмке — жмых упадёт" : "F — закрыть");
             string sherbet = cw.TryGetComponent(out SherbetPress press) ? press.DescribeGate() : null;
             string text = sherbet != null ? $"Затвор: {st} · {sherbet}" : $"Затвор: {st}  ·  давленая {nc} · сок {nj} · жмых {np}  ·  {next}";
+            if (_rinse != null && _rinse.isActiveAndEnabled && _rinse.HasRice)
+                text = $"Затвор: {st} · " + _rinse.Hint();
             if (_style == null) _style = new GUIStyle(GUI.skin.box) { alignment = TextAnchor.MiddleCenter, fontSize = 13, richText = true };
             Vector2 size = _style.CalcSize(new GUIContent(text));
             GUI.Box(new Rect(sp.x - size.x * 0.5f - 4f, Screen.height - sp.y - size.y, size.x + 8f, size.y + 4f), text, _style);

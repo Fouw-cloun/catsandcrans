@@ -35,7 +35,7 @@ public sealed class CatCooksPotDoctor : EditorWindow
     private bool _auto = true;
     private double _next;
 
-    [MenuItem("CatCooks/Диагностика кастрюли", priority = 0)]
+    [MenuItem("CatCooks/Диагностика/Проверить кастрюлю", priority = 0)]
     public static void Open()
     {
         var w = GetWindow<CatCooksPotDoctor>("Диагностика кастрюли");

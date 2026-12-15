@@ -65,6 +65,17 @@ namespace CatCooks.Food.Tools
         [Header("Отладка")]
         [SerializeField] private bool _log = true;
 
+        [SerializeField] private bool _showPortionHint;
+        private void OnGUI()
+        {
+            if(!_showPortionHint || !IsClientInitialized || !_product || Event.current.type!=EventType.Repaint)return;
+            var cam=Camera.main;
+            if(!cam || !Physics.Raycast(cam.ViewportPointToRay(new Vector3(.5f,.5f,0)),out var hit,5,~0,QueryTriggerInteraction.Ignore)
+                || hit.collider.GetComponentInParent<BulkSack>()!=this)return;
+            GUI.Box(new Rect(Screen.width*.5f-180,Screen.height-166,360,26),
+                $"{_product.Title} · осталось {_leftNet.Value} ед.");
+        }
+
         private FoodHeap _heap;
 
         /// <summary>v19: свой префаб кучки, а не задан — общий из таблицы веществ (FoodSubstances → Floor Heap Prefab).</summary>

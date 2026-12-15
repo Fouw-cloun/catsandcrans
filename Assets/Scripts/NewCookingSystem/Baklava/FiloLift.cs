@@ -7,20 +7,6 @@ namespace CatCooks.Food
     {
         public ProductDef Filling,Dough;
         public readonly SyncVar<int> Portions=new SyncVar<int>(0);
-        float next;
-        void FixedUpdate()
-        {
-            if(!IsServerInitialized || IsHeldNet || Portions.Value<=0 || Time.time<next)return;
-            next=Time.time+.08f;
-            foreach(var cw in Cookware.All)
-            {
-                if(cw==null || !cw.TryGetComponent<BakeTray>(out var pan) || !(cw.InsideVolume is BoxCollider b))continue;
-                var p=b.transform.InverseTransformPoint(transform.position)-b.center;
-                float y=p.y*Mathf.Abs(b.transform.lossyScale.y);
-                if(Mathf.Abs(p.x)<=b.size.x*.53f && Mathf.Abs(p.z)<=b.size.z*.53f && y>=0 && y<=b.bounds.extents.y+.14f &&
-                    FiloLayers.Place(pan,this,null))return;
-            }
-        }
         public static Mesh Sheet()
         {
             const int n=24;

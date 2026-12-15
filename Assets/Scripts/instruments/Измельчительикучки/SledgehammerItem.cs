@@ -304,12 +304,27 @@ namespace CatCooks.Food.Tools
                     CondensedMilkCan can = h.collider.GetComponentInParent<CondensedMilkCan>();
                     Cookware vessel = h.collider.GetComponentInParent<Cookware>();
                     if (can != null) target = can.NetworkObject;
+                    else if (vessel && (vessel.AsianStage.Value/1000==9 || vessel.AsianStage.Value/1000==11)) target=vessel.NetworkObject;
                     else if (SuissaIce.FrozenWater(vessel) > 0) target = vessel.NetworkObject;
                     else
                     {
                         IHammerTarget ht = h.collider.GetComponentInParent<IHammerTarget>();
                         if (ht is Component comp) target = comp.GetComponentInParent<NetworkObject>();
                     }
+                }
+            }
+            // The bottom of a deep pot may be beyond the physical hammer reach.
+            if(target==null)
+            {
+                foreach(var asianVessel in Cookware.All)
+                {
+                    if(!asianVessel || !asianVessel.InsideVolume)continue;
+                    int stage=asianVessel.AsianStage.Value/1000;
+                    if(stage!=9 && stage!=11)continue;
+                    if(!asianVessel.InsideVolume.bounds.IntersectRay(ray,out float distance) ||
+                       distance>range || distance>=best)continue;
+                    best=distance;point=ray.GetPoint(distance);
+                    target=asianVessel.NetworkObject;hitAnything=true;
                 }
             }
             // v37c: бьёшь ПО ФАРШУ в таре — он глубже, чем достаёт луч (или луч прошёл в полость): засчитать тару
@@ -364,6 +379,13 @@ namespace CatCooks.Food.Tools
             if (target != null && target.TryGetComponent(out CondensedMilkCan can))
             {
                 can.ServerTap(point, true);
+                return;
+            }
+            if(target && target.TryGetComponent<Cookware>(out var asianPot) &&
+                (asianPot.AsianStage.Value/1000==9 || asianPot.AsianStage.Value/1000==11) &&
+                asianPot.AsianWork(9,0))
+            {
+                RpcImpact(point,new Color(.98f,.85f,.63f),.16f,.8f,.9f);
                 return;
             }
             if (target != null && SuissaIce.ServerShatter(CookwareLookup.Of(target, point)))

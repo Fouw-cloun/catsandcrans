@@ -76,6 +76,14 @@ namespace CatCooks.Food.Supply
         private readonly SyncVar<int> _menuSerial = new SyncVar<int>(0);
         private SupplyPreset _hot, _dessert, _drink;                                // сервер
         private CodDinnerDelivery _codDinner;
+        [SerializeField] SupplyPreset _vegDinner;
+        [SerializeField] SupplyPreset _wellingtonDinner;
+        [SerializeField] GameObject _wellingtonFillet;
+        public bool WellingtonActive => _wellingtonDinner && _hot==_wellingtonDinner;
+        public GameObject WellingtonFillet => WellingtonActive ? _wellingtonFillet : null;
+        [SerializeField] SupplyPreset _coffeeDinner;
+        [SerializeField] SupplyPreset _bruleeDinner;
+        [SerializeField] SupplyPreset _ramenDinner;
         private PlovDelivery _plovDinner;
         private int _bookHot = -1;                                                  // сервер: блюдо старого меню, если пресетов нет
 
@@ -83,6 +91,14 @@ namespace CatCooks.Food.Supply
         private float _bannerUntil;
 
         public static SupplyDelivery Instance { get; private set; }
+        // The ramen preset already supplies its sides. Do not place extra orders for them.
+        private void ShowRamenSides()
+        {
+            if(!AsianFinish.Available || !_hot || !Chashu.Get || _hot!=Chashu.Get.Dinner)return;
+            _dessert=null;_drink=null;
+            _dessertTitle.Value=AsianFinish.SweetName;
+            _drinkTitle.Value=AsianFinish.DrinkName;
+        }
         public string HotTitle => _hotTitle.Value;
         public string DessertTitle => _dessertTitle.Value;
         public string DrinkTitle => _drinkTitle.Value;
@@ -169,6 +185,16 @@ namespace CatCooks.Food.Supply
 
         private bool TryPickMenu()
         {
+            if (_coffeeDinner != null || _bruleeDinner != null || _vegDinner != null || _wellingtonDinner != null)
+            {
+                ServerSetMenu(_wellingtonDinner ? _wellingtonDinner : _vegDinner,_bruleeDinner,_coffeeDinner,CatsToFeed());
+                return true;
+            }
+            if (_ramenDinner != null)
+            {
+                ServerSetMenu(_ramenDinner,null,null,CatsToFeed());
+                return true;
+            }
             if (_plovDinner != null && _plovDinner.UseForNormalDelivery)
                 return TryPickPlovMenu();
 
@@ -213,6 +239,7 @@ namespace CatCooks.Food.Supply
             _hotTitle.Value = _hot != null ? _hot.Title : _bookHot >= 0 ? SupplyMenuBook.Dishes[_bookHot].Title : "";
             _dessertTitle.Value = _dessert != null ? _dessert.Title : "";
             _drinkTitle.Value = _drink != null ? _drink.Title : "";
+            ShowRamenSides();
             _catsNet.Value = CatsToFeed();
             _menuSerial.Value++;                                                  // плашка показывается и при том же меню
             if (_log) Debug.Log($"[Доставка] УЖИН на {_catsNet.Value} котов: горячее — «{_hotTitle.Value}», десерт — «{_dessertTitle.Value}», напиток — «{_drinkTitle.Value}»", this);
@@ -226,6 +253,7 @@ namespace CatCooks.Food.Supply
             _hotTitle.Value = hot != null ? hot.Title : "";
             _dessertTitle.Value = dessert != null ? dessert.Title : "";
             _drinkTitle.Value = drink != null ? drink.Title : "";
+            ShowRamenSides();
             _catsNet.Value = Mathf.Max(1, cats);
             _menuSerial.Value++;
         }
@@ -283,10 +311,33 @@ namespace CatCooks.Food.Supply
             {
                 var order = new List<(SupplyPreset, int)>();
                 foreach (SupplyPreset p in new[] { _hot, _dessert, _drink })
-                    if (p != null) order.Add((p, _codDinner != null ? _codDinner.PortionsToDeliver(p, cats) : cats));
+                    if (p != null) order.Add((p, _codDinner != null && !WellingtonActive ? _codDinner.PortionsToDeliver(p, cats) : cats));
                 if (_codDinner != null) _codDinner.AddPanOil(_hot, cats, order);
                 SupplyPlan plan = SupplyPlanner.Plan(order, cat, _hot, cats);
                 items.AddRange(plan.Items);
+                if(_drink && CoffeePrep.A && _drink==CoffeePrep.A.Menu && CoffeePrep.A.PotPrefab)
+                {
+                    var pot=CoffeePrep.A.PotPrefab;
+                    items.Add(new SupplyItem{Prefab=pot.GetComponent<NetworkObject>(),Stock=-1,
+                        Size=MeasurePrefab(pot),Category=SupplyCategory.Grocery,Dish="Кофе · турка на 12 чашек"});
+                }
+                if(_hot && Chashu.Get && Chashu.Get.Dinner==_hot && Chashu.Get.ToolPrefab)
+                {
+                    if(PastaProfile.Ramen)
+                    {
+                        var roundDie=PastaProfile.Ramen.RoundPlate;
+                        if(roundDie && PastaProfile.Ramen.DirectPress)
+                            items.Add(new SupplyItem{Prefab=roundDie.GetComponent<NetworkObject>(),Stock=-1,
+                                Size=MeasurePrefab(roundDie),Category=SupplyCategory.Grocery,Dish="Пресс · круглая матрица"});
+                        var plate=PastaProfile.Ramen.WidePlate;
+                        if(plate && PastaProfile.Ramen.DirectPress)
+                            items.Add(new SupplyItem{Prefab=plate.GetComponent<NetworkObject>(),Stock=-1,
+                                Size=MeasurePrefab(plate),Category=SupplyCategory.Grocery,Dish="Пресс · щелевая матрица"});
+                    }
+                    var tool=Chashu.Get.ToolPrefab;
+                    items.Add(new SupplyItem{Prefab=tool.GetComponent<NetworkObject>(),Stock=-1,
+                        Size=MeasurePrefab(tool),Category=SupplyCategory.Grocery,Dish="Чашу · вязальный пистолет"});
+                }
                 foreach (SupplyPlanLine pl in plan.Lines)
                     if (pl.Problem != null) missing.Add(pl.Product == null ? pl.Problem : $"{pl.Product.Title} ({pl.Problem})");
                 tag = plan.Tag;

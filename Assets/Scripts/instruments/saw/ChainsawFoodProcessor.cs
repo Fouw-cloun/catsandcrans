@@ -139,6 +139,8 @@ public class ChainsawFoodProcessor : NetworkBehaviour
     private void TargetTick(Transform aim)
     {
         ICuttable found = FindTarget(aim, out _aimHit);
+        if(found is CatCooks.Food.BakeTray filo && filo.FiloCutting)
+            _aimHit.point=filo.ProjectFilo(aim,_aimHit.point);
 
         if (found == null)
         {
@@ -259,6 +261,7 @@ public class ChainsawFoodProcessor : NetworkBehaviour
         // висело бы в воздухе и не поднималось.
         ServerClamp(_contact.Value, false);
 
+        if(target && target.GetComponent<CatCooks.Food.FoodPiece>() is CatCooks.Food.FoodPiece veg && veg.VegRack)target=null;
         _contact.Value = target;
 
         ServerClamp(target, true);
@@ -281,7 +284,7 @@ public class ChainsawFoodProcessor : NetworkBehaviour
     private void CmdFocus(int part)
     {
         NetworkObject t = _contact.Value;
-        if (t == null) return;
+        if (t == null || (t.GetComponent<CatCooks.Food.FoodPiece>() is CatCooks.Food.FoodPiece veg && veg.VegRack)) return;
         IPartCuttable pc = t.GetComponent<IPartCuttable>();
         if (pc != null) pc.ServerSetFocus(part);
     }
@@ -292,7 +295,7 @@ public class ChainsawFoodProcessor : NetworkBehaviour
     {
         if (_cutProcess == null) return;
         NetworkObject t = _contact.Value;
-        if (t == null) return;
+        if (t == null || (t.GetComponent<CatCooks.Food.FoodPiece>() is CatCooks.Food.FoodPiece veg && veg.VegRack)) return;
         IPartCuttable pc = t.GetComponent<IPartCuttable>();
         if (pc == null) { CmdCutLocal(t); return; }
         if (Time.time - _lastCutTime < _minSecondsPerCut) return;
@@ -335,7 +338,7 @@ public class ChainsawFoodProcessor : NetworkBehaviour
         if (_cutProcess == null) return;
 
         NetworkObject t = _contact.Value;
-        if (t == null) return;
+        if (t == null || (t.GetComponent<CatCooks.Food.FoodPiece>() is CatCooks.Food.FoodPiece veg && veg.VegRack)) return;
 
         ICuttable s = t.GetComponent<ICuttable>();
         if (s == null || !s.CanCut)

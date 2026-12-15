@@ -70,6 +70,9 @@ namespace CatCooks.Food.Supply
         [Min(1)] public int Portions = 10;
         [Tooltip("При тестовой доставке через End считать число порций по числу игроков.")]
         public bool ScaleTestByPlayers;
+        public bool WholeBatches;
+        [Tooltip("Последний мешок содержит только остаток заказа")]
+        public bool ExactBulkStock;
         [Tooltip("На сколько порций записаны строки ниже")]
         [Min(1)] public int BaseServings = 1;
         [Tooltip("Запас на ошибки повара, %")]
@@ -102,6 +105,7 @@ namespace CatCooks.Food.Supply
     public sealed class SupplyPlanLine
     {
         public ProductDef Product;
+        public bool ExactBulkStock;
         public bool Pieces;                 // считаем штуками (иначе порциями)
         public float Need;                  // точно (с запасом)
         public int NeedRounded;             // округлено вверх
@@ -155,6 +159,7 @@ namespace CatCooks.Food.Supply
                 if (tag.Length > 0) tag.Append(" · ");
                 tag.Append($"{preset.Title} ×{portions}");
                 float k = portions / (float)Mathf.Max(1, preset.BaseServings) * (1f + preset.ReservePercent / 100f);
+                if(preset.WholeBatches) k=Mathf.Ceil(k);
                 foreach (SupplyPreset.Line l in preset.Lines)
                 {
                     if (l == null || l.Product == null || l.Amount <= 0f || SupplyIngredients.IsTapWater(l.Product)) continue;
@@ -182,6 +187,7 @@ namespace CatCooks.Food.Supply
                     }
                     SupplyPlanLine pl = acc.Find(x => x.Product == product && x.Pieces == pcs);
                     if (pl == null) { pl = new SupplyPlanLine { Product = product, Pieces = pcs }; acc.Add(pl); }
+                    pl.ExactBulkStock |= preset.ExactBulkStock;
                     pl.Need += need;
                     string note = milkRatio > 0 ? $"Молоко для «{l.Product.Title}»." : l.Note;
                     if (!string.IsNullOrEmpty(note)) pl.Notes += (pl.Notes.Length > 0 ? ", " : "") + note;
@@ -283,7 +289,8 @@ namespace CatCooks.Food.Supply
                 int cap = Mathf.Max(1, CapacityOf(src.Prefab));
                 int n = limited ? Mathf.CeilToInt(need / (float)cap) : 1;
                 bool pal = Pal(src, src.Size);
-                bool exactStock = SupplyIngredients.IsMilk(p);
+                bool exactStock = SupplyIngredients.IsMilk(p) || (pl.ExactBulkStock && src.Prefab &&
+                    (src.Prefab.GetComponent<BulkSack>() || src.Prefab.GetComponent<PowderShakerItem>()));
                 int left = need;
                 for (int i = 0; i < n; i++)
                 {

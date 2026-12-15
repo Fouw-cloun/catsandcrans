@@ -14,7 +14,7 @@ namespace CatCooks.Level
         private GameObject _cat;
         private float _radius = 4f, _speed = 1.2f;
 
-        [MenuItem("CatCooks/Кот/Ходьба по кругу: настроить (импорт + скрипт)…", priority = 1000)]
+        [MenuItem("CatCooks/Игра/Персонажи/Ходьба по кругу: настроить (импорт + скрипт)…", priority = 1000)]
         public static void Open()
         {
             GetWindow<CatWalkSetupWindow>("Кот: ходьба").minSize = new Vector2(420, 230);

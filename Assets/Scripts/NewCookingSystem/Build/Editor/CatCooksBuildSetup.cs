@@ -15,7 +15,7 @@ namespace CatCooks.Food.Tools.EditorTools
     /// </summary>
     public static class CatCooksBuildSetup
     {
-        [MenuItem("CatCooks/Стройка/1. Менеджер стройки в сцену")]
+        [MenuItem("CatCooks/Стройка/Оснащение/1. Менеджер стройки в сцену")]
         public static void MakeManager()
         {
             var log = new StringBuilder("[Стройка] менеджер:\n");
@@ -98,7 +98,7 @@ namespace CatCooks.Food.Tools.EditorTools
             Debug.Log(log.ToString(), bm);
         }
 
-        [MenuItem("CatCooks/Стройка/2. Коробка гвоздей в сцену")]
+        [MenuItem("CatCooks/Стройка/Оснащение/2. Коробка гвоздей в сцену")]
         public static void MakeNailBox()
         {
             var go = new GameObject("NailBox (Коробка гвоздей)");
@@ -182,7 +182,7 @@ namespace CatCooks.Food.Tools.EditorTools
             else log.AppendLine("  ! NetworkTransform не найден — добавь руками (Client Authoritative)");
         }
 
-        [MenuItem("CatCooks/Стройка/4. Труба для колец макарон в сцену (резать пилой)")]
+        [MenuItem("CatCooks/Стройка/Оснащение/4. Труба для колец макарон в сцену (резать пилой)")]
         public static void MakePipe()
         {
             var log = new StringBuilder("[Стройка] труба для колец:\n");
@@ -222,7 +222,7 @@ namespace CatCooks.Food.Tools.EditorTools
             Debug.Log(log.ToString(), go);
         }
 
-        [MenuItem("CatCooks/Стройка/5. Кольцо из трубы (объект для префаба)")]
+        [MenuItem("CatCooks/Стройка/Оснащение/5. Кольцо из трубы (объект для префаба)")]
         public static void MakeRing()
         {
             var log = new StringBuilder("[Стройка] кольцо из трубы:\n");
@@ -249,7 +249,7 @@ namespace CatCooks.Food.Tools.EditorTools
 
         // ───────── v23.2: опалубка — в руках устойчиво, перевернул — всё вылилось ─────────
 
-        [MenuItem("CatCooks/Стройка/3. Опалубка: устойчиво в руках, выливается при перевороте")]
+        [MenuItem("CatCooks/Стройка/Оснащение/3. Опалубка: устойчиво в руках, выливается при перевороте")]
         public static void FormworkSpill()
         {
             var log = new StringBuilder("[Стройка] опалубка — выливание:\n");

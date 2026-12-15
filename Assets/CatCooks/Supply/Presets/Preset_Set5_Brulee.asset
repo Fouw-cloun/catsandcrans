@@ -1,0 +1,39 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a84abaeba55425d47ae73643551a223e, type: 3}
+  m_Name: Preset_Set5_Brulee
+  m_EditorClassIdentifier: Assembly-CSharp::CatCooks.Food.Supply.SupplyPreset
+  Title: "\u041A\u0440\u0435\u043C-\u0431\u0440\u044E\u043B\u0435"
+  Course: 1
+  IsDessert: 0
+  InMenu: 0
+  Portions: 12
+  ScaleTestByPlayers: 0
+  WholeBatches: 1
+  ExactBulkStock: 1
+  BaseServings: 12
+  ReservePercent: 0
+  LimitedStock: 1
+  Lines:
+  - Product: {fileID: 11400000, guid: 87f8b892b2c188b4191c8617b50be2f7, type: 2}
+    Amount: 12
+    Unit: 1
+    Note: 
+  - Product: {fileID: 11400000, guid: ad22c2d6dc3da9141b1fa16ae893bbb4, type: 2}
+    Amount: 6
+    Unit: 0
+    Note: 
+  - Product: {fileID: 11400000, guid: b128facffd950224980d7a2a3036c3ad, type: 2}
+    Amount: 8
+    Unit: 2
+    Note: 
+  Sides: []

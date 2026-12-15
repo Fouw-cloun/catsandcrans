@@ -114,10 +114,13 @@ namespace CatCooks.Food
                 Collider col = p.GetComponentInChildren<Collider>();
                 float half = col != null ? Mathf.Max(0.02f, col.bounds.extents.y) : 0.1f;
                 Vector3 pos = rb.worldCenterOfMass;
-                float sub = Mathf.Clamp01((surface - pos.y + half) / (2f * half));
+                float localSurface=surface;
+                if(_cw.Ramen!=0 && _lv.TryGetSurfaceY(pos,out float wave))localSurface=wave;
+                float sub = Mathf.Clamp01((localSurface - pos.y + half) / (2f * half));
                 if (sub <= 0f) continue;
                 bool heavy = IsHeavy(p.Def);
                 float buoy = heavy ? _meatBuoyancy : _vegBuoyancy;
+                if(_cw.Ramen!=0)buoy=heavy ? 1.07f : 1.55f;
                 float m = rb.mass;
                 rb.AddForce(-Physics.gravity * m * buoy * sub);
                 rb.AddForce(-rb.linearVelocity * m * _drag * sub);

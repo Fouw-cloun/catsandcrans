@@ -9,7 +9,7 @@ namespace CatCooks.Crews.Editor
     /// <summary>v150. Меню 16: электрики (столбы, провода, трансформатор, свет).</summary>
     public static partial class CCCrewSetup
     {
-        [MenuItem("CatCooks/Бригады/16. Электрики (столбы, провода, трансформатор)", priority = 16)]
+        [MenuItem("CatCooks/Стройка/Специалисты/16. Электрики (столбы, провода, трансформатор)", priority = 16)]
         public static void AddPowerCrew()
         {
             if (!TeamMenuGuard()) return;

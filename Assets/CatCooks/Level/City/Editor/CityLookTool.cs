@@ -61,10 +61,10 @@ namespace CatCooks.Level
         };
         private const string Backup = Folder + "/Backup";
 
-        [MenuItem("CatCooks/Застройка/Стиль: тёплый сочный (как в референсе)", priority = 920)]
+        [MenuItem("CatCooks/Мир/Свет и стиль/Стиль: тёплый сочный (как в референсе)", priority = 920)]
         private static void Menu() { MenuWith(Juicy); }
 
-        [MenuItem("CatCooks/Застройка/Стиль: мягкий приглушённый", priority = 922)]
+        [MenuItem("CatCooks/Мир/Свет и стиль/Стиль: мягкий приглушённый", priority = 922)]
         private static void MenuSoft() { MenuWith(Soft); }
 
         private static void MenuWith(Look look)
@@ -75,7 +75,7 @@ namespace CatCooks.Level
             Apply(g, look);
         }
 
-        [MenuItem("CatCooks/Застройка/Стиль: вернуть материалы как было", priority = 921)]
+        [MenuItem("CatCooks/Мир/Свет и стиль/Стиль: вернуть материалы как было", priority = 921)]
         private static void MenuRestore() { Restore(); }
 
         public static void Apply(CityBlockGenerator g) { Apply(g, Juicy); }

@@ -206,6 +206,20 @@ namespace CatCooks.Food
         /// Решётка духовки: ребёнок «Grill» с коллайдером (делает окно «Духовка-бочка»),
         /// иначе — самый высокий плоский коллайдер внутри полости.
         /// </summary>
+        internal bool WellingtonSeat(out Vector3 point,out Quaternion rotation)
+        {
+            point=default;
+            rotation=default;
+            if(!TryGetGrill(out var grill) || !(grill is BoxCollider rack))return false;
+            var t=rack.transform;
+            var size=Vector3.Scale(rack.size,t.lossyScale);
+            float x=Mathf.Abs(size.x),z=Mathf.Abs(size.z);
+            if(Mathf.Max(x,z)<4.2f || Mathf.Min(x,z)<1.91f)return false;
+            point=t.TransformPoint(rack.center+Vector3.up*(rack.size.y*.5f));
+            rotation=t.rotation*Quaternion.Euler(0,z>x?90:0,0);
+            return true;
+        }
+
         public bool TryGetGrill(out Collider grill)
         {
             grill = null;
@@ -479,7 +493,13 @@ namespace CatCooks.Food
             // продукты прямо на решётке
             foreach (FoodPiece fp in _foodTmp)
             {
-                if (fp == null || fp.IsConsumed || fp.IsHeld || !IsInside(fp.transform.position)) continue;
+                if (fp == null || fp.IsConsumed || fp.IsHeld || fp.VegRack || !IsInside(fp.transform.position)) continue;
+                // Wellington times its own core heat. Do not run the generic food transition.
+                if(fp.TryGetComponent<WellingtonCut>(out var roll) && !roll.Ham)
+                {
+                    if(roll.HeatingIn(this))baking++;
+                    continue;
+                }
                 DoughBlob db = fp.GetComponent<DoughBlob>();
                 if (db != null) { if (db.IsBakingNow) baking++; continue; }   // тесто печётся само — в булку
                 if (_t >= _bakeFoodFromC)

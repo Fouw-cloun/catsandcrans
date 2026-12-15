@@ -29,7 +29,7 @@ namespace CatCooks.Food
 
         // ───────────────────────── 1. ПРОДУКТЫ ─────────────────────────
 
-        [MenuItem(Root + "1. Продукты и правила (шампиньоны, тимьян, мускат, корейка, дюксель, субиз)", priority = 260)]
+        [MenuItem("CatCooks/Блюда/Основные/Орлов/1. Продукты и правила (шампиньоны, тимьян, мускат, корейка, дюксель, субиз)", priority = 260)]
         public static void MakeProducts()
         {
             var log = new StringBuilder();
@@ -104,7 +104,7 @@ namespace CatCooks.Food
 
         // ───────────────────────── 2. ШАМПИНЬОН ─────────────────────────
 
-        [MenuItem(Root + "2. Шампиньон — модель в сцену", priority = 261)]
+        [MenuItem("CatCooks/Блюда/Основные/Орлов/2. Шампиньон — модель в сцену", priority = 261)]
         public static void MakeMushroom()
         {
             var log = new StringBuilder();
@@ -132,7 +132,7 @@ namespace CatCooks.Food
         /// Шампиньон: тело вращения — ножка (кремово-белая), пластинки под шляпкой (розовато-коричневые),
         /// шляпка-купол (белая, к макушке чуть бежевая), край шляпки завёрнут. Цвет — в вершинах (мультяшный материал игры).
         /// </summary>
-        private static Mesh MushroomMesh(float capR, float capH, float stemR, float stemH)
+        internal static Mesh MushroomMesh(float capR, float capH, float stemR, float stemH)
         {
             Color stem = new Color(0.95f, 0.92f, 0.85f), gill = new Color(0.62f, 0.45f, 0.38f), rim = new Color(0.96f, 0.93f, 0.88f),
                   cap = new Color(0.98f, 0.96f, 0.92f), crown = new Color(0.86f, 0.78f, 0.66f);
@@ -207,7 +207,7 @@ namespace CatCooks.Food
 
         // ───────────────────────── 3. ТИМЬЯН И МУСКАТ ─────────────────────────
 
-        [MenuItem(Root + "3. Баночки тимьяна и мускатного ореха — в сцену", priority = 262)]
+        [MenuItem("CatCooks/Блюда/Основные/Орлов/3. Баночки тимьяна и мускатного ореха — в сцену", priority = 262)]
         public static void MakeShakers()
         {
             var log = new StringBuilder();
@@ -255,7 +255,7 @@ namespace CatCooks.Food
 
         // ───────────────────────── 4. ТЕЛЯЧЬЯ КОРЕЙКА ─────────────────────────
 
-        [MenuItem(Root + "4. Телячья корейка — модель в сцену (потом сохранить префабом)", priority = 263)]
+        [MenuItem("CatCooks/Блюда/Основные/Орлов/4. Телячья корейка — модель в сцену (потом сохранить префабом)", priority = 263)]
         public static void MakeLoin()
         {
             var log = new StringBuilder();
@@ -369,7 +369,7 @@ namespace CatCooks.Food
 
         // ───────────────────────── 5. ТУШИ: КОРЕЙКА ─────────────────────────
 
-        [MenuItem(Root + "5. Туши: ронять телячью корейку (выдели префаб Veal_Loin в Project)", priority = 264)]
+        [MenuItem("CatCooks/Блюда/Основные/Орлов/5. Туши: ронять телячью корейку (выдели префаб Veal_Loin в Project)", priority = 264)]
         public static void AssignLoin()
         {
             var log = new StringBuilder();
@@ -404,7 +404,7 @@ namespace CatCooks.Food
 
         // ───────────────────────── 7. ШАГ 2: СОУС МОРНЕ ─────────────────────────
 
-        [MenuItem(Root + "7. Шаг 2: ру, бешамель, соус морне (продукты)", priority = 266)]
+        [MenuItem("CatCooks/Блюда/Основные/Орлов/7. Шаг 2: ру, бешамель, соус морне (продукты)", priority = 266)]
         public static void MakeStep2()
         {
             var log = new StringBuilder();
@@ -449,7 +449,7 @@ namespace CatCooks.Food
 
         // ───────────────────────── 8. ШАГ 3: ТЕЛЯТИНА ─────────────────────────
 
-        [MenuItem(Root + "8. Шаги 3–7: телятина, сборка, духовка, подача (выдели префаб Veal_Loin)", priority = 267)]
+        [MenuItem("CatCooks/Блюда/Основные/Орлов/8. Шаги 3–7: телятина, сборка, духовка, подача (выдели префаб Veal_Loin)", priority = 267)]
         public static void MakeStep3()
         {
             var log = new StringBuilder();
@@ -531,7 +531,7 @@ namespace CatCooks.Food
 
         // ───────────────────────── 6. ПРОВЕРКА ─────────────────────────
 
-        [MenuItem(Root + "6. Проверка", priority = 265)]
+        [MenuItem("CatCooks/Блюда/Основные/Орлов/6. Проверка", priority = 265)]
         public static void Check()
         {
             var log = new StringBuilder();
@@ -572,7 +572,7 @@ namespace CatCooks.Food
 
         // ───────────────────────── общее ─────────────────────────
 
-        private static Mesh SaveMesh(Mesh m, string name, StringBuilder log)
+        internal static Mesh SaveMesh(Mesh m, string name, StringBuilder log)
         {
             string path = ModelDir + "/" + name + ".asset";
             DS.EnsureDir(ModelDir);

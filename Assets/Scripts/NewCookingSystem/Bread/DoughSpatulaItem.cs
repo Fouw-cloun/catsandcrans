@@ -88,6 +88,11 @@ namespace CatCooks.Food.Tools
             Camera cam = Camera.main;
             if (cam == null) return;
             Ray ray = cam.ViewportPointToRay(new Vector3(0.5f, 0.5f, 0f));
+            if(!_bun && CoffeePrep.A)
+            {
+                var pan=FiloFinish.Aim(ray,_range,transform,cam.transform,out var hitPoint);
+                if(CoffeePrep.Pan(pan)){CmdCoffeeStir(pan.NetworkObject,hitPoint);return;}
+            }
             // все слои: валец катка и кувалда могут быть не на слое еды
             int n = Physics.RaycastNonAlloc(ray, _hits, _range, ~0, QueryTriggerInteraction.Ignore);
             float best = float.MaxValue, bestAny = float.MaxValue;
@@ -109,6 +114,16 @@ namespace CatCooks.Food.Tools
 
         [ServerRpc(RequireOwnership = true)]
         private void CmdSwing() => RpcSwing();
+
+        [ServerRpc(RequireOwnership=true)]
+        private void CmdCoffeeStir(NetworkObject target,Vector3 point)
+        {
+            if(!ServerHolder || ServerHolder.HeldItem!=this || !target ||
+               (point-transform.position).sqrMagnitude>Mathf.Pow(_range+2,2))return;
+            var pan=CookwareLookup.Of(target,point);
+            if(CoffeePrep.Pan(pan) && pan.InsideVolume && pan.InsideVolume.bounds.SqrDistance(point)<.64f)
+                pan.CoffeeWork(1,0);
+        }
 
         /// <summary>Шпатель в точку: долбим ближайшее залипшее (валец катка, кувалда в тесте). Шпатели сами никогда не липнут.</summary>
         [ServerRpc(RequireOwnership = true)]

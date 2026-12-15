@@ -21,7 +21,7 @@ namespace CatCooks.SiteTools
     /// </summary>
     public static class CCFixSceneNetworkIds
     {
-        [MenuItem("CatCooks/Строительные сети/Починить сетевые ID в сцене (Арматура линии, выходы для шланга)", priority = 200)]
+        [MenuItem("CatCooks/Стройка/Сети/Починить сетевые ID в сцене (Арматура линии, выходы для шланга)", priority = 200)]
         public static void Fix()
         {
             if (Application.isPlaying) { EditorUtility.DisplayDialog("Сетевые ID", "Выйди из Play и нажми ещё раз.", "Ок"); return; }

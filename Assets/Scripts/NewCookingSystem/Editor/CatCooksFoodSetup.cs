@@ -22,7 +22,7 @@ namespace CatCooks.Food
         private const string GroupsDir = Root + "/Groups";
         private const string ProductsDir = Root + "/Products";
 
-        [MenuItem("CatCooks/Еда/Создать базу первого среза", priority = 10)]
+        [MenuItem("CatCooks/Архив/Первичная настройка/Создать базу первого среза", priority = 10)]
         public static void CreateAll()
         {
             EnsureDir(GroupsDir);
@@ -351,7 +351,7 @@ namespace CatCooks.Food
 
         // ───────────────────────── ПРОВЕРКА ─────────────────────────
 
-        [MenuItem("CatCooks/Еда/Проверить таблицу", priority = 11)]
+        [MenuItem("CatCooks/Диагностика/Проверить таблицу", priority = 11)]
         public static void CheckTable()
         {
             List<ProductDef> products = new List<ProductDef>();

@@ -85,7 +85,9 @@ namespace CatCooks.Food
             GetComponent<MeshFilter>().sharedMesh = mesh;
             GetComponent<MeshRenderer>().sharedMaterial = Closed ? ShellPaint : KernelPaint;
             GetComponent<SphereCollider>().radius = mesh.bounds.extents.x;
-            if (!crack || Husk == null || Application.isBatchMode) return;
+            if (!crack || Application.isBatchMode || !IsClientInitialized) return;
+            CCPowderFx.Hit(transform.position,Vector3.up,Shell.BaseColor,.105f,.45f,.55f);
+            if (Husk == null) return;
             for (int i = -1; i <= 1; i += 2)
             {
                 var go = new GameObject("Скорлупа");

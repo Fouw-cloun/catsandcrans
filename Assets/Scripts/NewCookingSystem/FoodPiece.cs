@@ -135,6 +135,7 @@ namespace CatCooks.Food
         public byte Cook => _cook.Value;
         public byte FormScore => _formScore.Value;
         public float Progress01 => _progress.Value / 255f;
+        internal bool PorkBone, SpentRamen; // Server-only ingredient lifecycle
         public bool IsConsumed => _consumed;
 
         public ProductDef Def
@@ -153,6 +154,7 @@ namespace CatCooks.Food
 
         public override void OnStartServer()
         {
+            PorkBone=SpentRamen=false;
             base.OnStartServer();
             _spawnTime = Time.time;
 
@@ -247,8 +249,11 @@ namespace CatCooks.Food
             PickupLocked = !allowed;
         }
 
+        internal KroshkaOvenNests VegRack;
         public override void ServerOnPickup(PlayerHand hand)
         {
+            if(TryGetComponent<WellingtonCut>(out var well))well.LeaveOven(true);
+            if(VegRack)VegRack.ReleaseVegetable(this);
             if (TryGetComponent(out TatinPortion tart)) tart.ServerDetach();
             base.ServerOnPickup(hand);
             _held = true;
@@ -266,6 +271,33 @@ namespace CatCooks.Food
         public override void ServerPrimaryUse(UseContext ctx)
         {
             if (ctx.Hand == null || ctx.Hand.HeldItem != this) return;
+            if(TryGetComponent<WellingtonCut>(out var baking) && baking.OvenDrop(ctx))return;
+            if((TryGetComponent<WellingtonHamSlice>(out _) || TryGetComponent<WellingtonCut>(out _)) &&
+               CodAssets.Aim(ctx,transform,ToolRay.Reach(4),out var wellHit))
+            {
+                if(TryGetComponent<WellingtonHamSlice>(out _) &&
+                   wellHit.collider.GetComponentInParent<WellingtonCut>() is WellingtonCut meat)
+                {
+                    meat.WrapSlice(this,ctx.Hand,ctx.Direction);
+                    return;
+                }
+                if(TryGetComponent<WellingtonCut>(out var roll) && !roll.Ham &&
+                   wellHit.collider.GetComponentInParent<TatinDough>() is TatinDough sheet)
+                {
+                    if(!sheet.IsHeldNet && roll.Cover(sheet))sheet.NetworkObject.Despawn();
+                    return;
+                }
+            }
+            if (RamenServing.Get && (ctx.Origin-ctx.Hand.transform.position).sqrMagnitude<=16)
+            {
+                var target=FiloFinish.Aim(new Ray(ctx.Origin,ctx.Direction),5,transform,ctx.Hand.transform,out _);
+                if(target && target.DropNest(this,ctx.Hand))return;
+                if(target && target.Dish() is RamenBowl bowl)
+                {
+                    bowl.Add(this,ctx.Hand);
+                    return;
+                }
+            }
             if (TryGetComponent(out TatinPortion tart) && tart.ServerServeHeld(ctx)) return;
             if (TryGetComponent(out KroshkaPotato potato) && potato.ServerServeHeld(ctx)) return;
             float force = Mathf.Lerp(_minThrowForce, _maxThrowForce, ctx.Charge);
@@ -577,6 +609,7 @@ namespace CatCooks.Food
         private bool TakeIntoStack(FoodPiece p, PlayerInteractor who)
         {
             if (!CanStackWith(p) || p.NetworkObject == null) return false;
+            if(p.VegRack)p.VegRack.ReleaseVegetable(p);
             p.ServerStopWork();
             p._held = true;
             p._stackOwner = this;

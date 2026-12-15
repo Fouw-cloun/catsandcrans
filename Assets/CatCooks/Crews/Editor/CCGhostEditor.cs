@@ -44,7 +44,7 @@ namespace CatCooks.Crews.EditorTools
             return s_mat;
         }
 
-        [MenuItem("CatCooks/Бригады/Обновить синий материал призраков")]
+        [MenuItem("CatCooks/Стройка/Бригады/Обновить синий материал призраков")]
         private static void Refresh()
         {
             s_mat = null;

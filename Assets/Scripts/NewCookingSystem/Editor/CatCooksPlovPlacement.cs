@@ -200,7 +200,7 @@ namespace CatCooks.Food
         private string _message;
         private MessageType _messageType;
 
-        [MenuItem("CatCooks/Плов/2в. Поставить казан и крышку", false, 122)]
+        [MenuItem("CatCooks/Блюда/Плов/2в. Поставить казан и крышку", false, 122)]
         private static void Open()
         {
             var window = GetWindow<PlovPlacementWindow>("Казан на костре");

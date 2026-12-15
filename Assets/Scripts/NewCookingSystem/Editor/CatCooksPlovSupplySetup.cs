@@ -24,7 +24,7 @@ namespace CatCooks.Food
         private const int ZiraStock = 4;
         private const int FatPerPiece = 6;
 
-        [MenuItem("CatCooks/Плов/1. Продукты и доставка набора Казан", false, 111)]
+        [MenuItem("CatCooks/Блюда/Плов/1. Продукты и доставка набора Казан", false, 111)]
         private static void Install()
         {
             if (EditorApplication.isPlayingOrWillChangePlaymode)

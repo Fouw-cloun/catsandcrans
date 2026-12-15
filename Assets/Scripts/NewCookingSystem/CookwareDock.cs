@@ -90,6 +90,17 @@ namespace CatCooks.Food
 
         /// <summary>Подключённая тара (или null). Работает у всех игроков.</summary>
         public Cookware Current => _current;
+        internal bool PressMagnet {get;set;}
+        internal Cookware SeatedTray=>_locked;
+        internal void ConfigurePress()
+        {
+            PressMagnet=true;
+            _magnet=true;_instantSnap=true;_centerMouth=true;
+            _magnetRadius=2.45f;_heightAbove=3.2f;_heightBelow=.5f;
+            _accept=null;
+            CandidateFilter=c=>c && c.InsideVolume && RamenPrep.Tray(c) &&
+                (c==_locked || (c.IsEmpty && !c.HasLoosePieces));
+        }
 
         /// <summary>Точка приёма в мире: горловина подключённой тары или сама точка.</summary>
         public Vector3 PourPoint => _current != null ? _current.MouthPoint : transform.position;
@@ -117,6 +128,7 @@ namespace CatCooks.Food
             foreach (Cookware c in Cookware.All)
             {
                 if (c == null || !Accepts(c)) continue;
+                if (c.TryGetComponent(out InteractableItem held) && (held.ServerHolder != null || held.IsHeldNet)) continue;
                 if (c.TryGetComponent(out PlovPot kazan) && kazan.Bowl == null) continue;
                 if (_releasedUntilOutside.Count != 0 && c.TryGetComponent(out Rigidbody body) &&
                     _releasedUntilOutside.Contains(body)) continue;
@@ -133,7 +145,11 @@ namespace CatCooks.Food
             return best;
         }
 
-        private static Vector3 DockPoint(Cookware c)
+        private Vector3 DockPoint(Cookware c)
+        {
+            return PressMagnet?c.MouthPoint:DefaultDockPoint(c);
+        }
+        private static Vector3 DefaultDockPoint(Cookware c)
         {
             if (c.TryGetComponent<PlovPot>(out _) && BowlCentre(c, out Vector3 centre)) return centre;
             return c.transform.position;
@@ -166,6 +182,28 @@ namespace CatCooks.Food
         private Rigidbody _snapRb;
         private readonly Dictionary<Rigidbody, float> _ignoreUntil = new Dictionary<Rigidbody, float>();
         private readonly HashSet<Rigidbody> _releasedUntilOutside = new HashSet<Rigidbody>();
+
+        // Validate while held. A rejected seat must not turn a click into a drop.
+        internal bool PlaceFromHands(Cookware vessel, InteractableItem item, PlayerHand hand, out string reason)
+        {
+            reason = "Точка занята или не подходит для этой посуды.";
+            if (hand == null || item == null || hand.HeldItem != item || item.ServerHolder != hand ||
+                !CanSeatFromHands(vessel) || vessel.gameObject != item.gameObject ||
+                vessel.gameObject.scene != gameObject.scene || transform.IsChildOf(vessel.transform) ||
+                !vessel.TryGetComponent(out Rigidbody body) ||
+                (body.TryGetComponent(out CraneLoad load) && load.IsAttached)) return false;
+            if (vessel.TryGetComponent(out PlovPot pot) && !pot.CanSeatBowl(body, out reason)) return false;
+            GetPlacementPose(vessel, out Vector3 position, out Quaternion rotation);
+            if (!MouthFits(vessel, position, rotation))
+            {
+                reason = "Горловина не помещается под станцией.";
+                return false;
+            }
+            hand.ServerDrop(Vector3.zero, 0f);
+            if (ServerPlace(vessel, out reason)) return true;
+            if (!hand.ServerTryHold(item)) reason += " Не удалось вернуть предмет в руку.";
+            return false;
+        }
 
         // ───────────────────────── КРАН ─────────────────────────
         //
@@ -217,7 +255,7 @@ namespace CatCooks.Food
             if (vessel == null || body == null || !InstanceFinder.IsServerStarted) return;
             ReleaseBody(body);
             _ignoreUntil.Remove(body);
-            _releasedUntilOutside.Add(body);
+            if(!PressMagnet)_releasedUntilOutside.Add(body);
             if (_current == vessel) _current = null;
         }
 
@@ -320,7 +358,9 @@ namespace CatCooks.Food
             if (_locked != null)
             {
                 Vector3 lp = DockPoint(_locked);
-                bool released = CandidateFilter != null &&
+                bool carried=PressMagnet && _locked.TryGetComponent<InteractableItem>(out var carrier) &&
+                    (carrier.IsHeldNet || carrier.ServerHolder);
+                bool released = carried || CandidateFilter != null &&
                     (!CandidateFilter(_locked) || (_locked.TryGetComponent(out Rigidbody lockedBody) && !lockedBody.isKinematic));
                 if (released || new Vector2(lp.x - dp.x, lp.z - dp.z).magnitude > _magnetRadius * 1.2f) ClearLock();
                 else return;
@@ -330,6 +370,12 @@ namespace CatCooks.Food
             if (_snapping != null)
             {
                 if (_snapRb == null) { _snapping = null; return; }
+                if (_snapping.TryGetComponent(out InteractableItem held) && (held.ServerHolder != null || held.IsHeldNet))
+                {
+                    _snapping = null;
+                    _snapRb = null;
+                    return;
+                }
                 // Кран подцепил посреди притягивания — отпускаем.
                 CraneLoad movingLoad = _snapRb.GetComponent<CraneLoad>();
                 if (movingLoad != null && movingLoad.IsAttached)
@@ -339,6 +385,7 @@ namespace CatCooks.Food
                 // Схватили посреди притягивания и понесли — бросаем.
                 if (new Vector2(centre.x - dp.x, centre.z - dp.z).magnitude > _magnetRadius * 1.3f)
                 {
+                    _snapRb.isKinematic = false;
                     _snapping = null; _snapRb = null;
                     return;
                 }
@@ -364,7 +411,7 @@ namespace CatCooks.Food
             if (rb == null) return;
             if (c.TryGetComponent(out PlovPot kazan) && !kazan.CanSeatBowl(rb, out _)) return;
             if (rb.isKinematic || IsJointed(rb) || IgnoredForCrane(rb)) return;   // в руках, на тросе, у крана
-            if (rb.linearVelocity.sqrMagnitude > 4f) return;        // ещё летит
+            if (rb.linearVelocity.sqrMagnitude > (PressMagnet?64f:4f)) return;        // ещё летит
 
             _snapRot = TargetRotation(rb.rotation, c);
             _snapPos = TargetPosition(c, rb, _snapRot);
@@ -474,7 +521,7 @@ namespace CatCooks.Food
         internal static Vector3 FindParkingSpot(Cookware c, Vector3 seat, Vector3 side, float distance)
         {
             Vector3 across = Vector3.Cross(side, Vector3.up);
-            Vector3 pivotOffset = Vector3.ProjectOnPlane(c.transform.position - DockPoint(c), Vector3.up);
+            Vector3 pivotOffset = Vector3.ProjectOnPlane(c.transform.position - DefaultDockPoint(c), Vector3.up);
             float bottom = c.TryGetComponent(out CookwareCavity cavity) ? cavity.BottomWorld.y : c.transform.position.y;
             float pivotHeight = c.transform.position.y - bottom;
             foreach (Vector3 direction in new[] { side, -side, across, -across })
@@ -514,6 +561,13 @@ namespace CatCooks.Food
         {
             Quaternion upright = c.HasUprightPose ? c.UprightRotation : Level(current, c.LocalUp);
 
+            if(PressMagnet && c.InsideVolume)
+            {
+                Vector3 across=Quaternion.Inverse(c.transform.rotation)*c.InsideVolume.transform.right;
+                Vector3 axis=Vector3.ProjectOnPlane(upright*across,Vector3.up);
+                if(axis.sqrMagnitude>.01f)
+                    return Quaternion.AngleAxis(Vector3.SignedAngle(axis,transform.right,Vector3.up),Vector3.up)*upright;
+            }
             Vector3 nose = Vector3.ProjectOnPlane(upright * c.NoseLocal, Vector3.up);
             if (nose.sqrMagnitude < 1e-6f) nose = Vector3.ProjectOnPlane(upright * Vector3.forward, Vector3.up);
             if (nose.sqrMagnitude < 1e-6f) return upright;

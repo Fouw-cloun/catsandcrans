@@ -15,7 +15,7 @@ namespace CatCooks.Food
         private static StringBuilder _sb;
         private static int _err, _warn;
 
-        [MenuItem("CatCooks/Острый соус/3. Проверить всё для соуса", priority = 62)]
+        [MenuItem("CatCooks/Блюда/Гриль/Острый соус/3. Проверить всё для соуса", priority = 62)]
         public static void Run()
         {
             _sb = new StringBuilder(); _err = 0; _warn = 0;

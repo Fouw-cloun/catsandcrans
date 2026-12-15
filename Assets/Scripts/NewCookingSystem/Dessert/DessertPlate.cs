@@ -122,6 +122,12 @@ namespace CatCooks.Food
         public float ToastedShare => _cap != null ? _cap.ToastedShare : 0f;
         /// <summary>Готовность подпала 0..1 (с сервера): 1 — ГОТОВО.</summary>
         public float Ready01 => HasBaklava249 ? 1f : _ready.Value / 100f;
+        private readonly SyncVar<bool> _filoEdge=new SyncVar<bool>(false);
+        internal bool FiloEdge { get=>_filoEdge.Value; set=>_filoEdge.Value=value; }
+        private void EdgeChanged(bool a,bool b,bool server)
+        {
+            FiloServingView.Single(_anchor,HasBaklava249,Mathf.Clamp(_spongeSize.x,.24f,.72f),FiloEdge);
+        }
         public bool HasBaklava249 => FiloFinish.OnPlate(_cw);
         public bool IsDone => HasBaklava249 || _ready.Value >= 100 && (!_pipeTails || _pipedPct.Value >= 100);
         // CatCooks finish 249
@@ -147,6 +153,7 @@ namespace CatCooks.Food
         {
             base.OnStartNetwork();
             ResolveProducts();
+            _filoEdge.OnChange += EdgeChanged;
             _cw.ContentsChanged += OnContents;
             _peaks.OnChange += OnPeaks;
             OnContents();
@@ -156,6 +163,7 @@ namespace CatCooks.Food
         public override void OnStopNetwork()
         {
             base.OnStopNetwork();
+            _filoEdge.OnChange -= EdgeChanged;
             if (_cw != null) _cw.ContentsChanged -= OnContents;
             _peaks.OnChange -= OnPeaks;
         }
@@ -430,7 +438,7 @@ namespace CatCooks.Food
 
         private void OnContents()
         {
-            FiloServingView.Single(_anchor,HasBaklava249,Mathf.Clamp(_spongeSize.x,.24f,.72f));
+            FiloServingView.Single(_anchor,HasBaklava249,Mathf.Clamp(_spongeSize.x,.24f,.72f),FiloEdge);
             int s = Count(_sponge), ice = Count(_iceCream), mer = Count(_meringue);
             if (s != _shownSponge)
             {

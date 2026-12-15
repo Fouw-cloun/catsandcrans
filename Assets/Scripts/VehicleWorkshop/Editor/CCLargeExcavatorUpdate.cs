@@ -5,7 +5,7 @@ using UnityEngine;
 
 public static class CCLargeExcavatorUpdate
 {
-    [MenuItem("CatCooks/Vehicle Workshop/01B Tune large excavator and align bucket piston")]
+    [MenuItem("CatCooks/Техника/Экскаватор/01B Tune large excavator and align bucket piston")]
     public static void Apply()
     {
         var root = Selection.activeGameObject;

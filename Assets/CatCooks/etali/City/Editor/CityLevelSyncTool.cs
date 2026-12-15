@@ -24,7 +24,7 @@ namespace CatCooks.Level
         private Vector2 _scroll;
         private float _groundY = 0f;
 
-        [MenuItem("CatCooks/Застройка/Этажи: синхронизировать высоты (столовая, кирпич, стройка)", priority = 964)]
+        [MenuItem("CatCooks/Мир/Застройка/Этажи: синхронизировать высоты (столовая, кирпич, стройка)", priority = 964)]
         public static void Open()
         {
             CityLevelSyncTool w = GetWindow<CityLevelSyncTool>("Высоты этажей");

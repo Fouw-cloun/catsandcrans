@@ -15,7 +15,7 @@ namespace CatCooks.Food
     /// </summary>
     public static class CatCooksVegetableSetup
     {
-        [MenuItem("CatCooks/Овощи/Настроить выделенные")]
+        [MenuItem("CatCooks/Кухня/Овощи/Настроить выделенные")]
         public static void SetupSelected()
         {
             if (Selection.gameObjects.Length == 0)

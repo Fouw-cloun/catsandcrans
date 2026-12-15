@@ -336,6 +336,7 @@ namespace CatCooks.Food
             // Active cookware keeps its own status when individual food colliders are in front.
             bool friesTarget = target != null && (target.RawFries > 0 || target.HasCookedFries ||
                 FriesServingPortion.On(target) != null || CodFillet.On(target) != null || (target.TryGetComponent(out CodOilPan oil) && oil.HasFriesInPan));
+            if(target && CoffeePrep.Hint(target) is string coffeeStatus)return coffeeStatus;
             string action = ItemHint(hit, held, aimOrigin);
             if (friesTarget && (action == null || hit.collider == null ||
                 hit.collider.GetComponentInParent<PotatoChipPress>() == null))
@@ -678,6 +679,7 @@ namespace CatCooks.Food
         private static string ShowcaseHint(Cookware cw)
         {
             if (cw != null && FindOn<BakeTray>(cw) != null) return "<size=11>Shift+N — сразу ИСПЕЧЁННЫЙ бисквит в опалубке (режь пилой прямо в ней)</size>";
+            if (FiloFinish.OnPlate(cw)) return "";
             if (cw != null && cw.GetComponent<DessertPlate>() != null) return "<size=11>Shift+N — собрать Аляску (бисквит, мороженое, меренга); ещё раз — отсадить все хвостики</size>";
             string next = Showcase[(_showcase + 1 + Showcase.Length) % Showcase.Length];
             string prev = Showcase[((_showcase < 0 ? 0 : _showcase) - 1 + Showcase.Length * 2) % Showcase.Length];
@@ -710,6 +712,7 @@ namespace CatCooks.Food
                 _t = 0f;
                 return;
             }
+            if(FiloFinish.OnPlate(cw))return;
             // тарелка Аляски — собрать, потом хвостики
             DessertPlate plate = cw.GetComponent<DessertPlate>();
             if (plate != null)
@@ -762,6 +765,43 @@ namespace CatCooks.Food
         {
             var sb = new StringBuilder();
             string title = cw.Def != null ? cw.Def.Title : cw.name;
+            if (cw.TryGetComponent<BakeTray>(out var filoPan) && filoPan.Layers247!=0)
+            {
+                if (FiloFinish.Active(filoPan.Layers247)) return FiloFinish.Describe(filoPan.Layers247);
+                var sheet=new FiloStack(filoPan.Layers247);
+                string stage=sheet.edges!=15 ? $"Обрезано {FiloLayers.FiloCount(filoPan.FiloPaint)}/48" :
+                    sheet.offcuts>0 ? $"Обрезки · {sheet.offcuts} порц." :
+                    sheet.layer==4 ? $"Пропилы · {FiloLayers.FiloCount(filoPan.FiloPaint)}/6" : $"Паста · {FiloLayers.FiloCount(filoPan.FiloPaint)*100/64}%";
+                return $"<b>Пахлава · лист {sheet.layer}/4</b>\n{stage}\n{sheet.Hint}";
+            }
+            if(FiloFinish.OnPlate(cw))return "<b>Пахлава · подано</b>\n1 порция · F взять тарелку";
+            var coffeeHint=CoffeePrep.Hint(cw);
+            if(coffeeHint!=null)return coffeeHint;
+            var asianHint=AsianPrep.Hint(cw);
+            if(asianHint!=null)return asianHint;
+            if(cw.HasRamenBatch)return cw.RamenTimer();
+            if(cw.Dish() is RamenBowl ramenBowl)return ramenBowl.Hint();
+            if(RamenPrep.Active && RamenPrep.Tray(cw) && cw.CountOf(Chashu.Get.Soy.Id)>0)
+                return $"Адзитама · соевый соус на {cw.CountOf(Chashu.Get.Soy.Id)} яиц\nОчищенные яйца · 60 с на маринование";
+            string noodleHint=RamenPrep.Hint(cw);
+            if(noodleHint!=null)return noodleHint;
+            string porkHint=Chashu.Hint(cw);
+            if(porkHint!=null)return porkHint;
+            string ramenHint=Tonkotsu.Hint(cw);
+            if(ramenHint!=null)return ramenHint;
+            var glaze=new FiloFinish.Glaze();
+            if(glaze.Read(cw))
+            {
+                if(glaze.Ready)return glaze.Hint(0);
+                if(cw.TryGetComponent<CookwareHeat>(out var glazeHeat))return glaze.Hint(glazeHeat.TemperatureC);
+            }
+            var nuts=new FiloLayers.Nuts();
+            if(cw.IsBankaTray && nuts.Read(cw))
+            {
+                string next=nuts.Batches>0 ? $"Води отбойником с ЛКМ · получится доз {nuts.Batches}" :
+                    nuts.m>0 ? "ЛКМ пустым мастерком · взять дозу" : "На дозу нужно 3 + 3 + 1";
+                return $"<b>Ореховая паста · готово {nuts.m}</b>\nГрецкие {nuts.w} · фисташки {nuts.p} · масло {nuts.b}\n{next}";
+            }
             int raw = cw.RawFries;
             int cooked = cw.CookedFriesCount;
             var friesServing = FriesServingPortion.On(cw);
@@ -805,6 +845,9 @@ namespace CatCooks.Food
             string churrosPlate = ChurrosServing.Hint(cw);
             string finishHint = cw.TryGetComponent(out ChurrosFinishVat finish) ? finish.Hint() : null;
             string codPanHint = cw.TryGetComponent(out CodOilPan oilPan) && oilPan.isActiveAndEnabled ? oilPan.Hint() : null;
+            ushort duxId=WellingtonCut.DuxIn(cw,out bool hasChampignon);
+            if(duxId!=0)codPanHint="Дюксель готов · ЛКМ мастерком по сковороде · ПКМ по мясу с горчицей";
+            else if(hasChampignon && oilPan && !oilPan.HasFriesInPan)codPanHint=null;
             if (heat != null && !kvass && codPanHint == null && chouxHint == null && finishHint == null)
             {
                 float tc = heat.TemperatureC;

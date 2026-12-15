@@ -22,7 +22,7 @@ namespace CatCooks.Food
     {
         private const string Root = "CatCooks/Котлеты/";
 
-        [MenuItem(Root + "1. Продукты и правила (мякиш, хлебная масса, фарш для котлет, отбитый)", priority = 300)]
+        [MenuItem("CatCooks/Блюда/Основные/Котлеты/1. Продукты и правила (мякиш, хлебная масса, фарш для котлет, отбитый)", priority = 300)]
         public static void MakeProducts()
         {
             var log = new StringBuilder();
@@ -139,7 +139,7 @@ namespace CatCooks.Food
 
         // ───────────────────────── 2. ТАРА ПОД КУВАЛДУ ─────────────────────────
 
-        [MenuItem(Root + "2. Тара: бить кувалдой — отбить фарш (выдели ведро/банку)", priority = 301)]
+        [MenuItem("CatCooks/Блюда/Основные/Котлеты/2. Тара: бить кувалдой — отбить фарш (выдели ведро или банку)", priority = 301)]
         public static void SetupPoundTara()
         {
             var log = new StringBuilder();
@@ -170,7 +170,7 @@ namespace CatCooks.Food
 
         // ───────────────────────── 4. ЗАГОТОВКА КОТЛЕТЫ ─────────────────────────
 
-        [MenuItem(Root + "4. Котлета — заготовка в сцену (потом сохранить префабом)", priority = 303)]
+        [MenuItem("CatCooks/Блюда/Основные/Котлеты/4. Котлета — заготовка в сцену (потом сохранить префабом)", priority = 303)]
         public static void MakePattyPiece()
         {
             var log = new StringBuilder();
@@ -210,7 +210,7 @@ namespace CatCooks.Food
 
         // ───────────────────────── 5. НАЗНАЧИТЬ ПРЕФАБ ─────────────────────────
 
-        [MenuItem(Root + "5. Назначить префаб котлеты (выдели префаб Cutlet_Piece в Project)", priority = 304)]
+        [MenuItem("CatCooks/Блюда/Основные/Котлеты/5. Назначить префаб котлеты (выдели префаб Cutlet_Piece в Project)", priority = 304)]
         public static void AssignPatty()
         {
             var log = new StringBuilder();
@@ -247,7 +247,7 @@ namespace CatCooks.Food
 
         // ───────────────────────── 6. МЕШОК СУХАРЕЙ ─────────────────────────
 
-        [MenuItem(Root + "6. Мешок панировочных сухарей — в сцену", priority = 305)]
+        [MenuItem("CatCooks/Блюда/Основные/Котлеты/6. Мешок панировочных сухарей — в сцену", priority = 305)]
         public static void MakeSack()
         {
             var log = new StringBuilder();
@@ -399,7 +399,7 @@ namespace CatCooks.Food
 
         // ───────────────────────── 7. ТАРЕЛКА ─────────────────────────
 
-        [MenuItem(Root + "7. Тарелка — подача и звёзды (выдели тарелку)", priority = 306)]
+        [MenuItem("CatCooks/Блюда/Основные/Котлеты/7. Тарелка — подача и звёзды (выдели тарелку)", priority = 306)]
         public static void SetupPlate()
         {
             var log = new StringBuilder();
@@ -427,7 +427,7 @@ namespace CatCooks.Food
 
         // ───────────────────────── 3. ПРОВЕРКА ─────────────────────────
 
-        [MenuItem(Root + "3. Проверка", priority = 302)]
+        [MenuItem("CatCooks/Блюда/Основные/Котлеты/3. Проверка", priority = 302)]
         public static void Check()
         {
             var log = new StringBuilder();

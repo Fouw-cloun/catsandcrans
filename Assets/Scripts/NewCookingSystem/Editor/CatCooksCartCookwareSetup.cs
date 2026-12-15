@@ -39,7 +39,7 @@ namespace CatCooks.Food.EditorTools
         /// v20: тачка ЗАНОВО. Снимает старые компоненты (PushCart, CartRig, CartBalance, CartBalanceUI, CartCrash,
         /// CartDust, CartTrough, CartWheel, CartCookwareLink), ставит один FoodCart и делает корыто тарой.
         /// </summary>
-        [MenuItem("CatCooks/Тачка/НОВАЯ тачка-тара (выдели тачку в сцене)")]
+        [MenuItem("CatCooks/Техника/Тачка/НОВАЯ тачка-тара (выдели тачку в сцене)")]
         public static void Make()
         {
             var log = new StringBuilder("[Тачка] новая тачка-тара:\n");
@@ -195,7 +195,7 @@ namespace CatCooks.Food.EditorTools
         /// с настройками из твоей сцены), снять FoodCart. Корыто — тара для ГРУЗА: твёрдое и густое лежит неподвижно,
         /// жидкость вытекает. Стояночный тормоз — тачка не катается сама.
         /// </summary>
-        [MenuItem("CatCooks/Тачка/Тачка с физикой и мини-игрой + груз (выдели тачку)")]
+        [MenuItem("CatCooks/Техника/Тачка/Тачка с физикой и мини-игрой + груз (выдели тачку)")]
         public static void MakePhysical()
         {
             var log = new StringBuilder("[Тачка] физика, мини-игра и груз:\n");
@@ -280,7 +280,7 @@ namespace CatCooks.Food.EditorTools
         }
 
         /// <summary>v19.4: откат — убрать тару с тачки (сравнить поведение тачки без неё).</summary>
-        [MenuItem("CatCooks/Тачка/Убрать тару (выдели тачку)")]
+        [MenuItem("CatCooks/Техника/Тачка/Убрать тару (выдели тачку)")]
         public static void Remove()
         {
             GameObject sel = Selection.activeGameObject;

@@ -22,10 +22,10 @@ namespace CatCooks.Food
         private const string RecipeFolder = "Assets/CatCooks/Food/Recipes/Resources/CookRecipes";
         private const string InstallMenu = "CatCooks/Шербет/Установить гранат, рецепт и доставку";
 
-        [MenuItem(InstallMenu)]
+        [MenuItem("CatCooks/Блюда/Шербет/Установить гранат, рецепт и доставку")]
         public static void Install() => Install(false);
 
-        [MenuItem("CatCooks/Шербет/Добавить шербет к поставке плова")]
+        [MenuItem("CatCooks/Блюда/Шербет/Добавить шербет к поставке плова")]
         public static void InstallForLevel() => Install(true);
 
         private static void Install(bool selectForLevel)

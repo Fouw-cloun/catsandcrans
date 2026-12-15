@@ -1,0 +1,26 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 50afbe7764d3d398264b526bbe50e127, type: 3}
+  m_Name: Serving
+  m_EditorClassIdentifier: Assembly-CSharp::CatCooks.Food.RamenServing
+  Egg: {fileID: 11400000, guid: dd6cf3067aaab354f9211e256362e08a, type: 2}
+  Half: {fileID: 11400000, guid: 67fd11a0eeeab964d9ad298829211faf, type: 2}
+  FirmHalf: {fileID: 11400000, guid: 5cccbc203fea48d44816a569afed877d, type: 2}
+  Raw: {fileID: 7399190740882298867, guid: de2b463de5f0d7e4db1abe704597af68, type: 3}
+  Boiled: {fileID: 8273483856044197696, guid: 618fcf5b4fe2b41439fc504ef1773cd9, type: 3}
+  Firm: {fileID: 634704445167681562, guid: f6e35a39e8d8c7f40a80c2147f61c557, type: 3}
+  SoftSlice: {fileID: 8834157362616725760, guid: 2e4bce71b890d444cb487e0e34585391, type: 3}
+  FirmSlice: {fileID: 3909187628240099057, guid: fdaab865e193f254d8b301a189ef5c03, type: 3}
+  Bowl: {fileID: 3203158496634778798, guid: f3adace7b08d2e74482ed6a460d5f9fb, type: 3}
+  Shell: {fileID: 2100000, guid: d0f92b95fae982c468e870622f8860e8, type: 2}
+  White: {fileID: 2100000, guid: 32aa4d271388d4c44a86d96888f49777, type: 2}
+  Marinated: {fileID: 2100000, guid: 5ad1ce2bedba4ce49af1d716b28aa364, type: 2}

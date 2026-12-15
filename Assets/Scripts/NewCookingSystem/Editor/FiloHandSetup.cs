@@ -89,7 +89,7 @@ namespace CatCooks.Food
             }
             finally{if(exists)PrefabUtility.UnloadPrefabContents(go);else Object.DestroyImmediate(go);}
         }
-        [MenuItem("CatCooks/Пахлава/1.3. Фило в руки и раскатка")]
+        [MenuItem("CatCooks/Архив/Разовые установки/Пахлава/1.3. Фило в руки и раскатка")]
         static void Install()
         {
             if(EditorApplication.isPlayingOrWillChangePlaymode)return;

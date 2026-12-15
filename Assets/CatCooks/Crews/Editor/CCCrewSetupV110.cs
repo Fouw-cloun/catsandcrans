@@ -25,7 +25,7 @@ namespace CatCooks.Crews.Editor
 
         // ───────── 8. больше бригад ─────────
 
-        [MenuItem("CatCooks/Бригады/8. Больше бригад, инструменты, стремянки, кучи", priority = 8)]
+        [MenuItem("CatCooks/Стройка/Бригады/8. Больше бригад, инструменты, стремянки, кучи", priority = 8)]
         public static void MoreBrigades()
         {
             if (EditorApplication.isPlayingOrWillChangePlaymode) { Debug.LogError("[Бригады] выйди из Play"); return; }
@@ -268,7 +268,7 @@ namespace CatCooks.Crews.Editor
 
         private static readonly string[] LadderKeys = { "ladder", "стремян", "лестн" };
 
-        [MenuItem("CatCooks/Бригады/9. Инструменты котов из папки", priority = 9)]
+        [MenuItem("CatCooks/Стройка/Бригады/9. Инструменты котов из папки", priority = 9)]
         public static void ToolsFromFolder()
         {
             string folder = null;

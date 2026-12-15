@@ -15,7 +15,7 @@ namespace CatCooks.Food
     /// </summary>
     public static class CatCooksFireFxSetup
     {
-        [MenuItem("CatCooks/Огонь и жар/1. Включить Opaque Texture (для марева)", priority = 85)]
+        [MenuItem("CatCooks/Кухня/Огонь и жар/1. Включить Opaque Texture (для марева)", priority = 85)]
         public static void EnableOpaque()
         {
             var log = new StringBuilder("[Жар] Opaque Texture в URP:\n");
@@ -40,7 +40,7 @@ namespace CatCooks.Food
             Debug.Log(log.ToString());
         }
 
-        [MenuItem("CatCooks/Огонь и жар/2. Добавить шейдеры в сборку (пламя, марево, горение)", priority = 86)]
+        [MenuItem("CatCooks/Кухня/Огонь и жар/2. Добавить шейдеры в сборку (пламя, марево, горение)", priority = 86)]
         public static void IncludeShaders()
         {
             string[] names = { "CatCooks/Toon Flame", "CatCooks/Heat Haze", "CatCooks/Stylized Fire", "CatCooks/Burn Dissolve", "CatCooks/Powder Heap", "CatCooks/Butter", "CatCooks/Toon Dust", "CatCooks/Milk Puddle", "CatCooks/Sugar", "CatCooks/Toon Food" };
@@ -66,7 +66,7 @@ namespace CatCooks.Food
             Debug.Log(log.ToString());
         }
 
-        [MenuItem("CatCooks/Огонь и жар/3. Горение: добавить на выделенные продукты", priority = 87)]
+        [MenuItem("CatCooks/Кухня/Огонь и жар/3. Горение: добавить на выделенные продукты", priority = 87)]
         public static void AddBurnSelected()
         {
             var log = new StringBuilder("[Горение] FoodBurnable на выделенные:\n");
@@ -77,7 +77,7 @@ namespace CatCooks.Food
             Debug.Log(log.ToString());
         }
 
-        [MenuItem("CatCooks/Огонь и жар/4. Горение: какао (боб и зёрна) во всём проекте", priority = 88)]
+        [MenuItem("CatCooks/Кухня/Огонь и жар/4. Горение: какао (боб и зёрна) во всём проекте", priority = 88)]
         public static void AddBurnCocoa()
         {
             var log = new StringBuilder("[Горение] какао-префабы:\n");

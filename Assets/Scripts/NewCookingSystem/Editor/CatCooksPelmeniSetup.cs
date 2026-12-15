@@ -21,7 +21,7 @@ namespace CatCooks.Food
 
         // ───────────────────────── 1. ПРОДУКТЫ И РЕЦЕПТ ─────────────────────────
 
-        [MenuItem(Root + "1. Продукты и рецепты (тесто, начинка)", priority = 200)]
+        [MenuItem("CatCooks/Блюда/Основные/Пельмени/1. Продукты и рецепты (тесто, начинка)", priority = 200)]
         public static void MakeProducts()
         {
             var log = new StringBuilder();
@@ -103,7 +103,7 @@ namespace CatCooks.Food
 
         // ───────────────────────── 2. КОМ ИЗ ТАРЫ ─────────────────────────
 
-        [MenuItem(Root + "2. Ком теста из тары (бетономешалка, ведро)", priority = 201)]
+        [MenuItem("CatCooks/Блюда/Основные/Пельмени/2. Ком теста из тары (бетономешалка, ведро)", priority = 201)]
         public static void SetupDump()
         {
             var log = new StringBuilder();
@@ -178,12 +178,12 @@ namespace CatCooks.Food
 
         // ───────────────────────── 2б. ПРОБНЫЙ КОМ ─────────────────────────
 
-        [MenuItem(Root + "2б. Пробный ком пельменного теста в сцену (без замеса)", priority = 201)]
+        [MenuItem("CatCooks/Блюда/Основные/Пельмени/2б. Пробный ком пельменного теста в сцену (без замеса)", priority = 201)]
         public static void TestBall() => CatCooksGnocchiSetup.MakeDoughPelmeni();
 
         // ───────────────────────── 4. ВЕДРО-ВЫРУБКА ─────────────────────────
 
-        [MenuItem(Root + "4. Ведро-вырубка (выдели ведро в сцене)", priority = 203)]
+        [MenuItem("CatCooks/Блюда/Основные/Пельмени/4. Ведро-вырубка (выдели ведро в сцене)", priority = 203)]
         public static void SetupBucketCutter()
         {
             var log = new StringBuilder();
@@ -243,7 +243,7 @@ namespace CatCooks.Food
 
         // ───────────────────────── 5. ПУЧОК УКРОПА ─────────────────────────
 
-        [MenuItem(Root + "5. Пучок укропа — настроить (выдели модель пучка)", priority = 204)]
+        [MenuItem("CatCooks/Блюда/Основные/Пельмени/5. Пучок укропа — настроить (выдели модель пучка)", priority = 204)]
         public static void SetupDillBunch()
         {
             var log = new StringBuilder();
@@ -286,7 +286,7 @@ namespace CatCooks.Food
 
         // ───────────────────────── 6. ПЛОСКОГУБЦЫ ─────────────────────────
 
-        [MenuItem(Root + "6. Плоскогубцы (выдели модель или сделаю простые)", priority = 205)]
+        [MenuItem("CatCooks/Блюда/Основные/Пельмени/6. Плоскогубцы (выдели модель или сделаю простые)", priority = 205)]
         public static void SetupPliers()
         {
             var log = new StringBuilder();
@@ -405,7 +405,7 @@ namespace CatCooks.Food
 
         // ───────────────────────── 3. ПРОВЕРКА ─────────────────────────
 
-        [MenuItem(Root + "3. Проверить (тесто)", priority = 202)]
+        [MenuItem("CatCooks/Блюда/Основные/Пельмени/3. Проверить (тесто)", priority = 202)]
         public static void Check()
         {
             var sb = new StringBuilder();

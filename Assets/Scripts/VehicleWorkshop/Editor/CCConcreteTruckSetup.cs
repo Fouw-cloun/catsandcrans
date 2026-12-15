@@ -20,7 +20,7 @@ public static class CCConcreteTruckSetup
         public Vector2[] Profile;
     }
 
-    [MenuItem("CatCooks/Vehicle Workshop/03 Create corrected concrete truck")]
+    [MenuItem("CatCooks/Техника/Бетоновоз/03 Create corrected concrete truck")]
     public static void Create()
     {
         if (EditorApplication.isPlaying) throw new InvalidOperationException("Выйди из Play Mode.");
@@ -59,7 +59,7 @@ public static class CCConcreteTruckSetup
         }
     }
 
-    [MenuItem("CatCooks/Vehicle Workshop/03 Repair selected concrete drum pivot")]
+    [MenuItem("CatCooks/Техника/Бетоновоз/03 Repair selected concrete drum pivot")]
     public static void RepairPivot()
     {
         var selected = W.Selected();
@@ -69,7 +69,7 @@ public static class CCConcreteTruckSetup
         W.Done(pivot.gameObject, "DrumAxis построена. Продольная ось вращения — локальная Z.");
     }
 
-    [MenuItem("CatCooks/Vehicle Workshop/03A Replace selected concrete drum only")]
+    [MenuItem("CatCooks/Техника/Бетоновоз/03A Replace selected concrete drum only")]
     public static void ReplaceDrum()
     {
         var selected = W.Selected();

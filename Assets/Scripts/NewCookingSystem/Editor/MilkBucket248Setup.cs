@@ -17,7 +17,7 @@ namespace CatCooks.Food
             if(hits.Count!=1)throw new InvalidOperationException("Другая версия MilkCanItem.cs. Файл не изменён. Проверь "+from.Split('\n')[0]);
             return src.Remove(hits[0].Index,hits[0].Length).Insert(hits[0].Index,to.Replace("\r",""));
         }
-        [MenuItem("CatCooks/Молоко/1. Исправить наливание в ведро")]
+        [MenuItem("CatCooks/Архив/Разовые установки/Молоко/1. Исправить наливание в ведро")]
         static void Install()
         {
             if(EditorApplication.isPlayingOrWillChangePlaymode)return;

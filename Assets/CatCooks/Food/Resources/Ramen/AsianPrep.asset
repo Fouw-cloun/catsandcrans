@@ -1,0 +1,67 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 637e509ba071bb5f720938ba76a8fc97, type: 3}
+  m_Name: AsianPrep
+  m_EditorClassIdentifier: Assembly-CSharp::CatCooks.Food.AsianPrep
+  Beans: {fileID: 11400000, guid: 23ff7270b7001d04bba7fce6d13491b9, type: 2}
+  Starch: {fileID: 11400000, guid: 02c301b118b7d084d9bfde6a5ff42533, type: 2}
+  Brown: {fileID: 11400000, guid: 38f5a0ee1f18704479a23cfd05544a6d, type: 2}
+  Sugar: {fileID: 11400000, guid: b128facffd950224980d7a2a3036c3ad, type: 2}
+  Salt: {fileID: 11400000, guid: 0231f5b8db8dfe94d8bcdbbce6dbe7a8, type: 2}
+  Water: {fileID: 11400000, guid: 6b6c5084bdb55ae4ca6130c1dc6c0e21, type: 2}
+  Ice: {fileID: 11400000, guid: 401f9b6b3b26eff46b03a0e74e68229d, type: 2}
+  Anko: {fileID: 11400000, guid: f7cf8e2c7c925084aba7a8813409fa1b, type: 2}
+  Syrup: {fileID: 11400000, guid: 6610e6e176b0b85488946e5eab15921d, type: 2}
+  Dough: {fileID: 11400000, guid: 3a5f513218878174cae434c5657ab2a0, type: 2}
+  Leaves: {fileID: 11400000, guid: 406bf4230133cf54fa7ee8a86f99dad1, type: 2}
+  Milk: {fileID: 11400000, guid: bd5ec5da35656fd41970e7d50fbf456b, type: 2}
+  Brewed: {fileID: 11400000, guid: 5c00d724f32ef7e4bb76449b7d8a6287, type: 2}
+  Strong: {fileID: 11400000, guid: 50af17cddf24ed243bbd8213fe2ee181, type: 2}
+  Cooked: {fileID: 11400000, guid: a7ee3eccc8502d941aca3937bde8c808, type: 2}
+  Skins: {fileID: 11400000, guid: 6ac866e963a90134f90f6a7b51d1ef7c, type: 2}
+  Sweets: {fileID: 11400000, guid: be3ebc933cf23324ba2ca4fb83ed632e, type: 2}
+  Bubble: {fileID: 11400000, guid: 6ea7bdc00dd8c894c92c399589ea5a46, type: 2}
+  StrongBubble: {fileID: 11400000, guid: 208af5d6fd479e54fba80199b0fda244, type: 2}
+  TeaColor: {fileID: 2100000, guid: 64fe6f745ad480447a332a52b30d6234, type: 2}
+  MilkColor: {fileID: 2100000, guid: 6d22d375c62831d4abd5954cecb8dd9f, type: 2}
+  BlackPearl: {fileID: 2100000, guid: befba4f78afe74649a4dda450bfdac3c, type: 2}
+  Powder: {fileID: 2100000, guid: 526afeca2553b46409f4b21845c63b3f, type: 2}
+  IceTint: {fileID: 2100000, guid: 6ecbad6affb3f244a974f7f15807a6d9, type: 2}
+  Rice: {fileID: 11400000, guid: 88d2dd1b779ae314790ac67f0d9a6c7c, type: 2}
+  Steamed: {fileID: 11400000, guid: b2234bd0fb80cbc4089516814318ec32, type: 2}
+  Mochi: {fileID: 11400000, guid: af25b35f28b73644ab79e8ab6ab49425, type: 2}
+  Pearls: {fileID: 11400000, guid: 5719ff7e2974f9f47b153b7a1aedb18e, type: 2}
+  CupFill: {fileID: 4300000, guid: fe41834cad2b8dc4e92846634e573450, type: 2}
+  CupBeads: {fileID: 4300000, guid: 50684fa88d4608f43b5867219f3f6cde, type: 2}
+  CupIce: {fileID: 4300000, guid: 3bd4eb55e5345a446b57b5fcc225a1e8, type: 2}
+  Drizzle: {fileID: 4300000, guid: d76994eaddafaa7409cfc7444a9028c5, type: 2}
+  MochiTop: {fileID: 4300000, guid: f22a33563cd072649992a0062525af1e, type: 2}
+  Grains: {fileID: 4300000, guid: 88c152bb97f79f44ea94c8d5a9b15072, type: 2}
+  RoundDough: {fileID: 4300000, guid: 86b57b3d78b328d44bda521da78064f9, type: 2}
+  Beads: {fileID: 4300000, guid: efcce8d0e09b182418e968b816c1365b, type: 2}
+  Ropes:
+  - {fileID: 4300000, guid: 3a2165164ec65ce48b438942639b1f79, type: 2}
+  - {fileID: 4300000, guid: ab2c6cac3baf64e40aced4e93fef00c8, type: 2}
+  - {fileID: 4300000, guid: 1c726f53a5404d4409bff3189891dd48, type: 2}
+  - {fileID: 4300000, guid: e60dd99ec975b244d932667182e8f406, type: 2}
+  - {fileID: 4300000, guid: d7163a80dec01d64b8f4b88c1cfc194e, type: 2}
+  - {fileID: 4300000, guid: 8290999615bd4ef4abfa5c72a514b602, type: 2}
+  - {fileID: 4300000, guid: ed9b72cdb8e909642adff354dc06cd0b, type: 2}
+  Ivory: {fileID: 2100000, guid: 8d6f9c47afbb4f849a68ea328ba38720, type: 2}
+  PearlSkin: {fileID: 2100000, guid: 8ecec247526e1d340a699bf277998af3, type: 2}
+  Ball: {fileID: 1540098686105725490, guid: 8a8f84855d39c8b44af3471bb5b6d790, type: 3}
+  BeanCluster: {fileID: 4300000, guid: b7aa86a5115432e448c2cb254f2bc13e, type: 2}
+  Swirl: {fileID: 4300000, guid: efd4188b140616f458e0d7906b359e1f, type: 2}
+  BeanSkin: {fileID: 2100000, guid: 119c301b5db4789419a7c83161b1c674, type: 2}
+  BeanMark: {fileID: 2100000, guid: 6dfcb5cdfc8f7a94ba99f51b0898eebc, type: 2}
+  Paste: {fileID: 2100000, guid: 3fc983f578c4f4a44ad98c4442988774, type: 2}
+  Caramel: {fileID: 2100000, guid: 92d76f5cf8a0e8946b567701b28a6a6a, type: 2}

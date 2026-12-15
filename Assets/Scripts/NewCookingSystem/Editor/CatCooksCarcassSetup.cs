@@ -29,7 +29,7 @@ namespace CatCooks.Food
 
         // ───────────────────────── 1. ПРОДУКТЫ ─────────────────────────
 
-        [MenuItem(Root + "1. Продукты частей и стейков + настройки", priority = 20)]
+        [MenuItem("CatCooks/Кухня/Мясо/Новые туши/1. Продукты частей и стейков + настройки", priority = 20)]
         public static void MakeProducts()
         {
             var log = new StringBuilder();
@@ -139,10 +139,10 @@ namespace CatCooks.Food
 
         // ───────────────────────── 2/3. ТУШИ ─────────────────────────
 
-        [MenuItem(Root + "2. Свиная туша в сцену", priority = 21)]
+        [MenuItem("CatCooks/Кухня/Мясо/Новые туши/2. Свиная туша в сцену", priority = 21)]
         public static void MakePork() => MakeCarcass(MeatSpecies.Pork);
 
-        [MenuItem(Root + "3. Говяжья туша в сцену", priority = 22)]
+        [MenuItem("CatCooks/Кухня/Мясо/Новые туши/3. Говяжья туша в сцену", priority = 22)]
         public static void MakeBeef() => MakeCarcass(MeatSpecies.Beef);
 
         /// <summary>Меши всех частей вида — ассеты Assets/Models/Meat/Meat_*.asset (и в настройки).</summary>
@@ -298,7 +298,7 @@ namespace CatCooks.Food
 
         // ───────────────────────── 4. ЗАГОТОВКА КУСКА ─────────────────────────
 
-        [MenuItem(Root + "4. Заготовка общего куска MeatCut (сохрани префабом)", priority = 23)]
+        [MenuItem("CatCooks/Кухня/Мясо/Новые туши/4. Заготовка общего куска MeatCut (сохрани префабом)", priority = 23)]
         public static void MakeCutTemplate()
         {
             var log = new StringBuilder();
@@ -354,10 +354,10 @@ namespace CatCooks.Food
 
         // ───────────────────────── 5. ПОЛКА ─────────────────────────
 
-        [MenuItem(Root + "5а. Полка: все части свинины по отдельности", priority = 24)]
+        [MenuItem("CatCooks/Кухня/Мясо/Новые туши/5а. Полка: все части свинины по отдельности", priority = 24)]
         public static void ShelfPork() => Shelf(MeatSpecies.Pork);
 
-        [MenuItem(Root + "5б. Полка: все части говядины по отдельности", priority = 25)]
+        [MenuItem("CatCooks/Кухня/Мясо/Новые туши/5б. Полка: все части говядины по отдельности", priority = 25)]
         public static void ShelfBeef() => Shelf(MeatSpecies.Beef);
 
         private static void Shelf(MeatSpecies sp)
@@ -399,7 +399,7 @@ namespace CatCooks.Food
 
         // ───────────────────────── 6. СВЯЗАТЬ ─────────────────────────
 
-        [MenuItem(Root + "6. Связать префаб MeatCut, рёбра и кости с тушами", priority = 26)]
+        [MenuItem("CatCooks/Кухня/Мясо/Новые туши/6. Связать префаб MeatCut, рёбра и кости с тушами", priority = 26)]
         public static void Link()
         {
             var log = new StringBuilder();
@@ -436,7 +436,7 @@ namespace CatCooks.Food
 
         // ───────────────────────── 8. ОБНОВИТЬ ВСЕ ТУШИ (v28) ─────────────────────────
 
-        [MenuItem(Root + "8. Обновить ВСЕ туши: новые меши + части на места (сцена и префабы)", priority = 28)]
+        [MenuItem("CatCooks/Кухня/Мясо/Новые туши/8. Обновить ВСЕ туши: новые меши + части на места (сцена и префабы)", priority = 28)]
         public static void UpdateAll()
         {
             var log = new StringBuilder("ТУШИ → 8. Обновить всё\n");
@@ -494,7 +494,7 @@ namespace CatCooks.Food
             return n;
         }
 
-        [MenuItem(Root + "7. Проверить", priority = 27)]
+        [MenuItem("CatCooks/Кухня/Мясо/Новые туши/7. Проверить", priority = 27)]
         public static void Check()
         {
             var sb = new StringBuilder();

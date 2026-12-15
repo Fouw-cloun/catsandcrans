@@ -1,0 +1,51 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a84abaeba55425d47ae73643551a223e, type: 3}
+  m_Name: Preset_Set5_Vegetables
+  m_EditorClassIdentifier: Assembly-CSharp::CatCooks.Food.Supply.SupplyPreset
+  Title: "\u0417\u0430\u043F\u0435\u0447\u0451\u043D\u043D\u044B\u0435 \u043E\u0432\u043E\u0449\u0438"
+  Course: 0
+  IsDessert: 0
+  InMenu: 0
+  Portions: 12
+  ScaleTestByPlayers: 0
+  WholeBatches: 1
+  ExactBulkStock: 1
+  BaseServings: 12
+  ReservePercent: 0
+  LimitedStock: 1
+  Lines:
+  - Product: {fileID: 11400000, guid: 8e403ee76ba1d0f45bf63bc0059df9b1, type: 2}
+    Amount: 2
+    Unit: 0
+    Note: 
+  - Product: {fileID: 11400000, guid: 507aa0effe0ea4545af40432ea46cd28, type: 2}
+    Amount: 2
+    Unit: 0
+    Note: 
+  - Product: {fileID: 11400000, guid: 3bc84f0072731854cb3a487cc96d4592, type: 2}
+    Amount: 2
+    Unit: 0
+    Note: 
+  - Product: {fileID: 11400000, guid: de3700b0d60618d4088bf0bfcab0d2db, type: 2}
+    Amount: 2
+    Unit: 0
+    Note: 
+  - Product: {fileID: 11400000, guid: a1743821896a2cc46a0a7af1b11bef21, type: 2}
+    Amount: 1
+    Unit: 0
+    Note: 
+  - Product: {fileID: 11400000, guid: 2ede0d439b882e94f8ec1c731feab443, type: 2}
+    Amount: 2
+    Unit: 1
+    Note: 
+  Sides: []

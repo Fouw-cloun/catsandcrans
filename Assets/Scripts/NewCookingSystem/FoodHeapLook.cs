@@ -118,6 +118,12 @@ namespace CatCooks.Food
         /// <summary>Вид кучки для продукта в состоянии. Custom — оставить как настроено на кучке.</summary>
         public static FoodHeapRenderer.HeapPreset Resolve(ProductDef p, FoodState state)
         {
+            if(p && CoffeePrep.A)
+            {
+                var coffee=CoffeePrep.A;
+                if(p==coffee.Fine || p==coffee.Spice)return FoodHeapRenderer.HeapPreset.Powder;
+                if(p==coffee.Coarse)return FoodHeapRenderer.HeapPreset.GratedStrands;
+            }
             if (p != null && p.Title == GnocchiProduct.Title) return FoodHeapRenderer.HeapPreset.Gnocchi;   // рифлёные ньокки, а не кубики
             FoodSubstance sub = FoodSubstance.Of(p, state);                 // v18: профиль вещества важнее слов
             if (sub != null && sub.FallbackPreset != FoodHeapRenderer.HeapPreset.Custom) return sub.FallbackPreset;

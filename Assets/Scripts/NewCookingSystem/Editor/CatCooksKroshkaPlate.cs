@@ -16,7 +16,7 @@ namespace CatCooks.Food
     /// </summary>
     public static class CatCooksKroshkaPlate
     {
-        [MenuItem("CatCooks/Крошка-картошка/5. Тарелка: подача и звёзды (выдели тарелку или все в сцене)", priority = 364)]
+        [MenuItem("CatCooks/Блюда/Основные/Крошка-картошка/5. Тарелка: подача и звёзды (выдели тарелку или все в сцене)", priority = 364)]
         public static void Make()
         {
             var log = new StringBuilder("КРОШКА-КАРТОШКА → 5. Тарелка\n");

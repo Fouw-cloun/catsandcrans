@@ -17,7 +17,7 @@ public static class CCMiniExcavatorBig
 {
     private const float Target = 2f;
 
-    [MenuItem("CatCooks/Vehicle Workshop/06b Мини-экскаватор: увеличить ×2 + дисковая пила (горизонтальная)")]
+    [MenuItem("CatCooks/Техника/Мини-экскаватор/06b Мини-экскаватор: увеличить ×2 + дисковая пила (горизонтальная)")]
     public static void Run()
     {
         if (EditorApplication.isPlaying) { EditorUtility.DisplayDialog("Мини-экскаватор", "Выйди из Play Mode.", "OK"); return; }

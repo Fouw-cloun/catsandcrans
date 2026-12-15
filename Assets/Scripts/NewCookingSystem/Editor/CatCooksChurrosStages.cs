@@ -19,7 +19,7 @@ namespace CatCooks.Food
         internal const string PresetPath = PresetDir + "/Preset_Set2_Friture_ChurrosDough.asset";
         private const int TestBatches = 3;
 
-        [MenuItem("CatCooks/Чуррос/1б. Поставка для теста", false, 11)]
+        [MenuItem("CatCooks/Блюда/Чуррос/1б. Поставка для теста", false, 11)]
         private static void InstallDoughSupply()
         {
             try
@@ -42,7 +42,7 @@ namespace CatCooks.Food
             }
         }
 
-        [MenuItem(Menu, false, 10)]
+        [MenuItem("CatCooks/Блюда/Чуррос/1. Заварное тесто в кастрюле", false, 10)]
         private static void InstallDough()
         {
             try

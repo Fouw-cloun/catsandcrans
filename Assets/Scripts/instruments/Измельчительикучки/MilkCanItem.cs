@@ -267,6 +267,7 @@ namespace CatCooks.Food.Tools
         [ServerRpc(RequireOwnership = true)]
         private void CmdPour(bool on)
         {
+            if (!on) { _valid248 = 0f; _bucket248.Value = null; }
             _ownerWants = on;
             RecomputePour();
         }
@@ -363,6 +364,9 @@ namespace CatCooks.Food.Tools
         {
             base.ServerOnDrop(hand, tossDirection, force);
             _holderServer = null;
+            _valid248 = 0f;
+            _bucket248.Value = null;
+            _result248.Value = 0;
             _ownerWants = false;
             ReleaseHelper("бидон поставили");
             RecomputePour();
@@ -413,7 +417,7 @@ namespace CatCooks.Food.Tools
             float score=100f;
             foreach(var c in Cookware.All)
             {
-                if(!IsBucket248(c) || !c.IsSpawned || !c.isActiveAndEnabled || c.transform.up.y<.55f)continue;
+                if(!IsBucket248(c) || c.gameObject.scene != gameObject.scene || !c.IsSpawned || !c.isActiveAndEnabled || c.transform.up.y<.55f)continue;
                 Vector3 m=c.MouthPoint, delta=m-eye;
                 float along=Vector3.Dot(delta,aim);
                 if(!(along>.05f && along<=3.5f))continue;
@@ -475,12 +479,15 @@ namespace CatCooks.Food.Tools
 
         private void ServerPour()
         {
-            if(!_ownerWants || _holderServer==null || Time.time>_valid248)
+            if(!_ownerWants || _holderServer==null || _valid248<=0f || Time.time>_valid248)
             {
                 if(_bucket248.Value!=null)_bucket248.Value=null;
                 if(_ownerWants && _valid248>0 && Time.time>_valid248+.6f)
                 { _ownerWants=false;RecomputePour(); }
-                if(!_ownerWants || _holderServer==null){_result248.Value=0;_pourAcc=0;return;}
+                // Never fall back to a floor trace just because the next aim packet is late.
+                _result248.Value = (byte)(_ownerWants && _holderServer != null ? 9 : 0);
+                _pourAcc=0;
+                return;
             }
             if(!_pouring.Value || _tilt<_startTilt)return;
             if(_milk==null || _milk.Id==0){_result248.Value=5;return;}
@@ -516,6 +523,7 @@ namespace CatCooks.Food.Tools
                 }
             }
             if(!c.IsServerInitialized || c.Def==null){_result248.Value=6;return false;}
+            if(c.TryGetComponent(out PlovPot pot) && pot.Closed){_result248.Value=10;return false;}
             if(c.FreeSpace<1){_result248.Value=7;return false;}
             int accepted=c.ServerAddContent(_milk.Id,_milk.StartState,1,0,false);
             if(accepted!=1){_result248.Value=8;return false;}
@@ -542,6 +550,8 @@ namespace CatCooks.Food.Tools
                 case 6:return target+"Проверь Cookware и Def";
                 case 7:return target+"Тара полная";
                 case 8:return target+"Тара отклонила порцию";
+                case 9:return "Жду обновления прицела · расход остановлен";
+                case 10:return "Сними крышку казана";
                 default:return target+"Наклоняю бидон…";
             }
         }
@@ -656,7 +666,8 @@ namespace CatCooks.Food.Tools
             {
                 if (c == null) continue;
                 Vector3 m = c.MouthPoint;
-                if (point.y > m.y + 0.2f) continue;                                // струя упала выше тары — мимо
+                if (point.y > m.y + 0.2f || c.gameObject.scene != gameObject.scene ||
+                    point.y < (c.InsideVolume != null ? c.InsideVolume.bounds.min.y : m.y - _captureRadius) - .2f) continue;                                // струя упала выше тары — мимо
                 float d = new Vector2(m.x - point.x, m.z - point.z).magnitude;
                 if (d < bestD) { bestD = d; best = c; }
             }
@@ -669,7 +680,7 @@ namespace CatCooks.Food.Tools
 
         private void UpdateVisual()
         {
-            bool on = _pouring.Value && _tilt >= _startTilt && HasMilk && _milk!=null && _result248.Value!=4 && _result248.Value!=7 && _result248.Value!=6 && _result248.Value!=8;
+            bool on = _pouring.Value && _tilt >= _startTilt && HasMilk && _milk!=null && _result248.Value<=2;
             if (on && _ribbon == null) _ribbon = LiquidStreamRibbon.Create(transform);
             if (_ribbon == null) return;
 

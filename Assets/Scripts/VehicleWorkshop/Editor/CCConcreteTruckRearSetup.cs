@@ -7,7 +7,7 @@ using W = CCWorkshopEditor;
 
 public static class CCConcreteTruckRearSetup
 {
-    [MenuItem("CatCooks/Vehicle Workshop/03C Set up mixer levers and chute")]
+    [MenuItem("CatCooks/Техника/Бетоновоз/03C Set up mixer levers and chute")]
     public static void InstallSelected()
     {
         var selected = W.Selected();

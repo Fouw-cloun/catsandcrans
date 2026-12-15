@@ -23,7 +23,7 @@ namespace CatCooks.Food
         private const string ProductsDir = Root + "/Products";
         private const string RecipesDir = Root + "/Recipes";
 
-        [MenuItem("CatCooks/Еда/Создать полуфабрикаты и рецепты", priority = 12)]
+        [MenuItem("CatCooks/Архив/Первичная настройка/Создать полуфабрикаты и рецепты", priority = 12)]
         public static void CreateAll()
         {
             EnsureDir(RecipesDir);
@@ -115,7 +115,7 @@ namespace CatCooks.Food
         /// один случайно закольцованный рецепт подвесит подсказки намертво,
         /// а найти его вручную среди полутора сотен невозможно.
         /// </summary>
-        [MenuItem("CatCooks/Еда/Проверить рецепты", priority = 13)]
+        [MenuItem("CatCooks/Диагностика/Проверить рецепты", priority = 13)]
         public static void CheckRecipes()
         {
             List<FoodRecipeDef> all = LoadAll<FoodRecipeDef>();

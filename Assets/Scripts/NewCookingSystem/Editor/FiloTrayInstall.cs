@@ -7,7 +7,7 @@ namespace CatCooks.Food
 {
     internal static class FiloTrayInstall
     {
-        [MenuItem("CatCooks/Пахлава/1.1. Замес в корыте и подсказки")]
+        [MenuItem("CatCooks/Архив/Разовые установки/Пахлава/1.1. Замес в корыте и подсказки")]
         static void Run()
         {
             if(EditorApplication.isPlayingOrWillChangePlaymode){ Debug.LogWarning("Выйди из Play Mode");return; }

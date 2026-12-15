@@ -2028,7 +2028,7 @@ namespace CatCooks.Level
         }
 
         // ══════════════ МЕНЮ ══════════════
-        [MenuItem("CatCooks/Застройка/Дом из модулей (кубиками): поставить", priority = 961)]
+        [MenuItem("CatCooks/Мир/Застройка/Дом из модулей (кубиками): поставить", priority = 961)]
         public static void Place()
         {
             GameObject go = new GameObject("Cat House (Modules)");

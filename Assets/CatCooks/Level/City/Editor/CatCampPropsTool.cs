@@ -44,7 +44,7 @@ namespace CatCooks.Level
         private static readonly Color GreenL = new Color(0.40f, 0.85f, 0.40f);
         private static readonly Color BinC = new Color(0.30f, 0.58f, 0.36f);
 
-        [MenuItem("CatCooks/Застройка/Столовая и бытовки котов…", priority = 962)]
+        [MenuItem("CatCooks/Мир/Город/Столовая и бытовки котов…", priority = 962)]
         public static void Open()
         {
             CatCampPropsTool w = GetWindow<CatCampPropsTool>("Столовая и бытовки");

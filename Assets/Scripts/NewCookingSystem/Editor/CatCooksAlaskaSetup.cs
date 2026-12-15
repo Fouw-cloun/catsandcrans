@@ -14,7 +14,7 @@ namespace CatCooks.Food
     /// </summary>
     public static class CatCooksAlaskaSetup
     {
-        [MenuItem("CatCooks/Десерты/0. Аляска на глаз — переписать рецепты по соотношениям", priority = 99)]
+        [MenuItem("CatCooks/Архив/Аляска/0. Аляска на глаз — переписать рецепты по соотношениям", priority = 99)]
         public static void Rewrite()
         {
             var log = new StringBuilder();

@@ -18,10 +18,10 @@ namespace CatCooks.Food
         private const string Menu = "CatCooks/Фиш энд чипс/5. Картофельная решётка";
         private const string Root = "Assets/CatCooks/Food/Chips";
 
-        [MenuItem(Menu, true)]
+        [MenuItem("CatCooks/Блюда/Фиш энд чипс/5. Картофельная решётка", true)]
         private static bool CanInstall() => !EditorApplication.isPlayingOrWillChangePlaymode;
 
-        [MenuItem(Menu, false, 50)]
+        [MenuItem("CatCooks/Блюда/Фиш энд чипс/5. Картофельная решётка", false, 50)]
         private static void Install()
         {
             try
@@ -70,10 +70,10 @@ namespace CatCooks.Food
 
         private const string FinishMenu = "CatCooks/Фиш энд чипс/6. Картофель фри до подачи";
 
-        [MenuItem(FinishMenu, true)]
+        [MenuItem("CatCooks/Блюда/Фиш энд чипс/6. Картофель фри до подачи", true)]
         private static bool CanInstallFries() => CanInstall();
 
-        [MenuItem(FinishMenu, false, 60)]
+        [MenuItem("CatCooks/Блюда/Фиш энд чипс/6. Картофель фри до подачи", false, 60)]
         private static void InstallFries()
         {
             try

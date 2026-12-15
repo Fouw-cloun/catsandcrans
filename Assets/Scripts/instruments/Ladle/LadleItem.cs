@@ -94,9 +94,53 @@ namespace CatCooks.Food.Tools
             if (cw != null) _status = IsEmpty ? (HasLiquid(cw) ? "ЛКМ — зачерпнуть" : "тут нечего черпать (только жидкое)") : "ЛКМ — вылить в тару";
             else _status = IsEmpty ? "наведись на тару с жидкостью" : "ЛКМ — вылить на пол";
 
-            if (Input.GetMouseButtonDown(1)) Taste();
+            if(IsEmpty && cw!=null && cw.ViewCount>0 && FiloFinish.IsSyrup(cw.GetView(0).Product))
+                _status="ЛКМ · зачерпнуть сироп";
+            bool honey=!IsEmpty && FiloFinish.IsSyrup(_product.Value);
+            bool overForm=cw!=null && cw.TryGetComponent<BakeTray>(out var pan) && pan.Layers247!=0;
+            if(honey)_status=overForm ? "ПКМ или ЛКМ · полить пахлаву" : "ЛКМ · перелить в тару";
+            if(UiModal.AnyOpen)return;
+            if(!IsEmpty && CoffeePrep.IsCustard(_product.Value))
+            {
+                _status="Наведи на пустую формочку";
+                if(KroshkaOvenNests.AimCup(ray,ToolRay.Reach(_range),cam.transform.root,transform,
+                    out var rack,out int row,out int cup,out _))
+                {
+                    bool ok=rack.CanFill(row,cup);
+                    _status=$"Форма {cup+1} · "+(ok?"ЛКМ — налить крем":"уже заполнена");
+                    if(ok && Input.GetMouseButtonDown(0) && Time.time>=_next)
+                    {
+                        _next=Time.time+_interval;
+                        CmdCustard(ray.origin,ray.direction);
+                    }
+                }
+                return;
+            }
+            if(!IsEmpty && KroshkaOvenNests.All.Count>0 && ToolRay.Cast(cam,_range,transform,out var foilHit) &&
+               KroshkaOvenNests.Pick(foilHit.point,out var oven,out int slot) && oven.Bath(slot)>0)
+            {
+                _status="Водяная баня · ЛКМ — налить воду";
+                if(Input.GetMouseButtonDown(0) && Time.time>=_next)
+                {
+                    _next=Time.time+_interval;
+                    CmdBath(foilHit.point);
+                }
+                return;
+            }
+            if (Input.GetMouseButtonDown(1))
+            {
+                if(!honey)Taste();
+                else if(overForm && Time.time>=_next)
+                {
+                    _next=Time.time+_interval;
+                    CmdUse(target,point,ray.direction);
+                    return;
+                }
+            }
             if (Time.time < _next || !Input.GetMouseButtonDown(0)) return;
             _next = Time.time + _interval;
+            if(!IsEmpty && CoffeePrep.IsCustard(_product.Value))return;
+            if (cw == null && honey) return;
             if (cw == null) { point = FloorPoint(ray); target = null; }
             CmdUse(target, point, ray.direction);
         }
@@ -111,6 +155,19 @@ namespace CatCooks.Food.Tools
         private Cookware AimCookware(Ray ray, out NetworkObject target, out Vector3 point)
         {
             target = null; point = ray.origin + ray.direction * _range;
+            var cam=Camera.main;
+            if(cam!=null)
+            {
+                var special=FiloFinish.Aim(ray,ToolRay.Reach(_range),transform,cam.transform,out var dest);
+                if(special!=null && (CoffeeBrew.Locked(special) || AsianFinish.Serving(special)!=0 || (special.TryGetComponent<BakeTray>(out var tray) && tray.Layers247!=0) ||
+                   (special.ViewCount>0 && FiloFinish.IsSyrup(special.GetView(0).Product))))
+                {
+                    target=special.NetworkObject;
+                    point=special.InsideVolume is BoxCollider box && special.TryGetComponent<BakeTray>(out _)
+                        ? BakeTray.FiloAimPoint(box,ray,dest) : dest;
+                    return special;
+                }
+            }
             int n = Physics.RaycastNonAlloc(ray, _hits, _range, ~0, QueryTriggerInteraction.Collide);
             float best = float.MaxValue;
             Cookware found = null;
@@ -127,6 +184,7 @@ namespace CatCooks.Food.Tools
                 best = h.distance; found = cw; point = h.point;
                 target = cw.NetworkObject;
             }
+            if(found==null)target=null;
             return found;
         }
 
@@ -155,11 +213,39 @@ namespace CatCooks.Food.Tools
             return DominantLiquid(cw, out id, out st, out ck, out c);
         }
 
+        int ShownCapacity=>CoffeeBrew.Drink(_product.Value)?5:_capacity;
+        [ServerRpc]
+        private void CmdCustard(Vector3 from,Vector3 direction)
+        {
+            if(!ServerHolder || ServerHolder.HeldItem!=this || IsEmpty || !CoffeePrep.IsCustard(_product.Value) ||
+               !(Vector3.Distance(from,ServerHolder.transform.position)<3f) ||
+               FoodStateInfo.IsSpoiled((FoodState)_state.Value) || (FoodState)_state.Value==FoodState.Frozen ||
+               !KroshkaOvenNests.AimCup(new Ray(from,direction),ToolRay.Reach(_range),ServerHolder.transform,transform,
+                   out var oven,out int slot,out int cup,out var point) || oven.PourCustard(slot,cup)==0)return;
+            _count.Value--;
+            if(IsEmpty)_product.Value=0;
+            RpcFx(point,true,_color.Value);
+        }
+        [ServerRpc]
+        private void CmdBath(Vector3 point)
+        {
+            if(!ServerHolder || ServerHolder.HeldItem!=this || IsEmpty || !CoffeePrep.A || !CoffeePrep.A.Water ||
+                (FoodState)_state.Value==FoodState.Frozen || FoodStateInfo.IsSpoiled((FoodState)_state.Value) ||
+                !(Vector3.Distance(point,ServerHolder.transform.position)<_range+2f) ||
+                !KroshkaOvenNests.Pick(point,out var oven,out int slot))return;
+            int used=
+                _product.Value==CoffeePrep.A.Water.Id?oven.FillBath(slot,_count.Value):0;
+            if(used<=0)return;
+            _count.Value-=used;
+            if(IsEmpty)_product.Value=0;
+            RpcFx(point,true,_color.Value);
+        }
+
         private void Taste()
         {
             FoodDatabase db = FoodDatabase.Instance;
             ProductDef d = db != null && !IsEmpty ? db.Get(_product.Value) : null;
-            _tasteMsg = IsEmpty ? "Пусто — нечего пробовать" : $"Пробуешь: {(d != null ? d.Title : "что-то")} ({_count.Value}/{_capacity}). Дегустация скоро будет!";
+            _tasteMsg = IsEmpty ? "Пусто — нечего пробовать" : $"Пробуешь: {(d != null ? d.Title : "что-то")} ({_count.Value}/{ShownCapacity}). Дегустация скоро будет!";
             _tasteUntil = Time.time + 2.5f;
             if (_log) Debug.Log($"[Черпак] дегустация (заглушка): {_tasteMsg}", this);
         }
@@ -172,8 +258,9 @@ namespace CatCooks.Food.Tools
             {
                 FoodDatabase db = FoodDatabase.Instance;
                 ProductDef d = db != null && !IsEmpty ? db.Get(_product.Value) : null;
-                string load = IsEmpty ? "пусто" : $"{(d != null ? d.Title : "?")} {_count.Value}/{_capacity}";
-                GUI.Box(new Rect(Screen.width * 0.5f - 230f, Screen.height - 110f, 460f, 28f), $"Черпак: {load} · {_status} · ПКМ — попробовать", st);
+                string load = IsEmpty ? "пусто" : $"{(d != null ? d.Title : "?")} {_count.Value}/{ShownCapacity}";
+                string taste=!IsEmpty && FiloFinish.IsSyrup(_product.Value) ? "" : " · ПКМ — попробовать";
+                GUI.Box(new Rect(Screen.width * 0.5f - 300f, Screen.height - 110f, 600f, 28f), $"Черпак: {load} · {_status}{taste}", st);
             }
             if (Time.time < _tasteUntil)
                 GUI.Box(new Rect(Screen.width * 0.5f - 230f, Screen.height - 146f, 460f, 28f), _tasteMsg, st);
@@ -194,7 +281,8 @@ namespace CatCooks.Food.Tools
                 if (v.Count == 0 || v.Count <= count) continue;
                 bool liquid;
                 CookwareLiquidVisual.Role role;
-                if (lv != null && lv.TryGetRole(v.Product, out role))
+                if(CoffeePrep.IsCustard(v.Product) || CoffeeBrew.Drink(v.Product) || (AsianFinish.Dinner && v.Product==AsianFinish.A.Milk.Id && v.State!=FoodState.Frozen) || AsianFinish.Brewed(v.Product) || AsianPrep.IsSyrup(v.Product) || PastaProfile.IsTare(v.Product) || (Tonkotsu.Liquid(v.Product) && v.State==FoodState.Poured))liquid=true;
+                else if (lv != null && lv.TryGetRole(v.Product, out role))
                     liquid = role == CookwareLiquidVisual.Role.Liquid || role == CookwareLiquidVisual.Role.TopLayer;
                 else liquid = FoodHeapLook.IsLiquid(db != null ? db.Get(v.Product) : null, v.State);
                 if (!liquid) continue;
@@ -210,11 +298,51 @@ namespace CatCooks.Food.Tools
             if ((point - me).sqrMagnitude > (_range + 2f) * (_range + 2f)) return;
             Cookware cw = target != null ? CookwareLookup.Of(target, point) : null;
 
+            if(ServerHolder==null || ServerHolder.HeldItem!=this)return;
+            if(!IsEmpty && CoffeePrep.IsCustard(_product.Value))return;
+            if(IsEmpty && cw && (CoffeeBrew.Cup(cw) || (CoffeePrep.IsPot(cw) && cw.CountOf(CoffeePrep.A.Mix.Id)>0) || cw.Dish() || AsianFinish.Serving(cw)!=0 || cw.AsianInUse))return;
+            if(!IsEmpty && FiloFinish.IsSyrup(_product.Value))
+            {
+                if(cw==null || !cw.IsServerInitialized)return;
+                if(cw.TryGetComponent<BakeTray>(out var form))
+                {
+                    if(!(cw.InsideVolume is BoxCollider box))return;
+                    Vector3 pos=box.transform.InverseTransformPoint(point)-box.center;
+                    Vector2 uv=new Vector2(pos.x/box.size.x,pos.z/box.size.z);
+                    if(!(Mathf.Abs(uv.x)<=.59f && Mathf.Abs(uv.y)<=.59f))return;
+                    int used=FiloFinish.Pour(form,Count,uv);
+                    if(used>0)
+                    {
+                        _count.Value-=used;
+                        if(IsEmpty)_product.Value=0;
+                        RpcFx(point,true,_color.Value);
+                    }
+                    return;
+                }
+                if(!cw.IsEmpty && cw.CountOf(_product.Value)!=cw.TotalCount)return;
+            }
             if (cw != null && IsEmpty)
             {
+                var honey=new FiloFinish.Glaze();
+                if(honey.Read(cw))
+                {
+                    if(honey.Ready)
+                    {
+                        var product=FiloProducts.Get.Syrup;
+                        int amount=cw.ServerTake(product.Id,Mathf.Min(_capacity,honey.Doses));
+                        if(amount<=0)return;
+                        _product.Value=product.Id; _state.Value=(byte)FoodState.Poured;
+                        _cook.Value=100; _color.Value=product.BaseColor; _count.Value=amount;
+                        RpcFx(point,false,_color.Value);
+                        return;
+                    }
+                    if(honey.Balanced && cw.TryGetComponent<CookwareHeat>(out _))return;
+                }
                 ushort id; FoodState st; byte ck; int have;
                 if (!DominantLiquid(cw, out id, out st, out ck, out have)) { if (_log) Debug.Log("[Черпак] в таре нет жидкого — черпаю только жидкости", this); return; }
-                int took = cw.ServerTake(id, Mathf.Min(_capacity, have));
+                int limit=CoffeePrep.IsCustard(id)?Mathf.Min(4,_capacity):CoffeeBrew.Drink(id)?5:(AsianFinish.Brewed(id) || AsianPrep.IsSyrup(id) || PastaProfile.IsTare(id))?1:
+                    AsianFinish.Dinner && id==AsianFinish.A.Milk.Id?Mathf.Min(3,_capacity):Tonkotsu.Liquid(id) ? Mathf.Min(_capacity,Tonkotsu.Serving) : _capacity;
+                int took = cw.ServerTake(id, Mathf.Min(limit, have));
                 if (took <= 0) return;
                 CookwareLiquidVisual lv = cw.GetComponentInChildren<CookwareLiquidVisual>();
                 _product.Value = id; _state.Value = (byte)st; _cook.Value = ck; _count.Value = took;

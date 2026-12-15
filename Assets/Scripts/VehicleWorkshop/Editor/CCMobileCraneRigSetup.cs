@@ -14,7 +14,7 @@ public static class CCMobileCraneRigSetup
     const string Menu="CatCooks/Vehicle Workshop/09 Собрать автокран на месте выбранного";
     static readonly string[] Tires={"fortire left","fortire right","tire.001","tire.002","tire.003","tire.004"};
 
-    [MenuItem(Menu)]
+    [MenuItem("CatCooks/Техника/Автокран/09 Собрать автокран на месте выбранного")]
     static void Install()
     {
         var pick=Selection.activeTransform;
@@ -171,7 +171,7 @@ public static class CCMobileCraneRigSetup
         ConfigureControls(drive);
     }
 
-    [MenuItem("CatCooks/Vehicle Workshop/09B Обновить рычаги и телескоп выбранного крана")]
+    [MenuItem("CatCooks/Техника/Автокран/09B Обновить рычаги и телескоп выбранного крана")]
     static void UpdateControls()
     {
         var selected=Selection.activeTransform;

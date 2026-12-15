@@ -62,7 +62,7 @@ public class CatCooksSkylineGenerator : EditorWindow
     };
     static readonly string[] HeroColors = { "#4E8FA8", "#B8734A", "#D9C08A", "#6E9A9A" };
 
-    [MenuItem("CatCooks/Город/Генератор города (средний + дальний)")]
+    [MenuItem("CatCooks/Мир/Город/Генератор города (средний + дальний)")]
     static void Open() => GetWindow<CatCooksSkylineGenerator>("Skyline");
 
     void OnGUI()

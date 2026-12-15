@@ -12,11 +12,11 @@ namespace CatCooks.Food
         public FiloStack(int n){layer=n&7;offcuts=(n>>3)&255;edges=(n>>11)&15;cover=(n>>15)&63;cut=(n>>21)&3;}
         public int Code=>layer|(offcuts<<3)|(edges<<11)|(cover<<15)|(cut<<21);
         public bool Accept=>layer<4 && offcuts==0 && (layer==0 || (edges==15 && cover==63));
-        public string Hint=>layer==0?"Положи лист в форму · G":
-          edges!=15?"F + мастерок или шпатель · обведи четыре края":
+        public string Hint=>layer==0?"Положи лист в форму · ЛКМ":
+          edges!=15?"Зажми ЛКМ · веди пустым мастерком вдоль краёв":
           offcuts>0?"F пустой рукой · забери обрезки ("+offcuts+") и раскатай снова":
-          layer==4?(cut==3?"Ромбы нарезаны · готово к выпечке":"Пила + F · "+(cut==0?"первый":"второй")+" ряд диагоналей"):
-          cover==63?"Накрой следующим листом · G":cover==0?"F · мастерок с ореховой начинкой":"Удерживай F и проведи мастерком по светлым участкам";
+          layer==4?(cut==3?"Готово к выпечке":"Пила · ЛКМ по светлой линии · ручной пили вперёд-назад"):
+          cover==63?"Накрой следующим листом · ЛКМ":cover==0?"Мастерок с пастой · зажми ЛКМ и размажь":"ЛКМ · размажь пасту по листу";
     }
 
     public static class FiloLayers
@@ -26,9 +26,6 @@ namespace CatCooks.Food
         {
             get{if(prefab==null)prefab=Resources.Load<GameObject>("Baklava/FiloLift")?.GetComponent<FiloLift>();return prefab;}
         }
-        static bool Hammer(string n)=>n.Contains("Hammer") || n.Contains("Sledge") || n.Contains("Molotok");
-        static bool Saw(string n)=>n.Contains("Chainsaw") || n.Contains("SawItem");
-        static bool Trim(InteractableItem i)=>i is ScoopItem || i is DoughSpatulaItem;
         static bool Inside(Cookware c,out BoxCollider box)
         {
             box=c.InsideVolume as BoxCollider;
@@ -38,8 +35,8 @@ namespace CatCooks.Food
         public static bool Place(BakeTray pan,FiloLift lift,PlayerInteractor owner)
         {
             if(pan==null || !pan.IsServerInitialized || !(pan is IFiloPan state) || pan.State!=BakeTray.TrayState.Empty ||
-                lift==null || !lift.IsServerInitialized || !pan.TryGetComponent<Cookware>(out var c) || c.TotalCount!=0 ||
-                !Inside(c,out _) || (owner==null?lift.IsHeldNet:owner.Hand.HeldItem!=lift))return false;
+                owner==null || lift==null || !lift.IsServerInitialized || !pan.TryGetComponent<Cookware>(out var c) || c.TotalCount!=0 ||
+                !Inside(c,out _) || owner.Hand.HeldItem!=lift)return false;
             if(FiloFinish.Active(state.Layers247))return false;
             var s=new FiloStack(state.Layers247);
             int n=lift.Portions.Value, left=4-s.layer;
@@ -48,7 +45,8 @@ namespace CatCooks.Food
             s.offcuts=n-(n+left-1)/left;
             s.layer++;s.edges=s.cover=s.cut=0;
             lift.Portions.Value=0;
-            if(owner!=null)owner.Hand.ServerDrop(Vector3.zero);
+            owner.Hand.ServerDrop(Vector3.zero);
+            pan.FiloPaint=0;
             state.Layers247=s.Code;
             lift.NetworkObject.Despawn();
             return true;
@@ -65,13 +63,13 @@ namespace CatCooks.Food
             roll.Amount247=0;
             sheet.NetworkObject.Despawn();
         }
-        struct Nuts
+        internal struct Nuts
         {
             public ushort walnut,pist,butter;
             public int w,p,b,m;
             public bool Read(Cookware c)
             {
-                if(FoodDatabase.Instance==null || Art==null || Art.Filling==null)return false;
+                if(c.ViewCount==0 || FoodDatabase.Instance==null || Art==null || Art.Filling==null)return false;
                 for(int i=0;i<c.ViewCount;i++)
                 {
                     var v=c.GetView(i);
@@ -90,11 +88,17 @@ namespace CatCooks.Food
             public int Batches=>Mathf.Min(w/3,p/3,b);
             public void Crush(Cookware c)
             {
-                int k=Batches;if(k<=0 || !c.IsServerInitialized)return;
+                int k=Batches;if(k<=0 || c.Def==null || !c.IsServerInitialized)return;
                 if(c.CountOf(walnut)<3*k || c.CountOf(pist)<3*k || c.CountOf(butter)<k)return;
                 c.ServerTake(walnut,3*k);c.ServerTake(pist,3*k);c.ServerTake(butter,k);
                 c.ServerAddPinch(Art.Filling.Id,FoodState.Raw,k);
             }
+        }
+        internal static int FiloCount(ulong bits)
+        {
+            int n=0;
+            while(bits!=0){bits&=bits-1; n++;}
+            return n;
         }
         static string hint;
         static float until;
@@ -106,14 +110,13 @@ namespace CatCooks.Food
             GUI.Box(new Rect((Screen.width-w)/2,Screen.height*.72f,w,46),hint);
         }
         // Query on owner, then repeat against the authoritative scene on the server.
-        public static bool Act(PlayerInteractor player,Vector3 from,Vector3 aim,bool server,bool drop,bool repeat)
+        public static bool Act(PlayerInteractor player,Vector3 from,Vector3 aim,bool server,bool placing)
         {
             if(player==null || player.Hand==null || (server && !player.IsServerInitialized) ||
                 !((from-player.transform.position).sqrMagnitude<9 && aim.sqrMagnitude>.9f && aim.sqrMagnitude<1.1f))return false;
             var held=player.Hand.HeldItem;
-            if(drop && !(held is FiloLift))return false;
-            if(repeat && !Trim(held))return false;
-            string name=held!=null?held.GetType().Name:"";
+            if(held!=null && !(held is FiloLift))return false;
+            if(server && placing!=(held is FiloLift))return false;
             var ray=new Ray(from,aim.normalized);
             float max=player.Reach;
             Transform blocker=null;
@@ -141,35 +144,38 @@ namespace CatCooks.Food
                     return true;
                 }
             }
-            Cookware vessel=null;Vector2 uv=default;
+            Cookware vessel=null;
             float best=player.Reach;
             foreach(var c in Cookware.All)
             {
                 if(c==null || !Inside(c,out var b))continue;
-                if(!c.IsBankaTray && !c.TryGetComponent<BakeTray>(out _) &&
-                   !c.TryGetComponent<DessertPlate>(out _) && !(held is ScoopItem && c.TryGetComponent<CookwareHeat>(out _)))continue;
+                if(!c.TryGetComponent<BakeTray>(out _))continue;
                 var t=b.transform;
                 if(Vector3.Dot(ray.direction,t.up)>=0 || !new Plane(t.up,t.TransformPoint(b.center)).Raycast(ray,out float d) || d>best)continue;
                 if(d>max+.025f && blocker!=null && !blocker.IsChildOf(c.transform))continue;
                 var a=t.InverseTransformPoint(ray.GetPoint(d))-b.center;
                 var u=new Vector2(a.x/b.size.x,a.z/b.size.z);
                 if(Mathf.Abs(u.x)>.57f || Mathf.Abs(u.y)>.57f)continue;
-                vessel=c;best=d;uv=u;
+                vessel=c;best=d;
             }
             if(vessel==null && blocker!=null)vessel=blocker.GetComponentInParent<Cookware>();
             if(vessel==null)return false;
-            if(FiloFinish.Other(vessel,held,server,repeat))return true;
+
             if(vessel.TryGetComponent<BakeTray>(out var pan) && pan is IFiloPan board)
             {
-                if(FiloFinish.Active(board.Layers247))return FiloFinish.PanAction(pan,board,held,uv,server,repeat);
+                if(FiloFinish.Active(board.Layers247))return false;
                 var s=new FiloStack(board.Layers247);
                 if(s.layer==0 && !(held is FiloLift))return false;
+                if(pan.IsHeldNet || pan.State!=BakeTray.TrayState.Empty || vessel.TotalCount!=0)
+                {
+                    if(!server)Say("Пахлава · поставь пустую форму на стол");
+                    return held is FiloLift;
+                }
                 if(!server)
                 {
                     string action=s.Hint;
-                    if(s.edges!=15 && s.layer!=0 && held is ScoopItem dirty && !dirty.IsEmpty)
-                        action="Для обрезки нужен пустой мастерок или шпатель";
-                    if(held is FiloLift && vessel.TotalCount!=0)action="Сначала опустоши форму";
+                    if(s.layer>0 && s.edges!=15)action+=" · "+FiloCount(pan.FiloPaint)+"/48";
+                    else if(s.cover>0 && s.cover!=63)action+=" · "+(FiloCount(pan.FiloPaint)*100/64)+"%";
                     Say("Пахлава · лист "+s.layer+"/4\n"+action);
                 }
                 if(held is FiloLift flat)
@@ -184,34 +190,7 @@ namespace CatCooks.Food
                     {s.offcuts=0;board.Layers247=s.Code;}
                     return true;
                 }
-                if(!Trim(held) && !Saw(name))return false;
-                if(!server)return true;
-                if(s.edges!=15 && Trim(held))
-                {
-                    if(held is ScoopItem loaded && !loaded.IsEmpty)return true;
-                    if(uv.x<-.27f)s.edges|=1;if(uv.x>.27f)s.edges|=2;
-                    if(uv.y<-.27f)s.edges|=4;if(uv.y>.27f)s.edges|=8;
-                }
-                else if(s.edges==15 && s.offcuts==0 && s.layer<4 && held is IFiloLoad scoop && s.cover!=63)
-                {
-                    if(s.cover==0 && (Art==null || !scoop.Spend247(Art.Filling.Id)))return true;
-                    int col=Mathf.Clamp(Mathf.FloorToInt((uv.x+.5f)*3),0,2);
-                    s.cover|=1<<(col+(uv.y<0?0:3));
-                }
-                else if(s.layer==4 && s.edges==15 && Saw(name) && !repeat)s.cut=s.cut==0?1:3;
-                board.Layers247=s.Code;
-                return true;
-            }
-            if(!vessel.IsBankaTray || repeat || drop)return false;
-            var nuts=new Nuts();
-            if(!nuts.Read(vessel))return false;
-            if(!server)Say("Начинка · грецкий "+nuts.w+" · фисташка "+nuts.p+" · масло "+nuts.b+" · готово "+nuts.m+
-                "\n3 + 3 + 1 · молоток + F — раздробить · мастерок + F — взять слой");
-            if(Hammer(name)){if(server)nuts.Crush(vessel);return true;}
-            if(held is IFiloLoad tool && nuts.m>0)
-            {
-                if(server && vessel.CountOf(Art.Filling.Id)>0 && tool.Fill247(Art.Filling.Id))vessel.ServerTake(Art.Filling.Id,1);
-                return true;
+                return false;
             }
             return false;
         }

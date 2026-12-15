@@ -18,7 +18,7 @@ namespace CatCooks.Level
         public const string Folder = "Assets/Generated/City";
         public const string MapPath = Folder + "/CC_CityHeightMap.asset";
 
-        [MenuItem("CatCooks/Застройка/Город: оптимизация и красота — всё сразу", priority = 970)]
+        [MenuItem("CatCooks/Мир/Оптимизация/Город: оптимизация и красота — всё сразу", priority = 970)]
         public static void All()
         {
             BakeHeightMap();
@@ -29,7 +29,7 @@ namespace CatCooks.Level
         }
 
         // ══ 1. карта высот ══
-        [MenuItem("CatCooks/Застройка/Город: тени — запечь карту высот (тени домов и затенение)", priority = 971)]
+        [MenuItem("CatCooks/Мир/Оптимизация/Город: тени — запечь карту высот (тени домов и затенение)", priority = 971)]
         public static void BakeHeightMap()
         {
             List<Renderer> rs = CityRenderers(true);
@@ -160,7 +160,7 @@ namespace CatCooks.Level
         }
 
         // ══ 2. окклюзия и инстансинг ══
-        [MenuItem("CatCooks/Застройка/Город: дома — окклюзия и инстансинг", priority = 972)]
+        [MenuItem("CatCooks/Мир/Оптимизация/Город: дома — окклюзия и инстансинг", priority = 972)]
         public static void StaticAndInstancing()
         {
             List<Renderer> rs = CityRenderers(false);
@@ -185,7 +185,7 @@ namespace CatCooks.Level
         }
 
         // ══ 3. URP ══
-        [MenuItem("CatCooks/Застройка/Город: URP — тени и GPU Resident Drawer", priority = 973)]
+        [MenuItem("CatCooks/Мир/Оптимизация/Город: URP — тени и GPU Resident Drawer", priority = 973)]
         public static void SetupUrp()
         {
             UniversalRenderPipelineAsset urp = GraphicsSettings.currentRenderPipeline as UniversalRenderPipelineAsset;
@@ -217,7 +217,7 @@ namespace CatCooks.Level
         }
 
         // ══ 5. тени: проверить и включить ══
-        [MenuItem("CatCooks/Застройка/Город: тени — проверить и включить (ближние слои)", priority = 974)]
+        [MenuItem("CatCooks/Мир/Оптимизация/Город: тени — проверить и включить (ближние слои)", priority = 974)]
         public static void FixShadows()
         {
             System.Text.StringBuilder rep = new System.Text.StringBuilder("[Город] тени — проверка:");

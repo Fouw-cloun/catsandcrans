@@ -43,7 +43,7 @@ public static class CCMobileCraneWinchSetup
         return go.transform;
     }
 
-    [MenuItem(Menu)]
+    [MenuItem("CatCooks/Техника/Автокран/09C Установить крюк и лебёдку")]
     private static void Install()
     {
         var selected = Selection.activeTransform;

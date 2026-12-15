@@ -47,20 +47,21 @@ public class PlayerInteractor : NetworkBehaviour
     // CatCooks filo 247
     private float _nextFilo247;
     [FishNet.Object.ServerRpc]
-    private void CmdLayers247(UnityEngine.Vector3 from,UnityEngine.Vector3 aim,bool drop,bool repeat)
+    private void CmdLayers247(UnityEngine.Vector3 from,UnityEngine.Vector3 aim,bool placing)
     {
-        CatCooks.Food.FiloLayers.Act(this,from,aim,true,drop,repeat);
+        CatCooks.Food.FiloLayers.Act(this,from,aim,true,placing);
     }
     private bool ReadLayers247()
     {
-        bool f=Input.GetKeyDown(KeyCode.F),g=Input.GetKeyDown(KeyCode.G);
-        if(!f && !g && Time.unscaledTime<_nextFilo247)return false;
+        bool placing=_hand.HeldItem is CatCooks.Food.FiloLift;
+        if(_hand.HasItem && !placing)return false;
+        bool use=placing ? Input.GetMouseButtonDown(0) : Input.GetKeyDown(KeyCode.F);
+        if(!use && Time.unscaledTime<_nextFilo247)return false;
         _nextFilo247=Time.unscaledTime+.085f;
-        bool repeat=!f && !g && Input.GetKey(KeyCode.F);
         var origin247=AimOrigin;
-        if(!CatCooks.Food.FiloLayers.Act(this,origin247.position,origin247.forward,false,g,repeat))return false;
-        if(f || g || repeat)CmdLayers247(origin247.position,origin247.forward,g,repeat);
-        return f || g || repeat;
+        if(!CatCooks.Food.FiloLayers.Act(this,origin247.position,origin247.forward,false,placing))return false;
+        if(use)CmdLayers247(origin247.position,origin247.forward,placing);
+        return use;
     }
 
     [Header("Прицел")]
@@ -124,9 +125,15 @@ public class PlayerInteractor : NetworkBehaviour
         }
 
         if (Input.GetKeyDown(KeyCode.R) && TryBurstPipe()) return;
+        if(Input.GetKeyDown(KeyCode.F) && !_hand.HasItem && TryPressPickup(AimOrigin.position,AimOrigin.forward,false))
+        {
+            CmdPressPickup(AimOrigin.position,AimOrigin.forward);
+            return;
+        }
         if(ReadLayers247())return;
         if (Input.GetKeyDown(KeyCode.F)) TryInteract();
         if (Input.GetKeyDown(KeyCode.G)) TryDrop();
+        if(ReadCoffee()){_charging=false;return;}
 
         // v36: предмет сам читает мышь (лепка котлеты в лапах) — не бросать и не применять
         if (_hand.HasItem && _hand.HeldItem.CapturesMouse) { _charging = false; return; }
@@ -165,6 +172,30 @@ public class PlayerInteractor : NetworkBehaviour
     private void CmdFilo246(FishNet.Object.NetworkObject tray, UnityEngine.Vector3 from, UnityEngine.Vector3 aim)
     {
         CatCooks.Food.FiloHand.Give(this,tray,from,aim);
+    }
+
+    [ServerRpc]
+    private void CmdPressPickup(Vector3 origin,Vector3 direction)
+    {
+        if(!_hand || _hand.HasItem || (origin-transform.position).sqrMagnitude>16f)return;
+        TryPressPickup(origin,direction,true);
+    }
+
+    // Use the same solid hit as the dough prompt, ignoring the tray receive trigger.
+    private bool TryPressPickup(Vector3 origin,Vector3 direction,bool server)
+    {
+        if(!CodAssets.Aim(new Ray(origin,direction),transform,Mathf.Max(Reach,6f),out var hit))return false;
+        var dough=hit.collider.GetComponentInParent<PastaSheet>();
+        if(dough && dough.Profile && dough.Profile.DirectPress && !dough.Scraps)
+        {
+            if(server && dough.IsSpawned && !dough.ServerHolder && !dough.IsHeldNet && dough.CanPickup)
+                _hand.ServerTryHold(dough);
+            return true;
+        }
+        var press=hit.collider.GetComponentInParent<PastaPress>();
+        if(!press || !press.CanReturn)return false;
+        if(server)press.ReturnBall(_hand);
+        return true;
     }
 
     private void TryInteract()
@@ -573,10 +604,130 @@ public class PlayerInteractor : NetworkBehaviour
         if (_serverValve!=null && expected==_serverValve.nut) EndPipeFocus();
     }
 
+    CoffeeBrew heldLift;
+    float nextLift;
+    int coffeeDepth=2;
+    bool CoffeeHit(Vector3 from,Vector3 dir,out RaycastHit hit)
+    {
+        hit=default;
+        float nearest=Reach+.01f;
+        var item=_hand.HeldItem;
+        foreach(var h in Physics.RaycastAll(from,dir,Reach,~0,QueryTriggerInteraction.Collide))
+        {
+            var tr=h.collider.transform;
+            if(h.distance>=nearest || tr.IsChildOf(transform) || (item && tr.IsChildOf(item.transform)))continue;
+            if(h.collider.isTrigger && !tr.GetComponentInParent<Cookware>())continue;
+            if(h.collider.isTrigger && tr.GetComponentInParent<CoffeeSandBed>())continue;
+            nearest=h.distance;hit=h;
+        }
+        return hit.collider!=null;
+    }
+    [ServerRpc]
+    void CmdPlateBrulee(Vector3 from,Vector3 dir)
+    {
+        if(!_hand || !_hand.HeldItem || !_hand.HeldItem.TryGetComponent<Cookware>(out var plate) ||
+           !(Vector3.Distance(from,transform.position)<3f))return;
+        if(KroshkaOvenNests.AimCup(new Ray(from,dir),Reach,transform,plate.transform,out var oven,
+            out int row,out int cup,out _))oven.Plate(row,cup,plate);
+    }
+
+    float nextVegetableCut;
+    [ServerRpc]
+    void CmdVegetableAction(Vector3 from,Vector3 direction)
+    {
+        if(!_hand || !_hand.HeldItem || !(Vector3.Distance(from,transform.position)<3f))return;
+        var held=_hand.HeldItem;
+        if(KroshkaOvenNests.AimVeg(new Ray(from,direction),Reach,transform,held.transform,
+            false,out var rack,out int slot))rack.VegAction(_hand,slot);
+    }
+
+    bool ReadCoffee()
+    {
+        if(!_hand)return false;
+        bool left=Input.GetMouseButton(0),right=Input.GetMouseButtonDown(1);
+        int wheel=System.Math.Sign(Input.mouseScrollDelta.y);
+        var item=_hand.HeldItem;
+        if(heldLift && (!left || item || !heldLift.Docked))
+        {
+            CmdLiftCoffee(heldLift.NetworkObject,false,0);heldLift=null;
+        }
+        if(item)
+        {
+            if(left && CoffeePrep.VegAvailable &&
+               (item is ISawTool ||
+                (item.TryGetComponent<Cookware>(out var serving) && AsianFinish.Dish(serving))) &&
+               KroshkaOvenNests.AimVeg(new Ray(AimOrigin.position,AimOrigin.forward),Reach,transform,item.transform,
+                   false,out _,out _))
+            {
+                if(item is ISawTool)
+                {
+                    if(Time.time>=nextVegetableCut){nextVegetableCut=Time.time+.1f;CmdVegetableAction(AimOrigin.position,AimOrigin.forward);}
+                }
+                else if(Input.GetMouseButtonDown(0))CmdVegetableAction(AimOrigin.position,AimOrigin.forward);
+                return true;
+            }
+            if(left && item.TryGetComponent<Cookware>(out var dish) && AsianFinish.Dish(dish) &&
+               KroshkaOvenNests.AimCup(new Ray(AimOrigin.position,AimOrigin.forward),Reach,transform,item.transform,
+                   out _,out _,out _,out _))
+            {
+                if(Input.GetMouseButtonDown(0))CmdPlateBrulee(AimOrigin.position,AimOrigin.forward);
+                return true;
+            }
+            if(!item.TryGetComponent<CoffeeBrew>(out _))return false;
+            coffeeDepth=Mathf.Clamp(coffeeDepth+wheel,0,3);
+            if(Input.GetMouseButtonDown(0) || right)
+                CmdPlaceCoffee(AimOrigin.position,AimOrigin.forward,coffeeDepth,right);
+            return true;
+        }
+        if(!left && wheel==0)return false;
+        if(!heldLift)
+        {
+            if(!CoffeeHit(AimOrigin.position,AimOrigin.forward,out var contact))return false;
+            var target=contact.collider.GetComponentInParent<CoffeeBrew>();
+            if(!target || !target.Docked)return false;
+            if(!left){CmdLiftCoffee(target.NetworkObject,false,wheel);return true;}
+            heldLift=target;nextLift=0;
+        }
+        if(Time.time>=nextLift || wheel!=0)
+        {
+            nextLift=Time.time+.1f;
+            CmdLiftCoffee(heldLift.NetworkObject,true,wheel);
+        }
+        return true;
+    }
+
+    [ServerRpc]
+    void CmdLiftCoffee(NetworkObject target,bool lift,int wheel)
+    {
+        if(!target || !_hand || _hand.HasItem || !target.TryGetComponent<CoffeeBrew>(out var brew))return;
+        if(Vector3.Distance(transform.position,brew.transform.position)>Reach+2.5f)return;
+        brew.Control(_hand,lift,wheel);
+    }
+
+    [ServerRpc]
+    void CmdPlaceCoffee(Vector3 from,Vector3 dir,int level,bool pour)
+    {
+        if(!_hand || !_hand.HeldItem || !_hand.HeldItem.TryGetComponent<CoffeeBrew>(out var brew) ||
+           !(Vector3.Distance(from,transform.position)<3f) || !(Mathf.Abs(dir.sqrMagnitude-1)<.05f) ||
+           !CoffeeHit(from,dir,out var h))return;
+        var tr=h.collider.transform;
+        if(pour){brew.Pour(_hand,tr.GetComponentInParent<Cookware>());return;}
+        var sand=tr.GetComponentInParent<CoffeeSandBed>();
+        if(!sand)
+            foreach(var vessel in Cookware.All)
+                if(vessel && vessel.TryGetComponent<CoffeeSandBed>(out var candidate) && candidate.Surface==tr)
+                {sand=candidate;break;}
+        if(sand && tr==sand.Surface && Vector3.Dot(h.normal,tr.up)>.7f)brew.Place(_hand,sand,h.point,level);
+    }
+
     private void OnGUI()
     {
         if(IsOwner && !UiModal.AnyOpen)CatCooks.Food.FiloLayers.Gui();
         if (!IsOwner || UiModal.AnyOpen) return;
+        if(heldLift && heldLift.Docked)
+            GUI.Box(new Rect(Screen.width*.5f-270,Screen.height*.70f,540,48),heldLift.Status());
+        if(_hand && _hand.HeldItem && _hand.HeldItem.TryGetComponent<CoffeeBrew>(out _))
+            GUI.Box(new Rect(Screen.width*.5f-270,Screen.height*.72f,540,28),$"ЛКМ на песок · колесо — глубина {coffeeDepth}/3 · ПКМ в кружку");
         if (!string.IsNullOrEmpty(_breadRackHint) && Time.unscaledTime < _breadRackHintUntil)
             GUI.Box(new Rect(Screen.width * 0.5f - 215f, Screen.height * 0.78f, 430f, 26f), _breadRackHint);
         if (_pipeNut.Value==null) return;

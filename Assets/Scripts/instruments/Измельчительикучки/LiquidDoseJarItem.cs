@@ -128,9 +128,48 @@ namespace CatCooks.Food.Tools
             if (!_pouring.Value) _aimCw = AimCookware();
             if (Input.GetMouseButtonDown(1) && !_pouring.Value)
             {
+                var cam=Camera.main;
+                if(cam && !UiModal.AnyOpen && CoffeePrep.VegAvailable && _product==CoffeePrep.A.VegHoney &&
+                    KroshkaOvenNests.AimVeg(new Ray(cam.transform.position,cam.transform.forward),ToolRay.Reach(_reach),
+                        cam.transform.root,transform,false,out _,out _))
+                {
+                    CmdVegetableHoney(cam.transform.position,cam.transform.forward);
+                    return;
+                }
                 _doseCw = _aimCw;
                 CmdDose(_doseCw != null ? _doseCw.NetworkObject : null);
             }
+        }
+
+        [ServerRpc(RequireOwnership=true)]
+        void CmdVegetableHoney(Vector3 from,Vector3 dir)
+        {
+            if(!ServerHolder || ServerHolder.HeldItem!=this || !HasLiquid || _pouring.Value || !CoffeePrep.VegAvailable ||
+                _product!=CoffeePrep.A.VegHoney || (_sealedCan!=null && !_sealedCan.CanPour) ||
+                !(Vector3.Distance(from,ServerHolder.transform.position)<3f))return;
+            if(KroshkaOvenNests.AimVeg(new Ray(from,dir),ToolRay.Reach(_reach),ServerHolder.transform,transform,
+                false,out var rack,out int slot) && rack.AddHoney(slot))
+            {
+                if(!_infinite)_left.Value--;
+                RpcHoneyStream(rack.VegetableCentre(slot));
+            }
+        }
+        [ObserversRpc]
+        void RpcHoneyStream(Vector3 end)
+        {
+            if(!CoffeePrep.A || !CoffeePrep.A.VegGlaze)return;
+            var stream=new GameObject("Мёд").AddComponent<LineRenderer>();
+            stream.sharedMaterial=CoffeePrep.A.VegGlaze;stream.startWidth=.034f;stream.endWidth=.02f;
+            stream.positionCount=13;
+            Vector3 start=Spout.position;
+            for(int j=0;j<=12;j++)
+            {
+                float u=j/12f;
+                Vector3 p=Vector3.Lerp(start,end,u);
+                p.y=Mathf.Lerp(start.y,end.y,u*u);
+                stream.SetPosition(j,p);
+            }
+            Destroy(stream.gameObject,.38f);
         }
 
         private bool IsCodSauce => _product != null && _product.Id == CodAssets.Get?.Sauce?.Id;
@@ -193,7 +232,28 @@ namespace CatCooks.Food.Tools
                 int dose = fillsCodPan ? Mathf.Min(vessel.FreeSpace, FoodUnits.Bucket) : _portionsPerDose;
                 int taken = _infinite ? dose : Mathf.Min(dose, _left.Value);
                 bool ontoServing = IsCodSauce && CodFillet.IsServingPlate(vessel);
-                if (ontoServing)
+                if(Chashu.Get && _product==Chashu.Get.Soy)
+                {
+                    if(vessel && vessel.IsServerInitialized && RamenPrep.Active && (RamenPrep.Tray(vessel) || RamenPrep.Pot(vessel)))
+                    {
+                        int n=Mathf.Min(taken,6*FoodUnits.Trowel-vessel.CountOf(_product.Id));
+                        if(n>0 && (!RamenPrep.Tray(vessel) || vessel.TotalCount==vessel.CountOf(_product.Id)))
+                        {
+                            int put=vessel.ServerAddContent(_product.Id,FoodState.Poured,n,0,false);
+                            if(!_infinite)_left.Value=(ushort)(_left.Value-put);
+                        }
+                    }
+                    else if(vessel && vessel.IsServerInitialized && vessel.TryGetComponent<CodOilPan>(out _))
+                    {
+                        int n=Mathf.Min(taken,6*FoodUnits.Trowel-vessel.CountOf(_product.Id));
+                        if(n>0 && vessel.ChashuStatus<200)
+                        {
+                            int put=vessel.ServerAddContent(_product.Id,FoodState.Poured,n,0,false);
+                            if(!_infinite)_left.Value=(ushort)(_left.Value-put);
+                        }
+                    }
+                }
+                else if (ontoServing)
                 {
                     if (CodFillet.ServerSeason(vessel, _product, taken) && !_infinite)
                         _left.Value = (ushort)(_left.Value - taken);

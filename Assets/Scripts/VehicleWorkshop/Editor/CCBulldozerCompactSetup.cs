@@ -12,7 +12,7 @@ public static class CCBulldozerCompactSetup
     private const string ModelPath = W.Models + "Bulldozer_Compact.fbx";
     private const string MeshName = "WorkshopBulldozerCompactBucket";
 
-    [MenuItem("CatCooks/Vehicle Workshop/02B Fit compact bulldozer bucket")]
+    [MenuItem("CatCooks/Техника/Бульдозер/02B Fit compact bulldozer bucket")]
     public static void Install()
     {
         var selected = W.Selected();

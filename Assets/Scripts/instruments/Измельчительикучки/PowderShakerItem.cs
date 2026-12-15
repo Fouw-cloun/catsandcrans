@@ -125,6 +125,12 @@ namespace CatCooks.Food.Tools
         protected override void Awake()
         {
             base.Awake();
+            if(_product && _product.Title=="Тимьян")
+            {
+                int foodLayer=LayerMask.NameToLayer("Food");
+                if(foodLayer>=0)
+                    foreach(var node in GetComponentsInChildren<Transform>(true))node.gameObject.layer=foodLayer;
+            }
             _canPickup = true;
             foreach (Transform t in GetComponentsInChildren<Transform>(true))
             {
@@ -224,6 +230,15 @@ namespace CatCooks.Food.Tools
             UpdateVisual(Time.deltaTime);
         }
 
+        [ServerRpc(RequireOwnership=true)]
+        void CmdPepperBeef(Vector3 origin,Vector3 direction)
+        {
+            if(!ServerHolder || ServerHolder.HeldItem!=this || !HasPowder || !_product ||
+               _shaking.Value || _mOn.Value || !((origin-ServerHolder.transform.position).sqrMagnitude<16f))return;
+            if(CodAssets.Aim(new Ray(origin,direction),transform,ToolRay.Reach(_reach),out var hit) &&
+               hit.collider.GetComponentInParent<WellingtonBeef>() is WellingtonBeef meat &&
+               meat.Season(_product.Id) && !_infinite)_left.Value--;
+        }
         private void OwnerInput()
         {
             if (_manualShake) ManualInput();
@@ -231,6 +246,14 @@ namespace CatCooks.Food.Tools
             if (!_shaking.Value) _aimCw = AimCookware();
             if (Input.GetMouseButtonDown(1) && !_shaking.Value)
             {
+                var cam=Camera.main;
+                if(cam && !UiModal.AnyOpen && ToolRay.Cast(cam,_reach,transform,out var hit) &&
+                    hit.collider.GetComponentInParent<WellingtonBeef>())
+                {
+                    var ray=cam.ViewportPointToRay(new Vector3(.5f,.5f,0));
+                    CmdPepperBeef(ray.origin,ray.direction);
+                    return;
+                }
                 _doseCw = _aimCw;
                 CmdDose(_doseCw != null ? _doseCw.NetworkObject : null);
             }

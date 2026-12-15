@@ -19,7 +19,7 @@ namespace CatCooks.Food
     {
         private const string Dir = "Assets/CatCooks/Food/Vessels";
 
-        [MenuItem("CatCooks/Еда/Создать тары", priority = 14)]
+        [MenuItem("CatCooks/Архив/Первичная настройка/Создать тары", priority = 14)]
         public static void CreateAll()
         {
             EnsureDir(Dir);

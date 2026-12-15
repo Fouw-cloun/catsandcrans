@@ -16,7 +16,7 @@ namespace CatCooks.Food
     /// </summary>
     public static class CatCooksSackFix
     {
-        [MenuItem("CatCooks/Котлеты/6б. Мешок сухарей: проверить и починить (выдели мешок в сцене или префаб)", priority = 306)]
+        [MenuItem("CatCooks/Блюда/Основные/Котлеты/6б. Мешок сухарей: проверить и починить (выдели мешок в сцене или префаб)", priority = 306)]
         private static void Fix()
         {
             var log = new StringBuilder("МЕШОК СУХАРЕЙ — проверка\n");

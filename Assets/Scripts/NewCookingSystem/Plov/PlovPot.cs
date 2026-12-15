@@ -306,6 +306,11 @@ namespace CatCooks.Food
             if (_acc < .10f) return;
             float dt = Mathf.Min(.25f, _acc);
             _acc = 0f;
+            if (_vessel == null || _vessel.Def == null || _heat == null)
+            {
+                _hint.Value = "Казан не настроен · проверь Cookware, Def и нагрев.";
+                return;
+            }
             RecoverVegetables(a);
             if (_vessel.IsEmpty)
             {
@@ -341,6 +346,19 @@ namespace CatCooks.Food
                 _slopReason = null;
                 _hint.Value = Title(oil) + "\nПроверь, что упало в казан. Готовка приостановлена, пока в нём примесь.";
                 return;
+            }
+            // A ladle can remove the base even after the holes have been made.
+            if (Current is Stage.Holes or Stage.Steam)
+            {
+                bool shortRice = rice < Mathf.Max(4, DoseLow(RiceTarget(meat)));
+                if (meat < 4 || shortRice || water > Mathf.Max(2, rice / 5) + 2)
+                {
+                    Holes.Clear();
+                    _steamWork = _evaporation = 0f;
+                    _stage.Value = (byte)(meat < 4 || shortRice ? Stage.Rice : Stage.Evaporate);
+                    _hint.Value = Title(oil) + "\nСостав изменился · сними крышку и проверь мясо, рис и воду.";
+                    return;
+                }
             }
             string mistake = FindMistake(meat, rice, water, salt, zira, temperature);
             if (mistake != null)
@@ -477,7 +495,7 @@ namespace CatCooks.Food
         private string AddRice(int meat, int rice, int water)
         {
             if (Closed) return "Сними крышку, чтобы выложить рис.";
-            if (meat <= 0) { ResetBatch(); return "Потерялась основа. Собери зирвак заново."; }
+            if (meat < 4) return "В зирваке мало мяса · верни говядину в казан.";
             int target = RiceTarget(meat);
             if (rice < Mathf.Max(4, DoseLow(target)))
                 return $"Рис поверх зирвака · {rice} порц. · норма {Mathf.Max(4, DoseLow(target))}–{DoseHigh(target)}. Не мешай.";
@@ -490,10 +508,10 @@ namespace CatCooks.Food
         private string Evaporate(PlovKitchenAssets a, float dt, float temperature, int water, int rice)
         {
             _waterMark = RiceWater(rice);
-            if (rice < Mathf.Max(4, DoseLow(RiceTarget(Meat(a)))))
+            if (Meat(a) < 4 || rice < Mathf.Max(4, DoseLow(RiceTarget(Meat(a)))))
             {
                 _stage.Value = (byte)Stage.Rice;
-                return "Добавь рис.";
+                return "Проверь количество мяса и риса.";
             }
             if (Closed) return "Сними крышку, чтобы выпарить воду.";
             if (temperature < 92f) return "Дай воде закипеть. Рис оставь сверху.";

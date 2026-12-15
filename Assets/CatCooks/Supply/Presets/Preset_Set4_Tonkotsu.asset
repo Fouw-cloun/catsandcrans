@@ -1,0 +1,87 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a84abaeba55425d47ae73643551a223e, type: 3}
+  m_Name: Preset_Set4_Tonkotsu
+  m_EditorClassIdentifier: Assembly-CSharp::CatCooks.Food.Supply.SupplyPreset
+  Title: "\u0420\u0430\u043C\u0435\u043D \xB7 \u0442\u043E\u043D\u043A\u043E\u0446\u0443,
+    \u0447\u0430\u0448\u0443, \u0442\u0430\u0440\u0435, \u043B\u0430\u043F\u0448\u0430
+    \u0438 \u0430\u0434\u0437\u0438\u0442\u0430\u043C\u0430"
+  Course: 0
+  IsDessert: 0
+  InMenu: 0
+  Portions: 12
+  ScaleTestByPlayers: 0
+  WholeBatches: 1
+  ExactBulkStock: 0
+  BaseServings: 12
+  ReservePercent: 0
+  LimitedStock: 1
+  Lines:
+  - Product: {fileID: 11400000, guid: 6eaf954b6c570f8498852cca74690764, type: 2}
+    Amount: 1
+    Unit: 0
+    Note: "\u041E\u0434\u043D\u0430 \u0441\u0432\u0438\u043D\u0430\u044F \u0442\u0443\u0448\u0430.
+      \u041A\u043E\u0441\u0442\u044C \u0432\u044B\u043F\u0430\u0434\u0430\u0435\u0442
+      \u043F\u0440\u0438 \u0440\u0430\u0437\u0434\u0435\u043B\u043A\u0435."
+  - Product: {fileID: 11400000, guid: 507aa0effe0ea4545af40432ea46cd28, type: 2}
+    Amount: 2
+    Unit: 0
+    Note: "\u0426\u0435\u043B\u044B\u0435 \u043B\u0443\u043A\u043E\u0432\u0438\u0446\u044B"
+  - Product: {fileID: 11400000, guid: a1743821896a2cc46a0a7af1b11bef21, type: 2}
+    Amount: 3
+    Unit: 0
+    Note: "\u0413\u043E\u043B\u043E\u0432\u043A\u0430 \u0432 \u0431\u0443\u043B\u044C\u043E\u043D
+      \u0438 \u043F\u043E 4 \u0437\u0443\u0431\u0447\u0438\u043A\u0430 \u0434\u043B\u044F
+      \u0447\u0430\u0448\u0443 \u0438 \u0442\u0430\u0440\u0435"
+  - Product: {fileID: 11400000, guid: b3b935bd52883b6438908380314db578, type: 2}
+    Amount: 5
+    Unit: 0
+    Note: "2 \u0432 \u0431\u0443\u043B\u044C\u043E\u043D, 2 \u043D\u0430\u0440\u0435\u0437\u0430\u0442\u044C,
+      1 \u043E\u0447\u0438\u0441\u0442\u0438\u0442\u044C \u0434\u043B\u044F \u0442\u0430\u0440\u0435"
+  - Product: {fileID: 11400000, guid: f852fa1566b6f0f4a99520a7a2efc55c, type: 2}
+    Amount: 2
+    Unit: 0
+    Note: "\u041A\u0440\u0443\u043F\u043D\u043E \u0434\u043B\u044F \u0441\u043E\u0443\u0441\u0430,
+      \u043A\u043E\u043B\u044C\u0446\u0430\u043C\u0438 \u0434\u043B\u044F \u043F\u043E\u0434\u0430\u0447\u0438"
+  - Product: {fileID: 11400000, guid: 5be19e9d59d8da544b9cc9187b08b499, type: 2}
+    Amount: 3
+    Unit: 0
+    Note: "\u0427\u0430\u0448\u0443, \u0442\u0430\u0440\u0435 \u0438 \u043C\u0430\u0440\u0438\u043D\u0430\u0434
+      \u0434\u043B\u044F \u044F\u0438\u0446"
+  - Product: {fileID: 11400000, guid: ad22c2d6dc3da9141b1fa16ae893bbb4, type: 2}
+    Amount: 12
+    Unit: 0
+    Note: "\u041F\u043E \u044F\u0439\u0446\u0443 \u043D\u0430 \u043C\u0438\u0441\u043A\u0443"
+  - Product: {fileID: 11400000, guid: b128facffd950224980d7a2a3036c3ad, type: 2}
+    Amount: 5
+    Unit: 2
+    Note: "3 \u043D\u0430 \u0447\u0430\u0448\u0443 \u0438 2 \u043D\u0430 \u0442\u0430\u0440\u0435"
+  - Product: {fileID: 11400000, guid: 0231f5b8db8dfe94d8bcdbbce6dbe7a8, type: 2}
+    Amount: 2
+    Unit: 2
+    Note: "\u041F\u043E \u043C\u0430\u0441\u0442\u0435\u0440\u043A\u0443 \u0432 \u0442\u0435\u0441\u0442\u043E
+      \u0438 \u0442\u0430\u0440\u0435"
+  - Product: {fileID: 11400000, guid: 31d85b30bd4eef1478b09b47183a64e1, type: 2}
+    Amount: 6
+    Unit: 3
+    Note: "\u0422\u0435\u0441\u0442\u043E \u043B\u0430\u043F\u0448\u0438"
+  - Product: {fileID: 11400000, guid: 086966097ad3dbc4a870660d14c6f3be, type: 2}
+    Amount: 1
+    Unit: 2
+    Note: "\u0421\u0442\u0440\u043E\u0433\u043E \u043E\u0434\u0438\u043D \u043C\u0430\u0441\u0442\u0435\u0440\u043E\u043A"
+  - Product: {fileID: 11400000, guid: 6b6c5084bdb55ae4ca6130c1dc6c0e21, type: 2}
+    Amount: 6
+    Unit: 4
+    Note: "\u0412\u043E\u0434\u0430 \u0438\u0437 \u043A\u0440\u0430\u043D\u0430"
+  Sides:
+  - {fileID: 11400000, guid: 6e07ed455c374594f9db01811c28cf55, type: 2}
+  - {fileID: 11400000, guid: 22d174a2669983c468df893c9f2b6917, type: 2}

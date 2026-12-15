@@ -17,7 +17,7 @@ namespace CatCooks.Level
         public const string Folder = "Assets/Generated/City/Day";
         private static readonly string[] Keep = { "candy закат", "candy утро", "северный", "янтарь", "грозовой фронт", "неоновая ночь", "комикс — тёплый", "cityref" };
 
-        [MenuItem("CatCooks/Застройка/Сутки: собрать утро, закаты и ночи", priority = 930)]
+        [MenuItem("CatCooks/Мир/Свет и стиль/Сутки: собрать утро, закаты и ночи", priority = 930)]
         public static void BuildDay()
         {
             CatCooksMoodDirector d = Object.FindFirstObjectByType<CatCooksMoodDirector>();
@@ -136,7 +136,7 @@ namespace CatCooks.Level
 
         // ───────────────────────── небо ─────────────────────────
 
-        [MenuItem("CatCooks/Застройка/Небо: мультяшные облака (шейдер Sky Toon)", priority = 931)]
+        [MenuItem("CatCooks/Мир/Свет и стиль/Небо: мультяшные облака (шейдер Sky Toon)", priority = 931)]
         public static void SkyToon()
         {
             SkyController sky = Object.FindFirstObjectByType<SkyController>();
@@ -153,7 +153,7 @@ namespace CatCooks.Level
                       "Крутить: Комки — размер / шевеление, Тёмное дно, Крупные формы, Coverage. Вернуть — меню «Небо: вернуть прежний шейдер»", m);
         }
 
-        [MenuItem("CatCooks/Застройка/Небо: вернуть прежний шейдер", priority = 932)]
+        [MenuItem("CatCooks/Мир/Свет и стиль/Небо: вернуть прежний шейдер", priority = 932)]
         public static void SkyRevert()
         {
             SkyController sky = Object.FindFirstObjectByType<SkyController>();

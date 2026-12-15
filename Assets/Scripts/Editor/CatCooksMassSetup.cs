@@ -24,10 +24,10 @@ using UnityEngine;
 /// </summary>
 public static class CatCooksMassSetup
 {
-    [MenuItem("CatCooks/Физика/1. Массы: проверка (ничего не меняет)", priority = 1)]
+    [MenuItem("CatCooks/Диагностика/Проверить массы", priority = 1)]
     public static void Check() => Run(false);
 
-    [MenuItem("CatCooks/Физика/2. Массы: применить (префабы + открытые сцены)", priority = 2)]
+    [MenuItem("CatCooks/Игра/Физика/2. Массы: применить (префабы + открытые сцены)", priority = 2)]
     public static void Apply()
     {
         if (!EditorUtility.DisplayDialog("Массы предметов", "Проставить массы всем префабам и предметам открытых сцен?\nНастроенные руками (не 1) не трогаются.", "Применить", "Отмена")) return;

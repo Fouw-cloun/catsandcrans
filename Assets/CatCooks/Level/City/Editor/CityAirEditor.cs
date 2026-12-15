@@ -216,7 +216,7 @@ namespace CatCooks.Level
             DrawDefaultInspector();
         }
 
-        [MenuItem("CatCooks/Застройка/Вход в метро")]
+        [MenuItem("CatCooks/Мир/Город/Вход в метро")]
         private static void Menu()
         {
             Vector3 p = Vector3.zero;
@@ -266,7 +266,7 @@ namespace CatCooks.Level
             Debug.Log($"[Город/небо] собрано летающих: {s.Flyers.Count} · надпись «{s.BannerText}»", s);
         }
 
-        [MenuItem("CatCooks/Застройка/Небо (самолёты, дирижабль, шары, птицы)")]
+        [MenuItem("CatCooks/Мир/Свет и стиль/Небо (самолёты, дирижабль, шары, птицы)")]
         private static void Menu()
         {
             CityBlockGenerator g = Object.FindFirstObjectByType<CityBlockGenerator>();

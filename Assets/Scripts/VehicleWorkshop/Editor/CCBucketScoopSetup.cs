@@ -9,7 +9,7 @@ using UnityEngine;
 /// </summary>
 public static class CCBucketScoopSetup
 {
-    [MenuItem("CatCooks/Техника/Ковши черпают пюре и фарш (экскаваторы, бульдозер)")]
+    [MenuItem("CatCooks/Техника/Ковши/Ковши черпают пюре и фарш (экскаваторы, бульдозер)")]
     private static void Run()
     {
         if (EditorApplication.isPlaying) { EditorUtility.DisplayDialog("Ковши", "Выйди из Play Mode.", "Ок"); return; }

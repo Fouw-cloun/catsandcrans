@@ -56,7 +56,7 @@ namespace CatCooks.Food
 
         // ───────────────────────── 5. ФОРМА ─────────────────────────
 
-        [MenuItem("CatCooks/Шоколад/5. Форма для плитки в сцену", priority = 74)]
+        [MenuItem("CatCooks/Блюда/Выпечка и сладкое/Шоколад/5. Форма для плитки в сцену", priority = 74)]
         public static void MakeMold()
         {
             var log = new StringBuilder();
@@ -200,7 +200,7 @@ namespace CatCooks.Food
 
         // ───────────────────────── 6. ПЛИТКА ─────────────────────────
 
-        [MenuItem("CatCooks/Шоколад/6. Плитка шоколада (объект для префаба)", priority = 75)]
+        [MenuItem("CatCooks/Блюда/Выпечка и сладкое/Шоколад/6. Плитка шоколада (объект для префаба)", priority = 75)]
         public static void MakeBar()
         {
             var log = new StringBuilder();
@@ -257,7 +257,7 @@ namespace CatCooks.Food
         private static void Wr(string t) { _warn++; _sb.AppendLine("  ⚠ " + t); }
         private static void Er(string t) { _err++; _sb.AppendLine("  ✖ " + t); }
 
-        [MenuItem("CatCooks/Шоколад/7. Проверить форму и плитку", priority = 76)]
+        [MenuItem("CatCooks/Блюда/Выпечка и сладкое/Шоколад/7. Проверить форму и плитку", priority = 76)]
         public static void Check()
         {
             _sb = new StringBuilder(); _err = 0; _warn = 0;
@@ -329,7 +329,7 @@ namespace CatCooks.Food
 
         // ───────────────────────── 8. ВИД ШОКОЛАДА ─────────────────────────
 
-        [MenuItem("CatCooks/Шоколад/8. Вид шоколада: текстуры, форма, ковш", priority = 77)]
+        [MenuItem("CatCooks/Блюда/Выпечка и сладкое/Шоколад/8. Вид шоколада: текстуры, форма, ковш", priority = 77)]
         public static void MakeLook()
         {
             var log = new StringBuilder();

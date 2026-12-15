@@ -12,7 +12,7 @@ namespace CatCooks.Food
 {
     internal static class FiloTestReport
     {
-        [MenuItem("CatCooks/Пахлава/4. ZIP для разбора ошибок")]
+        [MenuItem("CatCooks/Диагностика/Пахлава — ZIP для разбора ошибок")]
         static void Save()
         {
             string path=EditorUtility.SaveFilePanel("Скрипты и состояние пахлавы",Directory.GetCurrentDirectory(),

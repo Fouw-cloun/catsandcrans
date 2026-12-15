@@ -47,7 +47,7 @@ public static class UiSceneBuilder
 
     // ───────────────────────── СБОРКА ─────────────────────────
 
-    [MenuItem(MenuBuild, false, 0)]
+    [MenuItem("CatCooks/Игра/Интерфейс/Собрать UI в сцене %#u", false, 0)]
     public static void BuildAll()
     {
         if (Application.isPlaying)
@@ -170,7 +170,7 @@ public static class UiSceneBuilder
 
     // ───────────────────────── ОЧИСТКА ─────────────────────────
 
-    [MenuItem(MenuClear, false, 1)]
+    [MenuItem("CatCooks/Игра/Интерфейс/Удалить превью", false, 1)]
     public static void ClearAll()
     {
         GameObject root = GameObject.Find(RootName);
@@ -184,7 +184,7 @@ public static class UiSceneBuilder
     /// <summary>Считывает размеры, которые ты подвигал в сцене, и кладёт их в
     /// UiLayout (то есть в PlayerPrefs). После этого превью можно удалять —
     /// игра возьмёт новые значения.</summary>
-    [MenuItem(MenuRead, false, 2)]
+    [MenuItem("CatCooks/Игра/Интерфейс/Считать правки обратно", false, 2)]
     public static void ReadBack()
     {
         GameObject root = GameObject.Find(RootName);
@@ -244,13 +244,13 @@ public static class UiSceneBuilder
 
     // ───────────────────────── ПЕРЕКЛЮЧЕНИЕ СТРАНИЦ ─────────────────────────
 
-    [MenuItem(MenuMain, false, 20)]
+    [MenuItem("CatCooks/Игра/Интерфейс/Показать: главный поднос", false, 20)]
     private static void ShowMain() => SwitchPage("MainPage");
 
-    [MenuItem(MenuSettings, false, 21)]
+    [MenuItem("CatCooks/Игра/Интерфейс/Показать: настройки", false, 21)]
     private static void ShowSettings() => SwitchPage("SettingsPage");
 
-    [MenuItem(MenuInterface, false, 22)]
+    [MenuItem("CatCooks/Игра/Интерфейс/Показать: размеры", false, 22)]
     private static void ShowInterface() => SwitchPage("InterfacePage");
 
     private static void SwitchPage(string page)

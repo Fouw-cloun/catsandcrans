@@ -23,7 +23,7 @@ namespace CatCooks.Food
 
         // ───────────────────────── 1. КАТОК ─────────────────────────
 
-        [MenuItem(Root + "1. Каток (выдели модель катка)", priority = 180)]
+        [MenuItem("CatCooks/Блюда/Основные/Ньокки/1. Каток (выдели модель катка)", priority = 180)]
         public static void SetupRoller()
         {
             var log = new StringBuilder();
@@ -152,7 +152,7 @@ namespace CatCooks.Food
 
         // ───────────────────────── 2. РУЛОН ─────────────────────────
 
-        [MenuItem(Root + "2. Рулон гидроизоляции (выдели модель или сделаю)", priority = 181)]
+        [MenuItem("CatCooks/Блюда/Основные/Ньокки/2. Рулон гидроизоляции (выдели модель или сделаю)", priority = 181)]
         public static void SetupRoll()
         {
             var log = new StringBuilder();
@@ -294,10 +294,10 @@ namespace CatCooks.Food
 
         // ───────────────────────── 4. ТЕСТО ─────────────────────────
 
-        [MenuItem(Root + "4. Ком теста в сцену — ньокки", priority = 183)]
+        [MenuItem("CatCooks/Блюда/Основные/Ньокки/4. Ком теста в сцену — ньокки", priority = 183)]
         public static void MakeDough() => MakeDough(DoughKind.Gnocchi, "GnocchiDough");
 
-        [MenuItem(Root + "4б. Ком теста в сцену — пельмени", priority = 183)]
+        [MenuItem("CatCooks/Блюда/Основные/Ньокки/4б. Ком теста в сцену — пельмени", priority = 183)]
         public static void MakeDoughPelmeni() => MakeDough(DoughKind.Pelmeni, "PelmeniDough");
 
         private static void MakeDough(DoughKind kind, string objName)
@@ -339,7 +339,7 @@ namespace CatCooks.Food
 
         // ───────────────────────── 3. ПРОВЕРКА ─────────────────────────
 
-        [MenuItem(Root + "5. Мука на инструмент (выдели кувалду)", priority = 184)]
+        [MenuItem("CatCooks/Блюда/Основные/Ньокки/5. Мука на инструмент (выдели кувалду)", priority = 184)]
         public static void SetupFlourCoat()
         {
             var sb = new StringBuilder();
@@ -370,7 +370,7 @@ namespace CatCooks.Food
             DS.Done("Ньокки — мука на инструмент", sb);
         }
 
-        [MenuItem(Root + "6. Заготовка куска теста (для нарезки)", priority = 185)]
+        [MenuItem("CatCooks/Блюда/Основные/Ньокки/6. Заготовка куска теста (для нарезки)", priority = 185)]
         public static void MakePieceTemplate()
         {
             var log = new StringBuilder();
@@ -411,7 +411,7 @@ namespace CatCooks.Food
             DS.Done("Ньокки — заготовка куска", log);
         }
 
-        [MenuItem(Root + "7. Назначить выделенный префаб куска всем тестам", priority = 186)]
+        [MenuItem("CatCooks/Блюда/Основные/Ньокки/7. Назначить выделенный префаб куска всем тестам", priority = 186)]
         public static void AssignPiecePrefab()
         {
             var log = new StringBuilder();
@@ -431,7 +431,7 @@ namespace CatCooks.Food
             DS.Done("Ньокки — префаб куска", log);
         }
 
-        [MenuItem(Root + "8. Продукт «Ньокки» (для варки)", priority = 187)]
+        [MenuItem("CatCooks/Блюда/Основные/Ньокки/8. Продукт «Ньокки» (для варки)", priority = 187)]
         public static void MakeGnocchiProduct()
         {
             var log = new StringBuilder();
@@ -468,7 +468,7 @@ namespace CatCooks.Food
 
         private const string GDir = "Assets/CatCooks/Food/Models/Gnocchi";
 
-        [MenuItem(Root + "10. Соус и сыр: продукты и рецепт", priority = 190)]
+        [MenuItem("CatCooks/Блюда/Основные/Ньокки/10. Соус и сыр: продукты и рецепт", priority = 190)]
         public static void MakeSauceProducts()
         {
             var log = new StringBuilder();
@@ -527,7 +527,7 @@ namespace CatCooks.Food
             log.AppendLine($"  ~ {m.name}: текстура {System.IO.Path.GetFileNameWithoutExtension(path)}");
         }
 
-        [MenuItem(Root + "10е. Сыр — обновить вид (текстуры, меш дольки)", priority = 195)]
+        [MenuItem("CatCooks/Блюда/Основные/Ньокки/10е. Сыр — обновить вид (текстуры, меш дольки)", priority = 195)]
         public static void CheeseRefreshLook()
         {
             var log = new StringBuilder();
@@ -566,7 +566,7 @@ namespace CatCooks.Food
             return m;
         }
 
-        [MenuItem(Root + "10б. Долька сыра — заготовка для префаба", priority = 191)]
+        [MenuItem("CatCooks/Блюда/Основные/Ньокки/10б. Долька сыра — заготовка для префаба", priority = 191)]
         public static void CheeseWedgeTemplate()
         {
             var log = new StringBuilder();
@@ -600,7 +600,7 @@ namespace CatCooks.Food
             DS.Done("Ньокки — долька сыра", log);
         }
 
-        [MenuItem(Root + "10г. Головка сыра — в сцену (пилить пилой / бензопилой)", priority = 193)]
+        [MenuItem("CatCooks/Блюда/Основные/Ньокки/10г. Головка сыра — в сцену (пилить пилой или бензопилой)", priority = 193)]
         public static void CheeseWheelMake()
         {
             var log = new StringBuilder();
@@ -630,7 +630,7 @@ namespace CatCooks.Food
             DS.Done("Ньокки — головка сыра", log);
         }
 
-        [MenuItem(Root + "10д. Назначить выделенный префаб дольки всем головкам сыра", priority = 194)]
+        [MenuItem("CatCooks/Блюда/Основные/Ньокки/10д. Назначить выделенный префаб дольки всем головкам сыра", priority = 194)]
         public static void CheeseAssignWedge()
         {
             var log = new StringBuilder();
@@ -659,7 +659,7 @@ namespace CatCooks.Food
             return g;
         }
 
-        [MenuItem(Root + "10в. Пучок шалфея — настроить (выдели модель пучка)", priority = 192)]
+        [MenuItem("CatCooks/Блюда/Основные/Ньокки/10в. Пучок шалфея — настроить (выдели модель пучка)", priority = 192)]
         public static void SetupHerbBunch()
         {
             var log = new StringBuilder();
@@ -711,7 +711,7 @@ namespace CatCooks.Food
             DS.Done("Ньокки — пучок шалфея", log);
         }
 
-        [MenuItem(Root + "11. Тарелка — научить ньокки (выдели свою тарелку, где делали Аляску)", priority = 196)]
+        [MenuItem("CatCooks/Блюда/Основные/Ньокки/11. Тарелка — научить ньокки (выдели свою тарелку, где делали Аляску)", priority = 196)]
         public static void TeachPlate()
         {
             var log = new StringBuilder();
@@ -766,7 +766,7 @@ namespace CatCooks.Food
             return b;
         }
 
-        [MenuItem(Root + "3. Проверить каток и рулон", priority = 182)]
+        [MenuItem("CatCooks/Блюда/Основные/Ньокки/3. Проверить каток и рулон", priority = 182)]
         public static void Check()
         {
             var sb = new StringBuilder();

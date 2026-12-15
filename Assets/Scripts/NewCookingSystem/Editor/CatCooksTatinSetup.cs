@@ -25,7 +25,7 @@ namespace CatCooks.Food
         private const float FlourPerCat = 1f, SugarPerCat = .5f, DoughButterPerFlour = .5f;
         private const float WaterPerFlour = .25f, CatsPerSaltDose = 12f;
 
-        [MenuItem("CatCooks/Тарт Татен/1. Яблоки, слайсы и доставка", false, 10)]
+        [MenuItem("CatCooks/Блюда/Тарт Татен/1. Яблоки, слайсы и доставка", false, 10)]
         public static void Setup()
         {
             var log = new StringBuilder();

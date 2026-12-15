@@ -38,7 +38,7 @@ namespace CatCooks.Level
             if (EditorGUI.EndChangeCheck()) { g.MakePlan(); SceneView.RepaintAll(); }
         }
 
-        [MenuItem("CatCooks/Застройка/Этаж: поставить генератор рабочего этажа", priority = 960)]
+        [MenuItem("CatCooks/Мир/Застройка/Этаж: поставить генератор рабочего этажа", priority = 960)]
         public static void Place()
         {
             CityFloorGenerator g = Object.FindFirstObjectByType<CityFloorGenerator>();

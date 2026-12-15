@@ -16,7 +16,7 @@ namespace CatCooks.Food.EditorTools
             EditorApplication.delayCall += () => Ensure(false);
         }
 
-        [MenuItem("CatCooks/Рука/Слой HeldOverlay (предмет поверх мира)")]
+        [MenuItem("CatCooks/Игра/Рука/Слой HeldOverlay (предмет поверх мира)")]
         public static void Menu() { Ensure(true); }
 
         private static void Ensure(bool verbose)

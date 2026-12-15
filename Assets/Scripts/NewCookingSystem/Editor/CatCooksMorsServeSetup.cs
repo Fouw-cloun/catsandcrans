@@ -114,7 +114,7 @@ namespace CatCooks.Food
 
         // ───────────────────────── НОСИК ЖЁЛОБА ─────────────────────────
 
-        [MenuItem("CatCooks/Морс/8. Носик жёлоба — точка струи по модели (выдели бетоновоз)", priority = 327)]
+        [MenuItem("CatCooks/Блюда/Напитки/Морс/8. Носик жёлоба — точка струи по модели (выдели бетоновоз)", priority = 327)]
         public static void FixChuteMenu()
         {
             GameObject sel = Selection.activeGameObject;
@@ -191,7 +191,7 @@ namespace CatCooks.Food
 
         // ───────────────────────── КРУЖКИ ─────────────────────────
 
-        [MenuItem("CatCooks/Морс/7. Кружки ×12 (рядом с выделенным)", priority = 326)]
+        [MenuItem("CatCooks/Блюда/Напитки/Морс/7. Кружки ×12 (рядом с выделенным)", priority = 326)]
         public static void MakeMugs()
         {
             var log = new StringBuilder();
@@ -245,7 +245,7 @@ namespace CatCooks.Food
                 so.FindProperty("_disableRootColliders").boolValue = false;
                 so.ApplyModifiedPropertiesWithoutUndo();
                 cav.EditorBuild();
-                go.AddComponent<CookwareSpill>();
+                if (go.GetComponent<CookwareSpill>() == null) go.AddComponent<CookwareSpill>();
                 Undo.RegisterCreatedObjectUndo(go, "Кружка");
             }
             EditorSceneManager.MarkSceneDirty(parent.scene);

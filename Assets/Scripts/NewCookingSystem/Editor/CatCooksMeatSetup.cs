@@ -27,7 +27,7 @@ namespace CatCooks.Food
     {
         const string Dir = "Assets/CatCooks/Food/Meat";
 
-        [MenuItem("CatCooks/Мясо/Настроить выделенную тушу", priority = 1)]
+        [MenuItem("CatCooks/Кухня/Мясо/Настроить выделенную тушу", priority = 1)]
         public static void SetupSelected()
         {
             if (Selection.gameObjects.Length == 0)
@@ -59,7 +59,7 @@ namespace CatCooks.Food
             EditorUtility.DisplayDialog("Мясо — туша", log.ToString(), "Ок");
         }
 
-        [MenuItem("CatCooks/Мясо/Префабы костей из выделенного набора", priority = 2)]
+        [MenuItem("CatCooks/Кухня/Мясо/Префабы костей из выделенного набора", priority = 2)]
         public static void BonesFromSet()
         {
             GameObject set = Selection.activeGameObject;
@@ -137,7 +137,7 @@ namespace CatCooks.Food
             return l >= 0 ? l : fallback;
         }
 
-        [MenuItem("CatCooks/Мясо/Создать префаб кости (запасной)", priority = 3)]
+        [MenuItem("CatCooks/Кухня/Мясо/Создать префаб кости (запасной)", priority = 3)]
         public static void BoneOnly()
         {
             EnsureFolder();

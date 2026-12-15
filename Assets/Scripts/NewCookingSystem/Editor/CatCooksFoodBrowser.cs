@@ -22,7 +22,7 @@ namespace CatCooks.Food
         private string _filter = "";
         private ProductDef _selected;
 
-        [MenuItem("CatCooks/Еда/Кухонная книга", priority = 1)]
+        [MenuItem("CatCooks/Кухня/Кухонная книга", priority = 1)]
         public static void Open()
         {
             CatCooksFoodBrowser w = GetWindow<CatCooksFoodBrowser>(false, "Кухонная книга");

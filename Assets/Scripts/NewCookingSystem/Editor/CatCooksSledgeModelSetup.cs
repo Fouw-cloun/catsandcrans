@@ -24,7 +24,7 @@ namespace CatCooks.Food
         private const string ModelName = "SledgeModel_v34";
         private const string MatDir = "Assets/CatCooks/Tools";
 
-        [MenuItem("CatCooks/Котлеты/8. Кувалда: новая модель (выдели кувалду в сцене; модель sledgehummer.fbx в проекте)", priority = 307)]
+        [MenuItem("CatCooks/Блюда/Основные/Котлеты/8. Кувалда: новая модель (выдели кувалду в сцене; модель sledgehummer.fbx в проекте)", priority = 307)]
         private static void Setup()
         {
             SledgehammerItem hammer = null;

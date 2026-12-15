@@ -26,7 +26,7 @@ namespace CatCooks.Food
     {
         // ───────────────────────── 1. ПРОДУКТЫ И РЕЦЕПТЫ ─────────────────────────
 
-        [MenuItem("CatCooks/Макарон/1. Создать продукты и рецепты", priority = 120)]
+        [MenuItem("CatCooks/Блюда/Выпечка и сладкое/Макарон/1. Создать продукты и рецепты", priority = 120)]
         public static void CreateAll()
         {
             var log = new StringBuilder();
@@ -85,7 +85,7 @@ namespace CatCooks.Food
 
         // ───────────────────────── 2. МАССЫ В ТАРУ ─────────────────────────
 
-        [MenuItem("CatCooks/Макарон/2. Массы в выделенную тару (вёдра, кастрюля)", priority = 121)]
+        [MenuItem("CatCooks/Блюда/Выпечка и сладкое/Макарон/2. Массы в выделенную тару (вёдра, кастрюля)", priority = 121)]
         public static void AddMasses()
         {
             var log = new StringBuilder();
@@ -156,7 +156,7 @@ namespace CatCooks.Food
 
         // ───────────────────────── 3. ГРОХОТ ─────────────────────────
 
-        [MenuItem("CatCooks/Макарон/3. Грохот в сцену (строительное сито)", priority = 123)]
+        [MenuItem("CatCooks/Блюда/Выпечка и сладкое/Макарон/3. Грохот в сцену (строительное сито)", priority = 123)]
         public static void MakeSifter()
         {
             var log = new StringBuilder();
@@ -271,7 +271,7 @@ namespace CatCooks.Food
 
         // ───────────────────────── 4. ШПРИЦ ─────────────────────────
 
-        [MenuItem("CatCooks/Макарон/4. Шприц в сцену (мешок для затирки)", priority = 124)]
+        [MenuItem("CatCooks/Блюда/Выпечка и сладкое/Макарон/4. Шприц в сцену (мешок для затирки)", priority = 124)]
         public static void MakeBag()
         {
             var log = new StringBuilder();
@@ -354,7 +354,7 @@ namespace CatCooks.Food
 
         // ───────────────────────── 5. ПРОТИВЕНЬ С КОЛЬЦАМИ ─────────────────────────
 
-        [MenuItem("CatCooks/Макарон/5. Противень с кольцами в сцену (под решётку духовки)", priority = 125)]
+        [MenuItem("CatCooks/Блюда/Выпечка и сладкое/Макарон/5. Противень с кольцами в сцену (под решётку духовки)", priority = 125)]
         public static void MakeTray()
         {
             var log = new StringBuilder();
@@ -426,7 +426,7 @@ namespace CatCooks.Food
 
         // ───────────────────────── 6. СКОРЛУПКА ─────────────────────────
 
-        [MenuItem("CatCooks/Макарон/6. Скорлупка макарон (объект для префаба)", priority = 126)]
+        [MenuItem("CatCooks/Блюда/Выпечка и сладкое/Макарон/6. Скорлупка макарон (объект для префаба)", priority = 126)]
         public static void MakeShell()
         {
             var log = new StringBuilder();
@@ -473,7 +473,7 @@ namespace CatCooks.Food
         private static void Wr(string t) { _warn++; _sb.AppendLine("  ⚠ " + t); }
         private static void Er(string t) { _err++; _sb.AppendLine("  ✖ " + t); }
 
-        [MenuItem("CatCooks/Макарон/7. Проверить макарон", priority = 127)]
+        [MenuItem("CatCooks/Блюда/Выпечка и сладкое/Макарон/7. Проверить макарон", priority = 127)]
         public static void Check()
         {
             _sb = new StringBuilder(); _err = 0; _warn = 0;

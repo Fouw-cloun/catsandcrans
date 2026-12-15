@@ -14,7 +14,7 @@ public static class CCDumpTruckCleanSetup
     private static readonly string[] WheelNames =
         { "fortire left", "fortire right", "tire.001", "tire.002", "tire.003", "tire.004" };
 
-    [MenuItem("CatCooks/Vehicle Workshop/04E Create clean dump truck")]
+    [MenuItem("CatCooks/Техника/Самосвал/04E Create clean dump truck")]
     public static void Create()
     {
         if (EditorApplication.isPlaying) throw new InvalidOperationException("Выйди из Play Mode.");

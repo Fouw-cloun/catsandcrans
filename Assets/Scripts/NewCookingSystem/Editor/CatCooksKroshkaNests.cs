@@ -28,7 +28,7 @@ namespace CatCooks.Food
         private const string MatDir = "Assets/CatCooks/Supply/Materials";
         private const float Gap = 0.06f, Margin = 0.06f;
 
-        [MenuItem("CatCooks/Крошка-картошка/3. Места для гнёзд на решётке духовки + рулон пенофола", priority = 362)]
+        [MenuItem("CatCooks/Блюда/Основные/Крошка-картошка/3. Места для гнёзд на решётке духовки + рулон пенофола", priority = 362)]
         public static void Make()
         {
             var log = new StringBuilder("КРОШКА-КАРТОШКА → 3. Места для гнёзд на решётке\n");

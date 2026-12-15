@@ -14,7 +14,7 @@ namespace CatCooks.Food
     /// </summary>
     public static class CatCooksFoodDiagnostics
     {
-        [MenuItem("CatCooks/Еда/ДИАГНОСТИКА — почему пусто", priority = 0)]
+        [MenuItem("CatCooks/Архив/Тестовая база/ДИАГНОСТИКА — почему пусто", priority = 0)]
         public static void Run()
         {
             StringBuilder sb = new StringBuilder();
@@ -98,7 +98,7 @@ namespace CatCooks.Food
         /// создание ассетов вообще работает. Если и это не сработает —
         /// проблема не в моём коде, а в правах или в состоянии проекта.
         /// </summary>
-        [MenuItem("CatCooks/Еда/ДИАГНОСТИКА — создать один тестовый продукт", priority = 2)]
+        [MenuItem("CatCooks/Архив/Тестовая база/ДИАГНОСТИКА — создать один тестовый продукт", priority = 2)]
         public static void MakeOne()
         {
             const string dir = "Assets/CatCooks/Food/Products";

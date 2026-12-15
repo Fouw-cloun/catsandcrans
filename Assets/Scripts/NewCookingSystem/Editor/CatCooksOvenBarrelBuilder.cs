@@ -35,7 +35,7 @@ namespace CatCooks.Food
         [SerializeField] float _barD = 0.012f;
         [SerializeField] float _margin = 0.015f;
 
-        [MenuItem("CatCooks/Хлеб/Духовка-бочка: коллайдеры низа и решётка", priority = 92)]
+        [MenuItem("CatCooks/Блюда/Выпечка и сладкое/Хлеб/Духовка-бочка: коллайдеры низа и решётка", priority = 92)]
         static void Open()
         {
             var w = GetWindow<CatCooksOvenBarrelBuilder>(true, "Бочка-духовка");

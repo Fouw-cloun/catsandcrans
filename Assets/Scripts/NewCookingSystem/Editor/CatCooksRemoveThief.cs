@@ -25,7 +25,7 @@ namespace CatCooks.Food
             "Assets/CatCaper/Thief",
         };
 
-        [MenuItem("CatCooks/Кот-воришка/✖ Удалить кота-воришку совсем (сцена + скрипты + префабы)", priority = 900)]
+        [MenuItem("CatCooks/Архив/Удаление/Кот-воришка/✖ Удалить кота-воришку совсем (сцена + скрипты + префабы)", priority = 900)]
         public static void Remove()
         {
             if (Application.isPlaying) { EditorUtility.DisplayDialog("Кот-воришка", "Выйди из Play и нажми ещё раз.", "Ок"); return; }

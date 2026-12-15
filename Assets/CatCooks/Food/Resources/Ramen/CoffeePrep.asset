@@ -1,0 +1,109 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 5add12f0f6370a71e6e1f7f6a90812cd, type: 3}
+  m_Name: CoffeePrep
+  m_EditorClassIdentifier: Assembly-CSharp::CatCooks.Food.CoffeePrep
+  Green: {fileID: 11400000, guid: eafec43bcee2d414c9a51a5c52dcd483, type: 2}
+  Roast: {fileID: 11400000, guid: 0a8b4b6c3dc563d419a92c9a96602448, type: 2}
+  Coarse: {fileID: 11400000, guid: a8074c94847c7e94b89146b5b907dd75, type: 2}
+  Fine: {fileID: 11400000, guid: 975cd04119be1a743a116eabb5895b23, type: 2}
+  Pods: {fileID: 11400000, guid: aeeac86fba8b85e4db2995f855e2e15a, type: 2}
+  Spice: {fileID: 11400000, guid: 974b4e62359999c4da91357777f91c98, type: 2}
+  Sugar: {fileID: 11400000, guid: b128facffd950224980d7a2a3036c3ad, type: 2}
+  Water: {fileID: 11400000, guid: 6b6c5084bdb55ae4ca6130c1dc6c0e21, type: 2}
+  Mix: {fileID: 11400000, guid: e785eeff970684445a31054ca49c8a4e, type: 2}
+  Pot: {fileID: 11400000, guid: 001cc8c9885de004b81fd4625a6b5bb8, type: 2}
+  Menu: {fileID: 11400000, guid: 75682758ac1d8264480cc96c34d6ee4b, type: 2}
+  BruleeMenu: {fileID: 11400000, guid: a8818c0eab01e6b47904864a27a27a6e, type: 2}
+  Cream: {fileID: 11400000, guid: 87f8b892b2c188b4191c8617b50be2f7, type: 2}
+  Yolk: {fileID: 11400000, guid: 0e99bea9728e78b4286a926c2c5b054f, type: 2}
+  Custard: {fileID: 11400000, guid: 95972fe0693852a47aff0d5ae0e41280, type: 2}
+  CustardSkin: {fileID: 2100000, guid: ec6dbdeda5f69334aba321c5c4ad3ff2, type: 2}
+  BathWater: {fileID: 2100000, guid: 8c114e6ce6c6d7a4aa1aabe21e1d786a, type: 2}
+  Brulee: {fileID: 11400000, guid: a0fcd5d48eeb52749a1791659efc88c3, type: 2}
+  VegetableMenu: {fileID: 11400000, guid: 4458f80b4c5b44c48854b15c80fcdc62, type: 2}
+  Vegetables:
+  - {fileID: 11400000, guid: 8e403ee76ba1d0f45bf63bc0059df9b1, type: 2}
+  - {fileID: 11400000, guid: 507aa0effe0ea4545af40432ea46cd28, type: 2}
+  - {fileID: 11400000, guid: 3bc84f0072731854cb3a487cc96d4592, type: 2}
+  - {fileID: 11400000, guid: de3700b0d60618d4088bf0bfcab0d2db, type: 2}
+  - {fileID: 11400000, guid: a1743821896a2cc46a0a7af1b11bef21, type: 2}
+  VegHoney: {fileID: 11400000, guid: 2ede0d439b882e94f8ec1c731feab443, type: 2}
+  RoastVegetables: {fileID: 11400000, guid: e33077b97e03ae0498d22fcc2cb40f5e, type: 2}
+  VegGlaze: {fileID: 2100000, guid: 5f85e33e835921b449663e7733fa9e14, type: 2}
+  VegWhole:
+  - {fileID: 4300000, guid: 8ebcd16ddc377ad44b2e5a6cf6aba84f, type: 2}
+  - {fileID: 4300000, guid: ef27a28366868894f9704e511d351b8d, type: 2}
+  - {fileID: 4300000, guid: c51e688ca4a99b2449021d96d9f6f536, type: 2}
+  - {fileID: 4300000, guid: ae3f9bc84ae2f6b428a8607f80e37581, type: 2}
+  - {fileID: 4300000, guid: 8e6ab7f37e46c2941a122687efe65443, type: 2}
+  VegSlices:
+  - {fileID: 4300000, guid: 3bd07690e147a924f987c83b0eb85bd2, type: 2}
+  - {fileID: 4300000, guid: 1cfc6dc923b8b3a47872e5d72446b3a4, type: 2}
+  - {fileID: 4300000, guid: 66f8aab450d69d44797609f383fc052e, type: 2}
+  - {fileID: 4300000, guid: b78f1ba70e15d0d43a8936e4fadeaf44, type: 2}
+  - {fileID: 4300000, guid: 034620dcb5b2b2c4aade5060acfde4c3, type: 2}
+  VegRaw:
+  - {fileID: 2100000, guid: 819ca38c76c985942be3204f6b32ae0d, type: 2}
+  - {fileID: 2100000, guid: 627ea50d9cbce8743aaa8360950e949f, type: 2}
+  - {fileID: 2100000, guid: 26265808002fe1848a749c7cd8f8bcc3, type: 2}
+  - {fileID: 2100000, guid: f1148a35d5477484f92858c7211e7237, type: 2}
+  - {fileID: 2100000, guid: d68e6dfb139c2fd4db2abfbf65ad9538, type: 2}
+  - {fileID: 2100000, guid: 660c0c59cbda2c34d8b201776c588d9e, type: 2}
+  - {fileID: 2100000, guid: 8c6f3a768cc2ed244b61b932d25da3b4, type: 2}
+  - {fileID: 2100000, guid: 26dae18a32b0e054091c425c62a7eaf0, type: 2}
+  - {fileID: 2100000, guid: 7abf9f6ea5d3d384f9a0876ef8f034f2, type: 2}
+  - {fileID: 2100000, guid: 3db608ebf102fea428ad121325fb51e2, type: 2}
+  - {fileID: 2100000, guid: e827f6b3dcd0e514fa5b9ed21ea43b0f, type: 2}
+  VegGold:
+  - {fileID: 2100000, guid: 75f8c1bff7e4d78429ceb27575bb3aa5, type: 2}
+  - {fileID: 2100000, guid: 1f0bb3226a67fa04b9e16c9395235a95, type: 2}
+  - {fileID: 2100000, guid: a7e89f993eea52a419e0b5ecaf5c98c7, type: 2}
+  - {fileID: 2100000, guid: 0911029938284f643994bd7dd51cdb1a, type: 2}
+  - {fileID: 2100000, guid: fcd83145baa227a408c0cdcabcbc01a3, type: 2}
+  - {fileID: 2100000, guid: 54a32dc82a9a956418b2673955632d04, type: 2}
+  - {fileID: 2100000, guid: 5f9a290209788a64a9331c19f62924da, type: 2}
+  - {fileID: 2100000, guid: 38dbb5d0e3dba774c93dffc132231857, type: 2}
+  - {fileID: 2100000, guid: 8a9ba8550e5fd1b4a89a82c8162918ac, type: 2}
+  - {fileID: 2100000, guid: c592fbbae6ae4a647a77ae694b36ab19, type: 2}
+  - {fileID: 2100000, guid: 0056f64b7c3538c4fa42f20737f89ce2, type: 2}
+  VegBurn:
+  - {fileID: 2100000, guid: 0cf224369234b3a4dbab18684f01de3d, type: 2}
+  - {fileID: 2100000, guid: 79f22f54c3c5ef14d8f0046f95ecdb12, type: 2}
+  - {fileID: 2100000, guid: 46070f7cac45a14489d6a17827af0aa2, type: 2}
+  - {fileID: 2100000, guid: f644ae6a862077447b5141ea86575b89, type: 2}
+  - {fileID: 2100000, guid: 5eaf850b09f25b24ab41ca9dbfc24dbd, type: 2}
+  - {fileID: 2100000, guid: 5c30cc49ed7a12b428b9507a899f7b67, type: 2}
+  - {fileID: 2100000, guid: 1b536fdd43e65574fb41d043ca9761c0, type: 2}
+  - {fileID: 2100000, guid: 3912919af6599054e9dab3c46ef9bf86, type: 2}
+  - {fileID: 2100000, guid: abbddb53ec713c945aed26423dc1cf2f, type: 2}
+  - {fileID: 2100000, guid: a743a85d4650a6542a214102b8f02aba, type: 2}
+  - {fileID: 2100000, guid: 32f8d4e5f0c888043adca659025f20f8, type: 2}
+  Baked: {fileID: 2100000, guid: ef6fe07bdab8ad747ad46da17bbd8826, type: 2}
+  Crystals: {fileID: 2100000, guid: 9253fb730e1562d4ca952326e0571205, type: 2}
+  Amber: {fileID: 2100000, guid: 15366b484c02df44daa91cc45029c96e, type: 2}
+  Toffee: {fileID: 2100000, guid: cd66bb7a02cacaa4fad69cda83e94856, type: 2}
+  Char: {fileID: 2100000, guid: a733488971b6a8942bcb742e34ac054e, type: 2}
+  CrustMesh: {fileID: 4300000, guid: ee00ef3f4a0263d4b9a2308e33a3ed79, type: 2}
+  CakeMesh: {fileID: 4300000, guid: fb2176226674d89498b0b6090f1a11c7, type: 2}
+  PotPrefab: {fileID: 9181352297633602404, guid: 02d56a5591f5baa47b92bba9f38757e3, type: 3}
+  GreenSkin: {fileID: 2100000, guid: c7c377f8c17e39e488988b38432b20d4, type: 2}
+  BrownSkin: {fileID: 2100000, guid: 05ad22df12634c94f8ae7e60e02b1a18, type: 2}
+  DarkSkin: {fileID: 2100000, guid: 07339cf679965244f9e7227b56b6bb35, type: 2}
+  PodSkin: {fileID: 2100000, guid: 6779fecd880426c40b75f75d00d39c19, type: 2}
+  Sand: {fileID: 2100000, guid: 8be0f94ba92a93f479ceac8f5ed767a7, type: 2}
+  Beans: {fileID: 4300000, guid: f545c8af4779cc74b949600bd08a79a5, type: 2}
+  FoamMesh: {fileID: 4300000, guid: 86b4605509460f04088be2f164e6b193, type: 2}
+  Crema: {fileID: 2100000, guid: 0364b0fcc029bb74fb51df0370f80a02, type: 2}
+  ReadyCoffee: {fileID: 11400000, guid: 3f4c4a2975b417146a3ad8d426b49f75, type: 2}
+  MildCoffee: {fileID: 11400000, guid: 8842b674398fa974a8bd3b7ed676dd0b, type: 2}
+  SpiltCoffee: {fileID: 11400000, guid: 3a404fce53810944eb6b55ddbf140947, type: 2}

@@ -26,7 +26,7 @@ namespace CatCooks.Food
         private const string ShashlikPresetPath = "Assets/CatCooks/Supply/Presets/Preset_Set1_Shashlik.asset";
         private const int BaseCats = 40, Reserve = 10;
 
-        [MenuItem("CatCooks/Квас/1. Ломти хлеба и сухари", priority = 376)]
+        [MenuItem("CatCooks/Блюда/Напитки/Квас/1. Ломти хлеба и сухари", priority = 376)]
         public static void SetupBread()
         {
             var log = new StringBuilder();
@@ -63,7 +63,7 @@ namespace CatCooks.Food
             DS.Done("Квас — хлеб", log);
         }
 
-        [MenuItem("CatCooks/Квас/2. Замес, подсказки и доставка (End)", priority = 377)]
+        [MenuItem("CatCooks/Блюда/Напитки/Квас/2. Замес, подсказки и доставка (End)", priority = 377)]
         public static void SetupMixAndDelivery()
         {
             var log = new StringBuilder();
@@ -140,7 +140,7 @@ namespace CatCooks.Food
             DS.Done("Квас — замес и доставка", log);
         }
 
-        [MenuItem("CatCooks/Квас/3. Брожение и выдержка", priority = 378)]
+        [MenuItem("CatCooks/Блюда/Напитки/Квас/3. Брожение и выдержка", priority = 378)]
         public static void SetupFermentation()
         {
             var log = new StringBuilder();
@@ -184,7 +184,7 @@ namespace CatCooks.Food
             DS.Done("Квас — брожение", log);
         }
 
-        [MenuItem("CatCooks/Квас/4. Жидкая бурда и цвет кваса", priority = 379)]
+        [MenuItem("CatCooks/Блюда/Напитки/Квас/4. Жидкая бурда и цвет кваса", priority = 379)]
         public static void SetupLiquidSlop()
         {
             var log = new StringBuilder();

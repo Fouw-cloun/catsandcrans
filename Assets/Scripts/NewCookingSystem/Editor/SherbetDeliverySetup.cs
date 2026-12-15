@@ -44,7 +44,7 @@ namespace CatCooks.Food
             Debug.Log(log.AppendLine("Сохрани игровую сцену, если она помечена изменённой.").ToString());
         }
 
-        [MenuItem("CatCooks/Шербет/Привезти плов и шербет сейчас")]
+        [MenuItem("CatCooks/Блюда/Шербет/Привезти плов и шербет сейчас")]
         private static void DeliverNow()
         {
             SupplyDelivery delivery = SupplyDelivery.Instance;

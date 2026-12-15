@@ -9,7 +9,7 @@ public static class CCMiniExcavatorSetup
 {
     private static readonly float[] Reach = { .32f, .48f, .54f, .44f, .57f, .62f, .37f, .55f };
 
-    [MenuItem("CatCooks/Vehicle Workshop/06 Create mini excavator")]
+    [MenuItem("CatCooks/Техника/Мини-экскаватор/06 Create mini excavator")]
     public static void Create()
     {
         if (EditorApplication.isPlaying) throw new InvalidOperationException("Выйди из Play Mode.");

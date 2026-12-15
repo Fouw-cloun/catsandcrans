@@ -54,7 +54,7 @@ namespace CatCooks.Food
 
         private void Update()
         {
-            if (_jet == null || !_jet.IsFlowing || _jet.Flow01 < _minFlow) { _acc = 0f; return; }
+            if (_jet == null || !_jet.IsFlowing || _jet.Flow01 < _minFlow) { _acc = 0f; _sticky = null; _stickyUntil = 0f; return; }
 
             // Вид у всех: круги на воде в таре, куда бьёт струя.
             _rippleT -= Time.deltaTime;
@@ -77,8 +77,10 @@ namespace CatCooks.Food
 
             Cookware cw = FindTarget(out _);
             // v49d: стабильнее — кадр-другой промаха (струя дрогнула) не обрывает налив
-            if (cw != null) { _sticky = cw; _stickyUntil = Time.time + 0.4f; }
-            else if (_sticky != null && Time.time < _stickyUntil) cw = _sticky;
+            if (cw != null) { if (cw != _sticky || Time.time >= _stickyUntil) _acc = 0f; _sticky = cw; _stickyUntil = Time.time + 0.4f; }
+            else if (_sticky != null && Time.time < _stickyUntil && _sticky.isActiveAndEnabled &&
+                     _jet.PathCount > 0 && _jet.PathPointsWorld != null &&
+                     (_sticky.MouthPoint - _jet.PathPointsWorld[_jet.PathCount - 1]).sqrMagnitude <= 1f) cw = _sticky;
             if (cw == null) return;
             if (!Accepts(cw, out string why))
             {
@@ -117,7 +119,7 @@ namespace CatCooks.Food
             float bestAlong = float.MaxValue;                       // насколько далеко по струе (первое попадание — главное)
             foreach (Cookware c in Cookware.All)
             {
-                if (c == null) continue;
+                if (c == null || !c.isActiveAndEnabled || c.gameObject.scene != gameObject.scene) continue;
                 Vector3 m = c.MouthPoint;
                 float mr = _mouthRadius;
                 Collider iv = c.InsideVolume;
@@ -158,6 +160,7 @@ namespace CatCooks.Food
         private static bool Accepts(Cookware cw, out string why)
         {
             why = null;
+            if (!cw.IsServerInitialized || cw.Def == null) { why = "тара не готова к наливу"; return false; }
             PotLidSocket lid = cw.GetComponent<PotLidSocket>();
             if (lid != null && lid.HasLid) { why = "накрыта крышкой"; return false; }
             PotThermal pot = cw.GetComponent<PotThermal>();

@@ -31,7 +31,7 @@ public static class CCTowerCraneSetup
     /// <summary>Высота крюковой подвески в метрах при масштабе 6 (модель временная — поправишь масштабом объекта «Модель крюка»).</summary>
     private const float HookHeight = 3f;
 
-    [MenuItem("CatCooks/Техника/Башенный кран: собрать из модели", priority = 40)]
+    [MenuItem("CatCooks/Техника/Башенный кран/Башенный кран: собрать из модели", priority = 40)]
     public static void Build()
     {
         if (EditorApplication.isPlayingOrWillChangePlaymode) { Debug.LogError("[Башенный кран] выйди из Play Mode."); return; }
@@ -64,7 +64,7 @@ public static class CCTowerCraneSetup
     /// v96c: FishNet раздаёт SceneId сетевым объектам сцены не чаще раза в 0.25 с — кран и крюк создаются в один миг,
     /// и крюку id не доставался: в игре он не спавнился, CraneHook падал (NullReference) на каждом шаге физики.
     /// </summary>
-    [MenuItem("CatCooks/Техника/Башенный кран: починить сетевые id", priority = 41)]
+    [MenuItem("CatCooks/Техника/Башенный кран/Башенный кран: починить сетевые id", priority = 41)]
     public static void FixIdsMenu()
     {
         var log = new StringBuilder("ТЕХНИКА → сетевые id сцены\n");

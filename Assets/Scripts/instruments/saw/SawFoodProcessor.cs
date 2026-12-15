@@ -119,6 +119,7 @@ public class SawFoodProcessor : NetworkBehaviour
     private static ICuttable CuttableOn(Component c)
     {
         if (c == null) return null;
+        if(c.GetComponentInParent<CatCooks.Food.FoodPiece>() is CatCooks.Food.FoodPiece food && food.VegRack)return null;
         SliceableFood old = c.GetComponentInParent<SliceableFood>();
         if (old != null) return old;
         CatCooks.Food.FoodSliceable nw = c.GetComponentInParent<CatCooks.Food.FoodSliceable>();
@@ -246,7 +247,9 @@ public class SawFoodProcessor : NetworkBehaviour
         // ── пласт: кубик за это нажатие уже отпилен — ждём, пока отпустят ЛКМ и наведутся заново ──
         if (_cutDone)
         {
-            SetStatus($"кубик отрезан — отпусти ЛКМ, наведись на следующий (рамка) и пили снова. {_target.CutLabel}",
+            SetStatus(_target is CatCooks.Food.BakeTray pan && pan.FiloCutting
+                ? $"Отпусти ЛКМ и выбери следующую линию · {pan.CutLabel}"
+                : $"кубик отрезан — отпусти ЛКМ, наведись на следующий (рамка) и пили снова. {_target.CutLabel}",
                       new Color(0.4f, 0.85f, 1f));
             return;
         }
@@ -358,7 +361,7 @@ public class SawFoodProcessor : NetworkBehaviour
             if (h.collider == null || h.collider.transform.IsChildOf(transform) || h.distance >= nearest) continue;
             if (!ReferenceEquals(CuttableOn(h.collider), _target)) continue;
             nearest = h.distance;
-            _aimPoint = h.point;
+            _aimPoint = _target is CatCooks.Food.BakeTray filo ? filo.ProjectFilo(aim,h.point) : h.point;
             any = true;
         }
         return any;
@@ -398,7 +401,7 @@ public class SawFoodProcessor : NetworkBehaviour
 
             nearest = h.distance;
             best = s;
-            _aimPoint = h.point;
+            _aimPoint = s is CatCooks.Food.BakeTray filo ? filo.ProjectFilo(aim,h.point) : h.point;
         }
         return best;
     }

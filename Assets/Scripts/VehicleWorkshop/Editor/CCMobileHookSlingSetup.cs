@@ -12,7 +12,7 @@ public static class CCMobileHookSlingSetup
     private const string Menu = "CatCooks/Vehicle Workshop/";
     private const string Webbing = "Assets/VehicleWorkshop/Models/Winch_Ochre.mat";
 
-    [MenuItem(Menu + "09D Физический крюк и стропы в сцене")]
+    [MenuItem("CatCooks/Техника/Автокран/09D Физический крюк и стропы в сцене")]
     private static void Install()
     {
         var selected = Selection.activeTransform;
@@ -128,7 +128,7 @@ public static class CCMobileHookSlingSetup
         PrefabUtility.RecordPrefabInstancePropertyModifications(w);
     }
 
-    [MenuItem(Menu + "09D Подготовить выбранную тушу")]
+    [MenuItem("CatCooks/Техника/Автокран/09D Подготовить выбранную тушу")]
     private static void SelectedCarcass()
     {
         var pick = Selection.activeGameObject;

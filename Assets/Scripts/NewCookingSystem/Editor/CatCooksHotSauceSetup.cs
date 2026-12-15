@@ -20,7 +20,7 @@ namespace CatCooks.Food
     {
         const string RecipeDir = "Assets/CatCooks/Food/Recipes/Resources/CookRecipes";
 
-        [MenuItem("CatCooks/Острый соус/1. Создать продукты и рецепт", priority = 60)]
+        [MenuItem("CatCooks/Блюда/Гриль/Острый соус/1. Создать продукты и рецепт", priority = 60)]
         public static void CreateAll()
         {
             var log = new System.Text.StringBuilder();
@@ -95,7 +95,7 @@ namespace CatCooks.Food
             EditorUtility.DisplayDialog("Острый соус", log.ToString(), "Ок");
         }
 
-        [MenuItem("CatCooks/Острый соус/2. Добавить жидкости в выделенную тару", priority = 61)]
+        [MenuItem("CatCooks/Блюда/Гриль/Острый соус/2. Добавить жидкости в выделенную тару", priority = 61)]
         public static void AddLiquids()
         {
             var log = new System.Text.StringBuilder();

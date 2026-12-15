@@ -17,7 +17,7 @@ namespace CatCooks.Crews
     /// </summary>
     public static class CCColliderProbe
     {
-        [MenuItem("CatCooks/Бригады/Диагностика: невидимые коллайдеры (слой над полом)", priority = 900)]
+        [MenuItem("CatCooks/Диагностика/Бригады/Диагностика: невидимые коллайдеры (слой над полом)", priority = 900)]
         public static void FindInvisible()
         {
             var rows = new List<(float area, Collider c, string why)>();
@@ -71,7 +71,7 @@ namespace CatCooks.Crews
                 $"Найдено {rows.Count}. Первые 10 выделены в иерархии, список — в Console.\n\n1. {Path(rows[0].c.transform)}\n{rows[0].why}", "OK");
         }
 
-        [MenuItem("CatCooks/Бригады/Диагностика: что под камерой (луч вперёд и вниз)", priority = 901)]
+        [MenuItem("CatCooks/Диагностика/Бригады/Диагностика: что под камерой (луч вперёд и вниз)", priority = 901)]
         public static void UnderCamera()
         {
             Camera cam = Application.isPlaying && Camera.main != null ? Camera.main : SceneView.lastActiveSceneView != null ? SceneView.lastActiveSceneView.camera : null;
@@ -106,7 +106,7 @@ namespace CatCooks.Crews
         /// v152: ЧТО ВИДНО И НА ЧЁМ СТОИШЬ. Под камерой (в Play — игровая): верх видимых моделей (временные коллайдеры-меши по их форме,
         /// потом удаляются) и верх настоящих коллайдеров. Разница = «летание»; в логе — какой коллайдер держит выше картинки.
         /// </summary>
-        [MenuItem("CatCooks/Бригады/Диагностика: видимый пол и физический (под камерой)", priority = 902)]
+        [MenuItem("CatCooks/Диагностика/Бригады/Диагностика: видимый пол и физический (под камерой)", priority = 902)]
         public static void VisibleVsPhysics()
         {
             Camera cam = Application.isPlaying && Camera.main != null ? Camera.main : SceneView.lastActiveSceneView != null ? SceneView.lastActiveSceneView.camera : null;
@@ -161,7 +161,7 @@ namespace CatCooks.Crews
         }
 
         /// <summary>v152: моделям каркаса дома — Read/Write (нужно точным коллайдерам в СБОРКЕ игры; в редакторе работает и так).</summary>
-        [MenuItem("CatCooks/Бригады/Дом: точные коллайдеры — включить Read/Write моделям", priority = 903)]
+        [MenuItem("CatCooks/Стройка/Бригады/Дом: точные коллайдеры — включить Read-Write моделям", priority = 903)]
         public static void HouseReadWrite()
         {
             var paths = new HashSet<string>();

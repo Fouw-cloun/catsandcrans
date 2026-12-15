@@ -11,7 +11,7 @@ namespace CatCooks.Crews.Editor
     /// <summary>v150. Меню 17: сантехники (трубы с крана, опоры, раздвижные трубы, опрессовка).</summary>
     public static partial class CCCrewSetup
     {
-        [MenuItem("CatCooks/Бригады/17. Сантехники (трубы подаёт кран)", priority = 17)]
+        [MenuItem("CatCooks/Стройка/Специалисты/17. Сантехники (трубы подаёт кран)", priority = 17)]
         public static void AddPlumbCrew()
         {
             if (!TeamMenuGuard()) return;

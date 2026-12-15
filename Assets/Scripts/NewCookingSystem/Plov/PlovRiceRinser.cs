@@ -17,6 +17,7 @@ namespace CatCooks.Food
         private float _scrub, _drainBudget;
         private int _rawLast;
         private bool _qualified, _draining;
+        private static byte ReadyDirt(byte washes) => (byte)(washes == 0 ? 255 : washes == 1 ? 135 : 46);
 
         internal bool HasRice => Raw > 0 || Clean > 0;
         internal float Cloud => _dirt.Value / 255f;
@@ -39,7 +40,7 @@ namespace CatCooks.Food
         {
             if (!IsServerInitialized) return;
             int raw = Raw;
-            if (raw != _rawLast)
+            if (raw != _rawLast || (!HasRice && _washes.Value > 0))
             {
                 _rawLast = raw;
                 ResetBath();
@@ -53,8 +54,8 @@ namespace CatCooks.Food
             if (!IsServerInitialized || !CanStir || !CleanVessel || Water < Bath || _qualified) return;
             _scrub = Mathf.Min(StrokePerWash, _scrub + Mathf.Max(0f, distance));
             _qualified = _scrub >= StrokePerWash;
-            float starch = _washes.Value == 0 ? 1f : _washes.Value == 1 ? .53f : .18f;
-            _dirt.Value = (byte)Mathf.RoundToInt(_scrub / StrokePerWash * starch * 255f);
+            byte ready = ReadyDirt(_washes.Value);
+            _dirt.Value = _qualified ? ready : (byte)Mathf.Min(ready - 1, Mathf.FloorToInt(_scrub / StrokePerWash * ready));
             _vessel.ServerAgitate(.42f);
         }
 
@@ -64,12 +65,14 @@ namespace CatCooks.Food
             product = null;
             PlovKitchenAssets a = PlovKitchenAssets.Get;
             if (!IsServerInitialized || a == null || !HasRice || Water == 0 || !CleanVessel) return 0;
+            if (_gate.State == RyumkaGate.GateState.Closed || a.Water == null || a.CleanRice == null ||
+                a.CleanRice.Id == 0 || _vessel.Def == null) return 0;
             _draining = true;
             _drainBudget += dt * rate;
             int quota = Mathf.FloorToInt(_drainBudget);
             if (quota == 0) return 0;
             _drainBudget -= quota;
-            product = DrainProduct;
+            product = DrainProduct ?? a.Water;
             int removed = _vessel.ServerTake(a.Water.Id, quota);
             if (Water == 0)
             {
@@ -115,7 +118,7 @@ namespace CatCooks.Food
             if (Raw == 0) return title + (Water > 0 ? "\nF по рычагу · слить воду." : "\nРис промыт · ЛКМ пустой лопатой · набрать.");
             if (Bath == 0) return title + "\nРюмка переполнена. Убери часть риса.";
             if (Water < Bath) return title + $"\nЗалей чистую воду · {Water}/{Bath} порц.";
-            if (_dirt.Value >= (_washes.Value == 0 ? 254 : _washes.Value == 1 ? 134 : 45))
+            if (_dirt.Value >= ReadyDirt(_washes.Value))
                 return title + "\nF по нижнему рычагу · слить и сменить воду.";
             return title + "\nЗажми ЛКМ пустой лопатой и води по рюмке.";
         }

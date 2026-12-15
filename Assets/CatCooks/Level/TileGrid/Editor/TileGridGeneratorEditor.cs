@@ -179,7 +179,7 @@ namespace CatCooks.Level
 
         // ───────────────────────── МЕНЮ ─────────────────────────
 
-        [MenuItem("CatCooks/Сетка плиток/Создать генератор (выдели модели в Project)", priority = 900)]
+        [MenuItem("CatCooks/Стройка/Сетка плиток/Создать генератор (выдели модели в Project)", priority = 900)]
         public static void CreateGenerator()
         {
             GameObject go = new GameObject("TileGrid");
@@ -208,7 +208,7 @@ namespace CatCooks.Level
                 : "[Сетка плиток] создан «TileGrid» — перетащи модель плитки в «Модели (варианты)» и нажми «Сгенерировать»", go);
         }
 
-        [MenuItem("CatCooks/Сетка плиток/Добавить генератор на выделенный объект", priority = 901)]
+        [MenuItem("CatCooks/Стройка/Сетка плиток/Добавить генератор на выделенный объект", priority = 901)]
         public static void AddToSelected()
         {
             GameObject go = Selection.activeGameObject;

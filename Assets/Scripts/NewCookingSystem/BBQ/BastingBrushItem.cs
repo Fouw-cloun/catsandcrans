@@ -68,11 +68,82 @@ namespace CatCooks.Food
             return d != null && !string.IsNullOrEmpty(d.Title) && d.Title.ToLowerInvariant().Contains("пампушк");
         }
 
+        [ServerRpc(RequireOwnership=true)]
+        void CmdMustardBeef(Vector3 origin,Vector3 direction)
+        {
+            if(!ServerHolder || ServerHolder.HeldItem!=this || _amount.Value<10 ||
+                !((origin-ServerHolder.transform.position).sqrMagnitude<16f))return;
+            Resolve();
+            if(CoffeePrep.A && CoffeePrep.A.Yolk && _product.Value==CoffeePrep.A.Yolk.Id &&
+               CodAssets.Aim(new Ray(origin,direction),transform,ToolRay.Reach(_reach),out var yolkHit) &&
+               yolkHit.collider.GetComponentInParent<WellingtonCut>() is WellingtonCut roll && roll.Brush(yolkHit.point))
+            {
+                _amount.Value=(ushort)(_amount.Value-10);
+                if(_amount.Value==0)_product.Value=0;
+                return;
+            }
+            if(_mustard && _product.Value==_mustard.Id &&
+                CodAssets.Aim(new Ray(origin,direction),transform,ToolRay.Reach(_reach),out var hit) &&
+                hit.collider.GetComponentInParent<WellingtonBeef>() is WellingtonBeef beef && beef.Coat(hit.point))
+            {
+                _amount.Value=(ushort)(_amount.Value-10);
+                if(_amount.Value==0)_product.Value=0;
+            }
+        }
+
+        float porkAt;
+        [ServerRpc(RequireOwnership=true)]
+        void CmdCoat(Vector3 origin,Vector3 direction)
+        {
+            if(!ServerHolder || ServerHolder.HeldItem!=this || !Chashu.Get || _product.Value!=Chashu.Get.Glaze.Id ||
+              _amount.Value<4 || !((origin-ServerHolder.transform.position).sqrMagnitude<16f))return;
+            if(CodAssets.Aim(new Ray(origin,direction),transform,ToolRay.Reach(_reach),out var h) &&
+                h.collider.GetComponentInParent<ChashuPiece>() is ChashuPiece meat && meat.Coat(h.point,GetInstanceID()))
+            {
+                _amount.Value=(ushort)(_amount.Value-4);
+                if(_amount.Value==0)_product.Value=0;
+            }
+        }
+        [ServerRpc(RequireOwnership=true)]
+        void CmdCleanBrush()
+        {
+            if(!ServerHolder || ServerHolder.HeldItem!=this)return;
+            _amount.Value=0;
+            _product.Value=0;
+        }
         private void Update()
         {
             if (!base.IsOwner || !_look.Held) { if (_stroke.Active) _stroke.End(); _dabbing = false; return; }
+            if(!UiModal.AnyOpen && Input.GetMouseButtonDown(1))
+            {
+                if(_stroke.Active)_stroke.End();
+                _dabbing=false;
+                CmdCleanBrush();
+                return;
+            }
             Camera cam = Camera.main;
             if (cam == null) return;
+            if(Input.GetMouseButton(0) && !_stroke.Active && !UiModal.AnyOpen &&
+               ToolRay.Cast(cam,_reach,transform,out var beefHit) && beefHit.collider.GetComponentInParent<WellingtonBeef>())
+            {
+                var aim=cam.ViewportPointToRay(new Vector3(.5f,.5f,0));
+                if(Time.time>=porkAt){porkAt=Time.time+.05f;CmdMustardBeef(aim.origin,aim.direction);}
+                return;
+            }
+            if(Chashu.Get && Input.GetMouseButton(0) && !_stroke.Active && !UiModal.AnyOpen)
+            {
+                var ray=cam.ViewportPointToRay(new Vector3(.5f,.5f,0));
+                if(ToolRay.Cast(cam,_reach,transform,out var hitP) && hitP.collider.GetComponentInParent<ChashuPiece>() is ChashuPiece meatP && meatP.Pork)
+                {
+                    if(Time.time>=porkAt){porkAt=Time.time+.04f;CmdCoat(ray.origin,ray.direction);}
+                    return;
+                }
+                if(Input.GetMouseButtonDown(0))
+                {
+                    var pan=FiloFinish.Aim(ray,ToolRay.Reach(_reach),transform,cam.transform,out _);
+                    if(pan && pan.CountOf(Chashu.Get.Glaze.Id)>0){CmdDip(pan.NetworkObject);return;}
+                }
+            }
             // пампушки: ЛКМ зажата — мажем каждую под прицелом
             if (_dabbing)
             {
@@ -131,10 +202,19 @@ namespace CatCooks.Food
             if (cw == null) return;
             Resolve();
             ushort pick = 0;
-            if (_glaze != null && cw.CountOf(_glaze.Id) > 0) pick = _glaze.Id;
+            if(Chashu.Get && cw.CountOf(Chashu.Get.Glaze.Id)>0 && ServerHolder &&
+                (cw.MouthPoint-transform.position).sqrMagnitude<64f)pick=Chashu.Get.Glaze.Id;
+            else if (_glaze != null && cw.CountOf(_glaze.Id) > 0) pick = _glaze.Id;
             else if (_sauce != null && cw.CountOf(_sauce.Id) > 0) pick = _sauce.Id;
             else if (_mustard != null && cw.CountOf(_mustard.Id) > 0) pick = _mustard.Id;
             else if (_garlicOil != null && cw.CountOf(_garlicOil.Id) > 0) pick = _garlicOil.Id;
+            else if(CoffeePrep.A && CoffeePrep.A.Yolk && cw.CountOf(CoffeePrep.A.Yolk.Id)>0 &&
+                    cw.TotalCount==cw.CountOf(CoffeePrep.A.Yolk.Id) && ServerHolder &&
+                    (cw.MouthPoint-transform.position).sqrMagnitude<64f)pick=CoffeePrep.A.Yolk.Id;
+            if(CoffeePrep.A && CoffeePrep.A.Yolk && _mustard && pick!=0 && _product.Value!=pick &&
+               ((pick==CoffeePrep.A.Yolk.Id && _product.Value==_mustard.Id) ||
+                (pick==_mustard.Id && _product.Value==CoffeePrep.A.Yolk.Id)))
+            {_amount.Value=0;_product.Value=0;}
             if (pick == 0) { if (_log) Debug.Log($"[Кисть] в «{(cw.Def != null ? cw.Def.Title : cw.name)}» нет глазури, соуса барбекю, горчицы или чесночного масла", this); return; }
             if (_product.Value != 0 && _product.Value != pick && Amount > 0.05f) { if (_log) Debug.Log("[Кисть] на кисти другой соус — сначала домажь", this); return; }
             float room = _load - Amount;
@@ -143,7 +223,7 @@ namespace CatCooks.Food
             if (took <= 0) return;
             _product.Value = pick;
             _amount.Value = (ushort)Mathf.RoundToInt(Mathf.Min(_load, Amount + took) * 100f);
-            string what = _glaze != null && pick == _glaze.Id ? "Глазурь барбекю" : _mustard != null && pick == _mustard.Id ? "Горчица"
+            string what = CoffeePrep.A && CoffeePrep.A.Yolk && pick==CoffeePrep.A.Yolk.Id ? "Желток" : Chashu.Get && pick==Chashu.Get.Glaze.Id ? "Глазурь чашу" : _glaze != null && pick == _glaze.Id ? "Глазурь барбекю" : _mustard != null && pick == _mustard.Id ? "Горчица"
                         : _garlicOil != null && pick == _garlicOil.Id ? "Масло чесночное (ЛКМ по пампушкам и води)" : "Соус барбекю";
             if (_log) Debug.Log($"[Кисть] макнул: {Amount:0.0} порц. «{what}» — ЛКМ по мясу и води мышью", this);
         }
@@ -224,8 +304,9 @@ namespace CatCooks.Food
         private void OnGUI()
         {
             if (!base.IsOwner || !_look.Held || Event.current.type != EventType.Repaint) return;
-            string s = Amount < 0.02f ? "кисть сухая — ЛКМ по таре с глазурью: макнуть" : $"кисть в соусе {Amount:0.#}/{_load:0} · ЛКМ по рёбрам и води мышью";
-            GUI.Label(new Rect(Screen.width * 0.5f - 220f, Screen.height * 0.66f, 440f, 24f), s);
+            string s = CoffeePrep.A && CoffeePrep.A.Yolk && _product.Value==CoffeePrep.A.Yolk.Id ? "Желток · ЛКМ вдоль теста" : _mustard && _product.Value==_mustard.Id ? $"Горчица {Amount:0.0} · ЛКМ водить по мясу" : Chashu.Get && _product.Value==Chashu.Get.Glaze.Id ? $"Глазурь чашу {Amount:0.0} · ЛКМ водить по мясу" : Amount < 0.02f ? "кисть сухая — ЛКМ по таре с глазурью: макнуть" : $"кисть в соусе {Amount:0.#}/{_load:0} · ЛКМ по рёбрам и води мышью";
+            if(Amount>0)s+=" · ПКМ — очистить кисть";
+            GUI.Label(new Rect(Screen.width * 0.5f - 310f, Screen.height * 0.66f, 620f, 24f), s);
         }
 
 #if UNITY_EDITOR

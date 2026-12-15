@@ -19,7 +19,7 @@ public static class CatCooksDebrisSetup
 {
     private const string Dir = "Assets/CatCooks/Food/Debris";
 
-    [MenuItem("CatCooks/Ошмётки/Создать профиль: картошка", priority = 200)]
+    [MenuItem("CatCooks/Игра/Ошмётки/Создать профиль: картошка", priority = 200)]
     public static void CreatePotato()
     {
         FoodDebrisProfile p = LoadOrCreate("Debris_Potato");
@@ -61,7 +61,7 @@ public static class CatCooksDebrisSetup
     /// заводить инструмент. Без неё настройка палитры — это «поправил цифру,
     /// запустил игру, взял болгарку, подошёл к картошке, посмотрел».
     /// </summary>
-    [MenuItem("CatCooks/Ошмётки/Где что настраивается", priority = 201)]
+    [MenuItem("CatCooks/Игра/Ошмётки/Где что настраивается", priority = 201)]
     public static void Explain()
     {
         EditorUtility.DisplayDialog(

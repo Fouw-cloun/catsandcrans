@@ -7,7 +7,7 @@ using W = CCWorkshopEditor;
 
 public static class CCScissorLiftConsoleSetup
 {
-    [MenuItem("CatCooks/Vehicle Workshop/05A Set up standing lift controls")]
+    [MenuItem("CatCooks/Техника/Подъёмник/05A Set up standing lift controls")]
     public static void Install()
     {
         GameObject selected = W.Selected();

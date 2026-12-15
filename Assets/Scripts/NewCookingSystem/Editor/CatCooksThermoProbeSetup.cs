@@ -18,7 +18,7 @@ namespace CatCooks.Food
         private const string Dir = "Assets/CatCooks/Tools";
         private const string PrefabPath = Dir + "/ThermoProbe.prefab";
 
-        [MenuItem("CatCooks/Котлеты/9. Термощуп — в сцену (и префаб)", priority = 308)]
+        [MenuItem("CatCooks/Блюда/Основные/Котлеты/9. Термощуп — в сцену (и префаб)", priority = 308)]
         private static void Make()
         {
             var log = new StringBuilder("ТЕРМОЩУП\n");

@@ -74,7 +74,7 @@ namespace CatCooks.Level
         }
 
         // ══ свет пропсов ══
-        [MenuItem("CatCooks/Застройка/Город: свет пропсов — подключить (фонари, щиты, антенны)", priority = 985)]
+        [MenuItem("CatCooks/Мир/Свет и стиль/Город: свет пропсов — подключить (фонари, щиты, антенны)", priority = 985)]
         public static void GlowAll()
         {
             Material mat = Mat("CC_PropGlow", "CatCooks/City/Prop Glow");
@@ -93,7 +93,7 @@ namespace CatCooks.Level
                       ". Авто-подключение того, что ставишь руками: " + (Auto ? "ВКЛ" : "выкл") + ".");
         }
 
-        [MenuItem("CatCooks/Застройка/Город: свет пропсов — авто для новых: вкл или выкл", priority = 986)]
+        [MenuItem("CatCooks/Мир/Свет и стиль/Город: свет пропсов — авто для новых: вкл или выкл", priority = 986)]
         private static void ToggleAuto()
         {
             Auto = !Auto;
@@ -130,7 +130,7 @@ namespace CatCooks.Level
         }
 
         // ══ голуби ══
-        [MenuItem("CatCooks/Застройка/Город: голуби на крышах", priority = 987)]
+        [MenuItem("CatCooks/Мир/Город/Город: голуби на крышах", priority = 987)]
         public static void Pigeons()
         {
             CityPigeons p = Object.FindFirstObjectByType<CityPigeons>();
@@ -160,7 +160,7 @@ namespace CatCooks.Level
         }
 
         // ══ бельё ══
-        [MenuItem("CatCooks/Застройка/Город: бельё на верёвках над дорогами", priority = 988)]
+        [MenuItem("CatCooks/Мир/Город/Город: бельё на верёвках над дорогами", priority = 988)]
         public static void Laundry()
         {
             CityLaundry l = Object.FindFirstObjectByType<CityLaundry>();

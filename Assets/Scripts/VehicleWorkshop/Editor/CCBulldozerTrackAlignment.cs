@@ -7,7 +7,7 @@ using W = CCWorkshopEditor;
 
 public static class CCBulldozerTrackAlignment
 {
-    [MenuItem("CatCooks/Vehicle Workshop/02E Align bulldozer belts to chassis")]
+    [MenuItem("CatCooks/Техника/Бульдозер/02E Align bulldozer belts to chassis")]
     public static void Align()
     {
         var selected = W.Selected();

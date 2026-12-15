@@ -99,6 +99,7 @@ namespace CatCooks.Food
         public static bool ServerProcess(Cookware cw, CookStepKind kind, float seconds = 0f)
         {
             if (cw == null || !cw.IsServerInitialized) return false;
+            if (cw.Def == null || (cw.TryGetComponent(out PlovPot pot) && pot.isActiveAndEnabled)) return false;
             if (cw.TryGetComponent(out ChurrosDoughPot choux) && choux.ClaimsRecipe())
                 return (kind == CookStepKind.Mix || kind == CookStepKind.Whip) && choux.ServerStir(seconds);
             if (cw.TryGetComponent(out ChurrosFinishVat finish) && finish.ClaimsRecipe())
@@ -168,7 +169,7 @@ namespace CatCooks.Food
 
             // v19.5: висит рецепт, который ещё не начат и уже не собран (белки → «меренга», долили сливок) —
             // отпускаем, чтобы эта обработка подобрала подходящий (мороженое).
-            if (j.Recipe != null && j.StepIndex == 0 && j.StepProgress <= 0.001f && j.Recipe.Steps.Count > 0 && j.Recipe.Steps[0].Kind != kind
+            if (j.Recipe != null && j.StepIndex == 0 && j.StepProgress <= 0.001f && j.Recipe.Steps.Count > 0
                 && !CheckIngredients(cw, j, j.Recipe, out _, out _, out _))
             {
                 if (Log) Debug.Log($"[Рецепты] «{cw.name}»: «{j.Recipe.Title}» не собран — пробую другой рецепт", cw);
@@ -235,6 +236,8 @@ namespace CatCooks.Food
         public const string LiquidSlop = "Жидкая бурда";
         private static readonly Dictionary<Cookware, KeyValuePair<int, float>> _slop = new Dictionary<Cookware, KeyValuePair<int, float>>();
         private static ProductDef _slopDef, _liquidSlopDef;
+
+        internal static void ClearSpoilage(Cookware cw) => _slop.Remove(cw);
 
         /// <summary>v35b: смесь в этой таре уже начала портиться (выбросишь всё — забудется).</summary>
         private static bool SlopStarted(Cookware cw)
@@ -319,6 +322,7 @@ namespace CatCooks.Food
         public static bool ServerProcessAny(Cookware cw, float seconds, params CookStepKind[] kinds)
         {
             if (cw == null || !cw.IsServerInitialized || kinds == null || kinds.Length == 0) return false;
+            if (cw.Def == null || (cw.TryGetComponent(out PlovPot pot) && pot.isActiveAndEnabled)) return false;
             if (cw.TryGetComponent(out ChurrosDoughPot choux) && choux.ClaimsRecipe())
                 return (System.Array.IndexOf(kinds, CookStepKind.Mix) >= 0 ||
                     System.Array.IndexOf(kinds, CookStepKind.Whip) >= 0) && choux.ServerStir(seconds);
@@ -399,6 +403,7 @@ namespace CatCooks.Food
         public static bool Wants(Cookware cw, CookStepKind kind)
         {
             if (cw == null) return false;
+            if (cw.Def == null || (cw.TryGetComponent(out PlovPot pot) && pot.isActiveAndEnabled)) return false;
             if (cw.TryGetComponent(out ChurrosDoughPot choux) && choux.ClaimsRecipe())
                 return kind == CookStepKind.Mix || kind == CookStepKind.Whip;
             if (cw.TryGetComponent(out ChurrosFinishVat finish) && finish.ClaimsRecipe())
@@ -713,10 +718,9 @@ namespace CatCooks.Food
                 if (have > 0 || dirty > 0) kinds++;
                 int need = NeedOf(ing, batches);
                 int slack = SlackOf(r, ing, need);
-                if (need > 0) { devSum += Mathf.Min(1f, Mathf.Abs(have - need) / (float)Mathf.Max(need, slack * 2)); devN++; }   // специи: ошибка в щепотку — не «100% мимо»
+                if (need > 0) { if (!ing.Reduces || have <= need) devSum += Mathf.Min(1f, Mathf.Abs(have - need) / (float)Mathf.Max(need, slack * 2)); devN++; }   // специи: ошибка в щепотку — не «100% мимо»
                 if (dirty > 0)
                     sb.Append($"{ing.Product.Title}: {ing.Describe(dirty)} грязные/гнилые — не в счёт; ");
-                if (ing.Reduces && have > need) { if (need > 0) devSum -= Mathf.Abs(have - need) / (float)need; }   // перебор уварится — не в минус
                 if (IsHidden(ing) && !IsFilo243(r)) continue;                                        // v85: деталь с чертежа — только оценка
                 if (have < need - slack)
                     sb.Append($"{ing.Product.Title}: {ing.Describe(have)}, нужно {ing.Describe(need)}" + (ing.Reduces ? " (больше — можно, лишнее уварится)" : "") + "; ");
@@ -1244,7 +1248,7 @@ namespace CatCooks.Food
                 if (row.Hidden)
                 {
                     row.Status = have < row.Min ? -1 : have > row.Max ? 1 : 0;              // v85: не блокирует, только для аналитика
-                    if (need > 0) { devSum += Mathf.Min(1f, Mathf.Abs(have - need) / (float)Mathf.Max(need, slack * 2)); devN++; }
+                    if (need > 0) { if (!ing.Reduces || have <= need) devSum += Mathf.Min(1f, Mathf.Abs(have - need) / (float)Mathf.Max(need, slack * 2)); devN++; }
                     v.Rows.Add(row);
                     continue;
                 }
@@ -1256,7 +1260,7 @@ namespace CatCooks.Food
                 }
                 else if (have > row.Max && !ing.Reduces) { row.Status = 1; ok = false; todo.Add($"{ing.Product.Title.ToLowerInvariant()}: перебор на {ing.Describe(have - row.Max)} — вычерпай или добавь основы"); }
                 else row.Status = 0;
-                if (need > 0) { devSum += Mathf.Min(1f, Mathf.Abs(have - need) / (float)Mathf.Max(need, slack * 2)); devN++; }
+                if (need > 0) { if (!ing.Reduces || have <= need) devSum += Mathf.Min(1f, Mathf.Abs(have - need) / (float)Mathf.Max(need, slack * 2)); devN++; }
                 v.Rows.Add(row);
             }
             if (r.OnlyThese)

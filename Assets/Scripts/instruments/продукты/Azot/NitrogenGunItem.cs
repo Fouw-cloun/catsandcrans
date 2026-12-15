@@ -182,6 +182,9 @@ namespace CatCooks.Food.Tools
 
         private void ServerSpray(float dt)
         {
+            if(Physics.SphereCast(Nozzle.position,.12f,JetDir,out var wellHit,JetRange+.35f,~0,QueryTriggerInteraction.Ignore)
+                && wellHit.collider.GetComponentInParent<WellingtonCut>() is WellingtonCut meat)
+            {meat.Chill(dt);return;}
             FoodFreeze ff = FoodFreeze.Instance;
             if (ff == null) return;
             Transform n = Nozzle;

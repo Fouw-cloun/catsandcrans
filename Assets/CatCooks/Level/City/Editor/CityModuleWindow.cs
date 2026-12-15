@@ -22,7 +22,7 @@ namespace CatCooks.Level
         private int _swapGroup;          // 0 — своя группа, 1 — ключевые, 2 — база, 3 — все
         private int _swapIndex;
 
-        [MenuItem("CatCooks/Застройка/Модуль ближнего слоя (окно)", priority = 939)]
+        [MenuItem("CatCooks/Мир/Застройка/Модуль ближнего слоя (окно)", priority = 939)]
         public static void OpenMenu() { Open(null, -1, -1); }
 
         public static void Open(CityBlockGenerator g, int x, int z)

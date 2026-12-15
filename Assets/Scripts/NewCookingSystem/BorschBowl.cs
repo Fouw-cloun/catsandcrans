@@ -119,6 +119,7 @@ namespace CatCooks.Food
 
         private void Update()
         {
+            if(_cw && _cw.Dish())return;
             if (base.IsServerInitialized)
             {
                 if (Time.time >= _scanAt) { _scanAt = Time.time + 0.25f; ServerBun(); }
@@ -306,6 +307,7 @@ namespace CatCooks.Food
 
         private void OnGUI()
         {
+            if(_cw && _cw.Dish())return;
             Camera cam = Camera.main;
             if (cam == null || !CookwareAnalyzerHud.Visible) return;
             Vector3 c = Rim().center;

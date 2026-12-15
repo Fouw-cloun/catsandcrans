@@ -54,7 +54,7 @@ namespace CatCooks.Food.EditorTools
         private int _formMode = 0;                    // 0 — как было, 1 — коробка, 2 — круглая, 3 — по форме модели
         private static readonly string[] FormNames = { "Как было в CookwareAutoSetup", "Прямоугольная (Box)", "Круглая (Round) + подгонка граней", "По форме модели (Scan) — неровная/вытянутая тара" };
 
-        [MenuItem("CatCooks/Кулинария/Ведро: заменить модель…", priority = 301)]
+        [MenuItem("CatCooks/Кухня/Тара/Ведро: заменить модель…", priority = 301)]
         private static void Open()
         {
             CatCooksBucketModelSwap w = GetWindow<CatCooksBucketModelSwap>("Тара: модель");
@@ -63,7 +63,7 @@ namespace CatCooks.Food.EditorTools
             w.Show();
         }
 
-        [MenuItem("CatCooks/Кулинария/Банка: заменить модель…", priority = 302)]
+        [MenuItem("CatCooks/Кухня/Тара/Банка: заменить модель…", priority = 302)]
         private static void OpenJar()
         {
             CatCooksBucketModelSwap w = GetWindow<CatCooksBucketModelSwap>("Тара: модель");

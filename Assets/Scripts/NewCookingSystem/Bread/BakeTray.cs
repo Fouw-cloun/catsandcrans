@@ -27,6 +27,9 @@ namespace CatCooks.Food
     {
     // CatCooks filo 247
         private readonly FishNet.Object.Synchronizing.SyncVar<int> _filo247=new FishNet.Object.Synchronizing.SyncVar<int>(0);
+        // Before trimming, 12 bits per edge. Afterwards, an 8 x 8 paste coverage mask.
+        private readonly FishNet.Object.Synchronizing.SyncVar<ulong> _filoPaint = new FishNet.Object.Synchronizing.SyncVar<ulong>();
+        public ulong FiloPaint { get => _filoPaint.Value; internal set => _filoPaint.Value = value; }
         public int Layers247 {get=>_filo247.Value;set=>_filo247.Value=value;}
 
         [Header("Что печём")]
@@ -452,14 +455,64 @@ namespace CatCooks.Food
             return best;
         }
 
-        public bool CanCut => State == TrayState.Baked && _fill != null && CellsLeft > 0;
-        public float SecondsPerCut => 0f;
+        public bool FiloCutting
+        {
+            get
+            {
+                if (Layers247==0 || FiloFinish.Active(Layers247) || IsHeldNet) return false;
+                var sheet=new FiloStack(Layers247);
+                return sheet.layer==4 && sheet.edges==15 && sheet.cut!=3 && _cw!=null && _cw.InsideVolume is BoxCollider;
+            }
+        }
+        // The collider is on the bottom, but the pastry is higher.
+        public static Vector3 FiloAimPoint(BoxCollider box, Ray ray, Vector3 fallback)
+        {
+            var t=box.transform;
+            var plane=new Plane(t.up,t.TransformPoint(box.center+Vector3.up*(box.size.y*.143f)));
+            if(!plane.Raycast(ray,out float distance))return fallback;
+            var point=ray.GetPoint(distance);
+            var p=t.InverseTransformPoint(point)-box.center;
+            return Mathf.Abs(p.x)<=box.size.x*.51f && Mathf.Abs(p.z)<=box.size.z*.51f ? point : fallback;
+        }
+        public Vector3 ProjectFilo(Transform aim,Vector3 fallback)
+        {
+            return FiloCutting && aim!=null ? FiloAimPoint((BoxCollider)_cw.InsideVolume,
+                new Ray(aim.position,aim.forward),fallback) : fallback;
+        }
+        private int _filoLine=-1;
+        private int FiloLineAt(Vector3 point)
+        {
+            var box=(BoxCollider)_cw.InsideVolume;
+            var p=box.transform.InverseTransformPoint(point)-box.center;
+            float x=p.x/box.size.x,z=p.z/box.size.z;
+            if(!(Mathf.Abs(x)<=.59f && Mathf.Abs(z)<=.59f))return -1;
+            float best=.17f;
+            int line=-1;
+            for(int i=0;i<6;i++)
+            {
+                float distance=Mathf.Abs(z-(i<3?x:-x)-(i%3-1)*.48f);
+                if(distance>=best)continue;
+                best=distance; line=i;
+            }
+            return line;
+        }
+        private Vector3 LinePoint(int line,float end)
+        {
+            var box=(BoxCollider)_cw.InsideVolume;
+            FiloFinish.Segment(line,out var a,out var b);
+            var p=Vector2.Lerp(a,b,end);
+            return box.transform.TransformPoint(box.center+Vector3.Scale(box.size,new Vector3(p.x,.143f,p.y)));
+        }
+
+        public bool CanCut => FiloCutting || State == TrayState.Baked && _fill != null && CellsLeft > 0;
+        public float SecondsPerCut => FiloCutting ? .85f : 0f;
         public bool ClampWhileCutting => true;
-        public string CutLabel => $"кубиков {CellsLeft} из {_gx * _gz}";
+        public string CutLabel => FiloCutting ? $"Пахлава · пропилы {FiloLayers.FiloCount(FiloPaint)}/6" : $"кубиков {CellsLeft} из {_gx * _gz}";
         public Color CrumbColor { get { Color c = SpongeMesh.CutCrumb; c.a = 1f; return c; } }
 
         public Vector3 CutPoint()
         {
+            if(FiloCutting)return LinePoint(_filoLine>=0 ? _filoLine : 1,.5f);
             int c = _aimCell.Value < (_gx * _gz) ? _aimCell.Value : CellAt(transform.position);
             return c >= 0 ? CellWorld(c, 1f) : transform.position;
         }
@@ -467,6 +520,7 @@ namespace CatCooks.Food
         public void ServerAimAt(Vector3 worldPoint)
         {
             if (!base.IsServerInitialized) return;
+            if(FiloCutting){_filoLine=FiloLineAt(worldPoint);return;}
             int c = CellAt(worldPoint);
             if (c >= 0 && _aimCell.Value != c) _aimCell.Value = (ushort)c;
         }
@@ -474,6 +528,20 @@ namespace CatCooks.Food
         public bool AimBox(Vector3 worldPoint, Vector3[] corners)
         {
             if (corners == null || corners.Length < 8 || !CanCut) return false;
+            if(FiloCutting)
+            {
+                int line=FiloLineAt(worldPoint);
+                if(line<0 || (FiloPaint&(1UL<<line))!=0)return false;
+                var a=LinePoint(line,0); var b=LinePoint(line,1);
+                var w=Vector3.Cross(transform.up,b-a).normalized*.009f;
+                for(int j=0;j<2;j++)
+                {
+                    var offset=transform.up*(.008f*j);
+                    corners[j*4]=a-w+offset; corners[j*4+1]=a+w+offset;
+                    corners[j*4+2]=b+w+offset; corners[j*4+3]=b-w+offset;
+                }
+                return true;
+            }
             int i = CellAt(worldPoint);
             if (i < 0) return false;
             Vector3 sz = _cakeSize.sqrMagnitude > 1e-8f ? _cakeSize : _fillBounds.size;
@@ -504,6 +572,18 @@ namespace CatCooks.Food
         public void ServerCutOne(ProcessDef cutProcess, float quality01)
         {
             if (!base.IsServerInitialized || !CanCut) return;
+            if(FiloCutting)
+            {
+                if(_filoLine<0)return;
+                FiloPaint |= 1UL<<_filoLine;
+                if(FiloPaint==63UL)
+                {
+                    var sheet=new FiloStack(Layers247);
+                    sheet.cut=3;
+                    Layers247=sheet.Code;
+                }
+                return;
+            }
             EnsureGrid();
             int cell = _aimCell.Value < _gx * _gz ? _aimCell.Value : -1;
             RefreshPresent();

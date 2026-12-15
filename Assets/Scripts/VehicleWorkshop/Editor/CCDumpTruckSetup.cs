@@ -8,7 +8,7 @@ using W = CCWorkshopEditor;
 
 public static class CCDumpTruckSetup
 {
-    [MenuItem("CatCooks/Vehicle Workshop/04 Create dump truck")]
+    [MenuItem("CatCooks/Техника/Самосвал/04 Create dump truck")]
     public static void Create()
     {
         var active = Selection.activeTransform;
@@ -36,7 +36,7 @@ public static class CCDumpTruckSetup
         }
     }
 
-    [MenuItem("CatCooks/Vehicle Workshop/04 Adapt selected dump truck")]
+    [MenuItem("CatCooks/Техника/Самосвал/04 Adapt selected dump truck")]
     public static void Adapt()
     {
         var selected = W.Selected();

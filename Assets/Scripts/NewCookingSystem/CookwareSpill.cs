@@ -26,6 +26,7 @@ namespace CatCooks.Food
     /// На корне тары рядом с Cookware. LiquidAnchor с Cookware Liquid Visual
     /// (его ставит Cookware Auto Setup). Puddle Prefab — префаб лужи.
     /// </summary>
+    [DisallowMultipleComponent]
     public sealed class CookwareSpill : NetworkBehaviour
     {
         [SerializeField] private CookwareLiquidVisual _liquid;
@@ -266,7 +267,8 @@ namespace CatCooks.Food
 
         private void ServerTick(float dt)
         {
-            if (_cw == null || _liquid == null) return;
+            if(CoffeeBrew.Locked(_cw))return;
+            if (_cw == null || _cw.Def == null || _liquid == null) return;
             // На выделенном сервере вид не получает событий — уровень пересчитываем сами.
             _refreshT -= dt;
             if (_refreshT <= 0f) { _refreshT = 0.25f; _liquid.ForceRefresh(); }
@@ -353,17 +355,37 @@ namespace CatCooks.Food
             // Сперва верхний слой (сливки), потом основную — та же жидкость, что видна в струе.
             ushort product = PourProduct(out FoodState state);
             if (product == 0) return false;
-            _carried.Clear();
-            if (_cw.ServerTakeLiquid(product, 1, _carried) <= 0) return false;   // v23.27: растворённый сахар уходит вместе с жидкостью
 
             // Как у струи-меша: вязкость замедляет вылет, скорость ведра наследуется.
             Vector3 vel = LipVelocity(outward, over) * CurrentProfile.SpeedScale + _liquid.ContainerVelocity * 0.85f;
             Vector3 land = Trace(rim + outward * 0.012f, vel, out Cookware direct);
             Cookware target = direct != null && direct != _cw ? direct : Nearest(land);
+            // Compute trajectory before removing the last dose: the next layer may have another viscosity.
+            if (target != null && (!target.IsServerInitialized || target.Def == null ||
+                (target.TryGetComponent(out PlovPot pot) && pot.Closed)))
+            {
+                _acc = 0f;
+                return true; // do not fall through to DumpOne
+            }
+            _carried.Clear();
+            if (_cw.ServerTakeLiquid(product, 1, _carried) <= 0) return false;
             if (target != null)
             {
-                target.ServerAddContent(product, state, 1, 0);
-                foreach (BagEntry c in _carried) target.ServerAddContent(c.Product, c.State, c.Count, c.Cook);   // сладкое молоко в другой таре — тоже сладкое
+                // Overflow remains physical. A rejected dose and its solutes stay in the source.
+                if (target.ServerAddContent(product, state, 1, 0) != 1)
+                {
+                    _cw.ServerAddPinch(product, state, 1, 0, false);
+                    foreach (BagEntry part in _carried)
+                        _cw.ServerAddPinch(part.Product, part.State, part.Count, part.Cook, false);
+                    _acc = 0f;
+                    return true;
+                }
+                foreach (BagEntry part in _carried)
+                {
+                    int accepted = target.ServerAddContent(part.Product, part.State, part.Count, part.Cook);
+                    if (accepted < part.Count)
+                        _cw.ServerAddPinch(part.Product, part.State, part.Count - accepted, part.Cook, false);
+                }
                 Tally(target);
                 return true;
             }
@@ -436,7 +458,8 @@ namespace CatCooks.Food
             {
                 if (c == null || c == _cw) continue;
                 Vector3 m = c.MouthPoint;
-                if (p.y > m.y + 0.2f) continue;
+                if (p.y > m.y + 0.2f || c.gameObject.scene != gameObject.scene ||
+                    p.y < (c.InsideVolume != null ? c.InsideVolume.bounds.min.y : m.y - _captureRadius) - .2f) continue;
                 float d = new Vector2(m.x - p.x, m.z - p.z).magnitude;
                 if (d < bd) { bd = d; best = c; }
             }

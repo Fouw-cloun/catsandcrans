@@ -702,6 +702,284 @@ namespace CatCooks.Food
 
         /// <summary>Содержимое сменилось (для визуала жидкости и HUD).</summary>
         public event Action ContentsChanged;
+        readonly SyncVar<int> _chashu=new SyncVar<int>(0);
+        internal readonly SyncVar<bool> ChashuBoiling=new(false);
+        Transform pastaPile;
+        int pastaShown;
+        void DrawPastaPile()
+        {
+            if(!IsClientInitialized || !RamenPrep.Tray(this))return;
+            var a=PastaProfile.Ramen;
+            if(!a || !a.DirectPress || !a.Ribbon)return;
+            int wide=CountOf(a.Ribbon.Id);
+            int n=Mathf.Min(a.Portions,wide>0?wide:CountOf(a.Raw.Id));
+            int stamp=wide>0?-n:n;
+            if(stamp==pastaShown)return;
+            if(pastaPile && (stamp<0)!=(pastaShown<0)){Destroy(pastaPile.gameObject);pastaPile=null;}
+            pastaShown=stamp;
+            if(!pastaPile && n>0)
+            {
+                pastaPile=new GameObject("Свежая лапша").transform;
+                pastaPile.SetParent(transform,false);
+                var b=InsideVolume?InsideVolume.bounds:new Bounds(MouthPoint,Vector3.one);
+                var up=InsideVolume?InsideVolume.transform.up:Vector3.up;
+                var forward=Vector3.ProjectOnPlane(InsideVolume?InsideVolume.transform.forward:transform.forward,up);
+                if(forward.sqrMagnitude<.01f)forward=Vector3.ProjectOnPlane(transform.right,up);
+                pastaPile.rotation=Quaternion.LookRotation(forward,up);
+                float depth=InsideVolume is BoxCollider cavity?cavity.size.y*Mathf.Abs(cavity.transform.lossyScale.y)*.5f:b.extents.y;
+                pastaPile.position=b.center-up*Mathf.Max(0,depth-.095f);
+                var part=wide>0?a.WideNest:a.Nest;
+                for(int i=0;i<a.Portions;i++)
+                {
+                    var g=new GameObject("Порция "+i);
+                    g.transform.SetParent(pastaPile,false);
+                    float radius=.39f*Mathf.Min(.99f,Mathf.Min(b.extents.x,b.extents.z))*(i%3==0?.42f:1f);
+                    float angle=i*2.4f;
+                    g.transform.position=pastaPile.position+pastaPile.rotation*
+                        new Vector3(Mathf.Cos(angle)*radius,.031f*i,Mathf.Sin(angle)*radius);
+                    g.transform.localRotation=Quaternion.Euler(7*Mathf.Sin(angle),i*137,7*Mathf.Cos(angle));
+                    var s=g.transform.lossyScale;
+                    g.transform.localScale=new Vector3(1.46f/Mathf.Max(.001f,Mathf.Abs(s.x)),.72f/Mathf.Max(.001f,Mathf.Abs(s.y)),1.24f/Mathf.Max(.001f,Mathf.Abs(s.z)));
+                    g.AddComponent<MeshFilter>().sharedMesh=part.GetComponent<MeshFilter>().sharedMesh;
+                    g.AddComponent<MeshRenderer>().sharedMaterials=part.GetComponent<MeshRenderer>().sharedMaterials;
+                }
+            }
+            if(pastaPile)for(int i=0;i<pastaPile.childCount;i++)pastaPile.GetChild(i).gameObject.SetActive(i<n);
+        }
+        Transform pastaClumps;
+        void PastaVisual()
+        {
+            if(!IsClientInitialized || (!pastaClumps && PastaStep.Value==0))return;
+            var a=PastaProfile.Ramen;
+            if(!a || !RamenPrep.Tray(this) || PastaStep.Value<=0 || CountOf(a.Soda.Id)==0)
+            {
+                if(pastaClumps)pastaClumps.gameObject.SetActive(false);
+                return;
+            }
+            if(!pastaClumps)
+            {
+                pastaClumps=new GameObject("Noodle dough preview").transform;
+                pastaClumps.SetParent(transform,false);
+                for(int i=0;i<9;i++)
+                {
+                    var g=new GameObject("Dough");
+                    g.transform.SetParent(pastaClumps,false);
+                    g.AddComponent<MeshFilter>().sharedMesh=a.Steps[0];
+                    g.AddComponent<MeshRenderer>().sharedMaterial=a.Dough;
+                }
+            }
+            pastaClumps.gameObject.SetActive(true);
+            float f=Mathf.Clamp01(PastaStep.Value/(10f*a.MixTime));
+            var bounds=InsideVolume?InsideVolume.bounds:new Bounds(MouthPoint,Vector3.one);
+            pastaClumps.position=bounds.center-Vector3.up*bounds.extents.y*.48f;
+            pastaClumps.rotation=Quaternion.identity;
+            for(int i=0;i<9;i++)
+            {
+                var clump=pastaClumps.GetChild(i);
+                float r=i==0?0:Mathf.Min(bounds.extents.x,bounds.extents.z)*.61f*(1-f);
+                clump.position=pastaClumps.position+Quaternion.Euler(0,i*45,0)*Vector3.right*r;
+                float size=i==0?Mathf.Lerp(.2f,1,f):Mathf.Lerp(.24f,.44f,f)*(1-Mathf.SmoothStep(0,1,Mathf.InverseLerp(.6f,1,f)));
+                var scale=pastaClumps.lossyScale;
+                clump.localScale=new Vector3(size/Mathf.Max(.001f,Mathf.Abs(scale.x)),size/Mathf.Max(.001f,Mathf.Abs(scale.y)),size/Mathf.Max(.001f,Mathf.Abs(scale.z)));
+            }
+        }
+        internal readonly SyncVar<int> TareStatus=new(0);
+        internal float TareScan;
+        internal float TareGrinding,PastaTime,PastaStirUntil;
+        internal void SpawnPasta(GameObject go)=>Spawn(go);
+        // Individual boil clocks. The oldest portion comes out first.
+        readonly Queue<float> ramenStarts=new();
+        readonly SyncVar<int> ramenCount=new(),ramenTicks=new();
+        readonly SyncVar<bool> boilingEggs=new(),ramenHot=new();
+        float ramenClock;
+        internal bool HasRamenBatch=>ramenCount.Value>0;
+        internal bool RamenWater=>RamenPrep.Active && TryGetComponent<CookwareSoupFloat>(out _) &&
+            TryGetComponent<CookwareHeat>(out _) && CountOf(Tonkotsu.Get.Water.Id)>=10 &&
+            CountOf(Tonkotsu.Get.Water.Id)==TotalCount;
+        internal bool StartRamenPortion(bool egg)
+        {
+            if(!IsServerInitialized || !RamenWater || !RamenServing.Get || ramenStarts.Count>=12 ||
+               (HasRamenBatch && boilingEggs.Value!=egg))return false;
+            boilingEggs.Value=egg;
+            ramenStarts.Enqueue(ramenClock);
+            ramenCount.Value=ramenStarts.Count;
+            UpdateRamenTime();
+            return true;
+        }
+        internal bool DropNest(FoodPiece p,PlayerHand hand=null)
+        {
+            var a=PastaProfile.Ramen;
+            if(!a || !p || p.IsConsumed || !p.Def || (p.Def!=a.Raw && p.Def!=a.Ribbon))return false;
+            if(!HasRamenBatch && !RamenWater)return false;
+            var part=p.StackCount>0?p.TopStackPiece:p;
+            if(!part || part.IsConsumed || part.Def!=p.Def || p.IsStacked || part.Count!=1 ||
+                (part!=p && !hand) || !StartRamenPortion(false))return true;
+            if(hand && part==p)hand.ServerDrop(Vector3.zero);
+            if((part!=p && !p.ServerReleaseStackPiece(part)) || !ServerConsumeLoose(part))
+            {
+                // All entries are equivalent here except their insertion time.
+                int n=ramenStarts.Count-1;
+                for(int i=0;i<n;i++)ramenStarts.Enqueue(ramenStarts.Dequeue());
+                ramenStarts.Dequeue();ramenCount.Value=n;UpdateRamenTime();
+            }
+            return true;
+        }
+        void UpdateRamenTime()
+        {
+            ramenTicks.Value=ramenStarts.Count==0?0:Mathf.Min(410,Mathf.FloorToInt((ramenClock-ramenStarts.Peek())*10));
+        }
+        void BoilRamen()
+        {
+            if(!HasRamenBatch)return;
+            var heat=GetComponent<CookwareHeat>();
+            ramenHot.Value=heat && RamenWater && heat.FireC>0 && heat.TemperatureC>=heat.BoilPointC-.6f;
+            if(!ramenHot.Value)return;
+            ramenClock+=Time.deltaTime;
+            UpdateRamenTime();
+        }
+        internal string RamenTimer()
+        {
+            float t=ramenTicks.Value*.1f;
+            bool egg=boilingEggs.Value;
+            string stage=egg?(t<22?"до 22 с":t<=28?"мягкий желток":"вкрутую"):
+                t<17?"до 17 с":t<=25?"идеальная":t<=40?"мягкая":"разваренная";
+            string action=t>=(egg?22:17)?"ЛКМ лопатой · 1 шт.":ramenHot.Value?"Варится":"Нужна кипящая чистая вода";
+            return $"{(egg?"Яйца":"Лапша")} · {ramenCount.Value}/12 · первая порция {t:0.0} с · {stage}\n{action}";
+        }
+        internal ProductDef ScoopRamen(out bool firm)
+        {
+            firm=false;
+            if(!IsServerInitialized || ramenStarts.Count==0)return null;
+            var pasta=PastaProfile.Ramen;
+            int t=ramenTicks.Value;
+            bool egg=boilingEggs.Value;
+            if(t<(egg?220:170))return null;
+            var product=egg?RamenServing.Get.Egg:t<=250?pasta.Done:t<=400?pasta.Soft:pasta.Ruined;
+            if(!product)return null;
+            firm=egg && t>280;
+            ramenStarts.Dequeue();ramenCount.Value=ramenStarts.Count;
+            if(!HasRamenBatch)ramenClock=0;
+            UpdateRamenTime();return product;
+        }
+        readonly List<GameObject> ramenFloaters=new();
+        CookwareLiquidVisual ramenWaterView;
+        bool shownEggs;
+        void DrawRamenBatch()
+        {
+            if(!IsClientInitialized || (!HasRamenBatch && ramenFloaters.Count==0))return;
+            int n=ramenCount.Value;
+            bool egg=boilingEggs.Value;
+            if(egg!=shownEggs || n==0)
+            {
+                foreach(var obj in ramenFloaters)if(obj)Destroy(obj);
+                ramenFloaters.Clear();shownEggs=egg;
+            }
+            if(n==0 || !RamenServing.Get || !PastaProfile.Ramen)return;
+            if(!ramenWaterView)ramenWaterView=GetComponentInChildren<CookwareLiquidVisual>();
+            Vector3 center=MouthPoint;
+            float radius=.65f;
+            if(ramenWaterView)
+            {
+                radius=ramenWaterView.RadiusAtRimWorld*.62f;
+                if(ramenWaterView.TryGetSurfaceY(center,out float level))center.y=level;
+                else center.y-=.25f;
+            }
+            var model=egg?RamenServing.Get.Boiled:PastaProfile.Ramen.Nest;
+            if(!model)return;
+            while(ramenFloaters.Count<n)
+            {
+                var obj=new GameObject("Ramen portion");
+                obj.transform.SetParent(transform,false);
+                obj.AddComponent<MeshFilter>().sharedMesh=model.GetComponent<MeshFilter>().sharedMesh;
+                obj.AddComponent<MeshRenderer>().sharedMaterials=model.GetComponent<MeshRenderer>().sharedMaterials;
+                ramenFloaters.Add(obj);
+            }
+            Vector3 s=transform.lossyScale;
+            float size=egg?Mathf.Min(.93f,radius*1.9f/Mathf.Sqrt(n)):1f;
+            Vector3 scale=Vector3.Scale(model.transform.localScale,new Vector3(size/Mathf.Max(.001f,Mathf.Abs(s.x)),
+                size/Mathf.Max(.001f,Mathf.Abs(s.y)),size/Mathf.Max(.001f,Mathf.Abs(s.z))));
+            for(int i=0;i<ramenFloaters.Count;i++)
+            {
+                var obj=ramenFloaters[i];obj.SetActive(i<n);
+                if(i>=n)continue;
+                float t=Time.time+i*1.7f;
+                var r=Quaternion.Euler(0,137.5f*i+Time.time*4f,0);
+                obj.transform.localScale=scale;
+                var pos=center+r*Vector3.right*(radius*Mathf.Sqrt((i+.15f)/n));
+                pos.y+=.013f*Mathf.Sin(t*2)-(egg?.13f*size:0);
+                obj.transform.SetPositionAndRotation(pos,r*Quaternion.Euler(egg?75:0,0,6*Mathf.Sin(t)));
+            }
+        }
+        RamenBowl ramenView;
+        internal RamenBowl Dish(bool pouring=false)
+        {
+            if(!TryGetComponent<BorschBowl>(out _) || !RamenServing.Get || !PastaProfile.Ramen)return null;
+            if(!pouring && CountOf(PastaProfile.Ramen.Tare.Id)==0 && !(ramenView && ramenView.InUse))return null;
+            if(!ramenView)
+            {
+                var layout=RamenServing.Get.Bowl;
+                if(!layout || layout.GetComponent<NetworkObject>())return null;
+                ramenView=Instantiate(layout,transform,false).GetComponent<RamenBowl>();
+                ramenView.transform.localScale=Vector3.one*1.14f;
+            }
+            return ramenView;
+        }
+        internal readonly SyncVar<int> BedState=new(100020020);
+        internal readonly SyncVar<int> CreamTime=new(0);
+        float creamSeconds;
+        int creamFrame=-1;
+        internal bool WhipCustard(float dt)
+        {
+            if(!IsServerInitialized || !CoffeePrep.A || !CoffeePrep.A.Custard)return false;
+            var a=CoffeePrep.A;
+            if(CountOf(a.Custard.Id)>0)return true;
+            if(!CoffeePrep.Ingredients(this))return false;
+            if(creamFrame==Time.frameCount)return true;
+            creamFrame=Time.frameCount;
+            creamSeconds+=Mathf.Clamp(dt,0,.25f);
+            int tenth=Mathf.FloorToInt(creamSeconds*10);
+            if(CreamTime.Value!=tenth)CreamTime.Value=tenth;
+            if(creamSeconds>=6)
+            {
+                foreach(var d in new[]{a.Cream,a.Yolk,a.Sugar})ServerTake(d.Id,CountOf(d.Id));
+                ServerAddPinch(a.Custard.Id,FoodState.Poured,12,100,false);
+            }
+            return true;
+        }
+        internal readonly SyncVar<int> CoffeeTick=new(0);
+        CoffeePrep.Batch coffeeBatch;
+        internal bool CoffeeWork(int tool,float dt)
+        {
+            if(!IsServerInitialized)return false;
+            if(!CoffeePrep.Owns(this))
+            {
+                if(coffeeBatch!=null){coffeeBatch=null;CoffeeTick.Value=0;}
+                return false;
+            }
+            return (coffeeBatch??=new CoffeePrep.Batch()).Work(this,tool,dt);
+        }
+        internal readonly SyncVar<int> AsianStage=new(0);
+        internal bool AsianInUse;
+        AsianPrep.Batch asianBatch;
+        internal bool AsianWork(int tool,float dt)
+        {
+            if(!IsServerInitialized)return false;
+            if(!AsianPrep.Owns(this))
+            {
+                if(asianBatch!=null){asianBatch=null;AsianStage.Value=0;}
+                return false;
+            }
+            (asianBatch??=new AsianPrep.Batch()).Work(this,tool,dt);
+            return true;
+        }
+        internal readonly SyncVar<int> PastaCloud=new(0);
+        internal int PastaMode,PastaTotal;
+        internal readonly SyncVar<int> PastaStep=new(0);
+        internal readonly SyncVar<int> ChashuGarlic=new(0);
+        internal int ChashuStatus {get=>_chashu.Value;set{if(_chashu.Value!=value)_chashu.Value=value;}}
+        internal float GarlicWork;
+        readonly SyncVar<int> _ramen = new SyncVar<int>(0);
+        internal int Ramen { get=>_ramen.Value; set { if(_ramen.Value!=value)_ramen.Value=value; } }
 
         // ───────── чтение ─────────
         /// <summary>Сколько строк в снимке содержимого. Работает с любой стороны.</summary>
@@ -844,6 +1122,7 @@ namespace CatCooks.Food
         private void Awake()
         {
             RestoreTraySettings();
+            if(AsianPrep.Tray(this) && !TryGetComponent<TapiocaCut>(out _))gameObject.AddComponent<TapiocaCut>();
             if (!Application.isBatchMode && (IsBankaTray || Def?.Title == "Корыто") &&
                 !TryGetComponent<RyumkaGate>(out _) && !TryGetComponent<SherbetTrayView>(out _))
                 gameObject.AddComponent<SherbetTrayView>();
@@ -875,6 +1154,7 @@ namespace CatCooks.Food
                 if (piece != null && piece.IsSpawned) piece.Despawn();
             }
             ServedShashlik.Clear();
+            CookRecipeBook.ClearSpoilage(this);
             base.OnStopServer();
         }
 
@@ -948,7 +1228,14 @@ namespace CatCooks.Food
         [Server]
         public bool ServerPut(FoodPiece item)
         {
+            if(CoffeePrep.VegPlate(this) || CoffeePrep.Served(this) || CoffeeBrew.Locked(this))return false;
             if (Def == null || item == null || item.IsHeld || item.IsConsumed) return false;
+            if(AsianFinish.Serving(this)!=0 || AsianInUse)return false;
+            if(AsianPrep.Get && item.Def==AsianPrep.Get.Dough)
+                return AsianPrep.Get.Pearls && AsianPrep.Tray(this) && IsEmpty && !HasLoosePieces &&
+                    item.Count==1 && ServerAbsorbPiece(item,1);
+            if(Dish() is RamenBowl ramenBowl)return ramenBowl.Add(item);
+            if(DropNest(item))return true;
             if (PutFilter != null && !PutFilter(item)) return false;
             if (TryGetComponent(out TatinPan tart) && tart.ServerCatchApple(item, out bool acceptedApple)) return acceptedApple;
             if (Def.Absorbs && CookRecipeBook.Kvass.TryRuskPortions(this, item, out ProductDef rusks, out int ruskCount))
@@ -1113,6 +1400,13 @@ namespace CatCooks.Food
         public int ServerAddContent(ushort product, FoodState state, int count, byte cook, bool spillOverflow = true)
         {
             if (Def == null || count <= 0) return 0;
+            if(CoffeeBrew.Drink(product))return CoffeeBrew.Serve(this,product,count,cook);
+            if(CoffeePrep.VegPlate(this) || CoffeePrep.Served(this) || CoffeeBrew.Locked(this))return 0;
+            int asianPut=AsianFinish.Put(this,product,state,count,cook);
+            if(asianPut>=0)return asianPut;
+            if(Dish(PastaProfile.IsTare(product) && TotalCount==0) is RamenBowl ramenBowl)return ramenBowl.Pour(product,count);
+            if (FiloFinish.IsSyrup(product) && TryGetComponent<BakeTray>(out var glazePan))
+                return FiloFinish.Pour(glazePan,count,Vector2.zero);
             if (TryGetComponent(out TatinPan tart) && tart.ServerCatchApples(product, state, count, out int apples)) return apples;
             // Добавки (сахар, мука, соль, закваска, яйца) места не занимают — влезают и в полную тару.
             FoodDatabase adb = FoodDatabase.Instance;
@@ -1450,10 +1744,30 @@ namespace CatCooks.Food
             Debug.LogWarning($"[Плов] Казан «{name}» опустел · {action} · {removed} порц. · этап {kazan.Current} · наклон {tilt:0}°.", this);
         }
 
+        Transform bruleeView,vegView;
         private void Update()
         {
+            if(IsClientInitialized && CoffeePrep.VegPlate(this))
+            {
+                if(!vegView)vegView=CoffeePrep.VegLook(this);
+            }
+            else if(vegView){Destroy(vegView.gameObject);vegView=null;}
+            if(IsClientInitialized && CoffeePrep.Served(this))
+            {
+                if(!bruleeView)bruleeView=CoffeePrep.PlateLook(this);
+            }
+            else if(bruleeView){Destroy(bruleeView.gameObject);bruleeView=null;}
+            if(IsClientInitialized && CoffeeBrew.Locked(this) && !TryGetComponent<CoffeeFoamView>(out _))gameObject.AddComponent<CoffeeFoamView>();
+            DrawRamenBatch();
+            if(IsClientInitialized && (CoffeePrep.Pan(this) || CoffeePrep.Tray(this)) && !TryGetComponent<CoffeeBeanView>(out _))
+                gameObject.AddComponent<CoffeeBeanView>();
+            if(IsClientInitialized && AsianStage.Value>0 && !TryGetComponent<AsianPrepView>(out _))
+                gameObject.AddComponent<AsianPrepView>();
+            DrawPastaPile();
+            PastaVisual();
             if (!base.IsServerInitialized || Def == null) return;
 
+            BoilRamen();
             if (_tatinMixProgress.Value != 0 && Time.time >= _tatinMixUntil) _tatinMixProgress.Value = 0;
 
             // Взбалтывание затухает само за ~полсекунды без подпитки.
@@ -1466,6 +1780,14 @@ namespace CatCooks.Food
             PruneLoose();
             RecheckLoose();
 
+            if(Time.time>=TareScan)
+            {
+                TareScan=Time.time+.15f;
+                RamenPrep.Scan(this);
+            }
+            RamenPrep.ResetIfChanged(this);
+            if(CoffeeWork(0,Time.deltaTime) || AsianWork(0,Time.deltaTime))heating=false;
+            if (RamenPrep.Sauce(this) || ChashuStatus!=0 || Ramen!=0 || (ViewCount==1 && Tonkotsu.Liquid(GetView(0).Product))) heating=false;
             if (heating && Def.HeatProcess != FoodProcess.None)
             {
                 float dt = Time.deltaTime;
@@ -1593,7 +1915,7 @@ namespace CatCooks.Food
                     if (NearMe(p)) _recheckTmp.Add(p);
                     continue;
                 }
-                bool keep = p is PomegranateFruit || p.TryGetComponent<CinnamonStick>(out _) ||
+                bool keep = p.TryGetComponent<WellingtonBeef>(out _) || p.TryGetComponent<ChashuPiece>(out _) || p is PomegranateFruit || p.TryGetComponent<CinnamonStick>(out _) ||
                             (KeepCutWhole && p.State == FoodState.Pieces) || p.GetComponent<FoodCarcass>() != null || CookwareKeepWhole.IsWholeBerry(p) || CookwareKeepWhole.IsWholeCrumb(p) || (CookwareKeepWhole.IsSwollenCrumb(p) && _agitation < SwollenMixAgitation) ||
                             (_keepWhole != null ? _keepWhole.Keeps(p) : (Def.Capacity >= BigCapacity && CookwareKeepWhole.DefaultKeeps(p)));
                 if (!keep && (_soupFloat == null || !_soupFloat.KeepsWhole(p))) _recheckTmp.Add(p);
@@ -1614,7 +1936,7 @@ namespace CatCooks.Food
             foreach (FoodPiece p in _looseTmp)
             {
                 if (p == null || p.IsConsumed || p.IsHeld) { _loose.Remove(p); continue; }
-                if (fryPan && PotatoChipPiece.IsRawStick(p)) continue;
+                if (p.TryGetComponent<WellingtonBeef>(out _) || (fryPan && PotatoChipPiece.IsRawStick(p))) continue;
                 p.ServerAddWork(Def.HeatProcess, dt);
             }
         }
@@ -1713,7 +2035,15 @@ namespace CatCooks.Food
         private void Publish(bool force)
         {
             if (!base.IsServerInitialized) return;
+            if(creamSeconds>0 && !CoffeePrep.Ingredients(this)){creamSeconds=0;CreamTime.Value=0;}
             FoodDatabase db = FoodDatabase.Instance;
+            if (force && _bag.IsEmpty && !HasLoosePieces)
+            {
+                if(coffeeBatch!=null){coffeeBatch=null;CoffeeTick.Value=0;}
+                if(asianBatch!=null){asianBatch=null;AsianStage.Value=0;}
+                _dissolveAcc = 0f;
+                CookRecipeBook.ClearSpoilage(this);
+            }
             if (force && SherbetAssets.Get?.BindCinnamon(_bag, db) == true) _bag.Merge();
             FoodTransitionTable table = db != null ? db.Table : null;
 
@@ -1820,8 +2150,9 @@ namespace CatCooks.Food
             // Продукт вошёл в триггер, пока был в руке, и его бросили уже
             // внутри — OnTriggerEnter второй раз не придёт. Для глотающей
             // тары подбираем такие на Stay.
-            if (!base.IsServerInitialized || Def == null || !Def.Absorbs) return;
+            if (!base.IsServerInitialized || Def == null || (!Def.Absorbs && !AsianPrep.Tray(this))) return;
             FoodPiece item = other.GetComponentInParent<FoodPiece>();
+            if(!Def.Absorbs && (!item || !AsianPrep.Get || item.Def!=AsianPrep.Get.Dough))return;
             if (item == null || item.IsHeld || item.IsConsumed) return;
             // v161 (FPS): уже решено — лежит куском (мясо в большой таре, батон, ягоды): не перепроверять каждый шаг физики.
             // Раньше каждый шаг шёл полный разбор (для свинины — поиск «свиного фарша» по 4096 продуктам и объём меша),

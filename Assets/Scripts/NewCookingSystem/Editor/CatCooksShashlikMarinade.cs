@@ -17,7 +17,7 @@ namespace CatCooks.Food
     /// </summary>
     public static class CatCooksShashlikMarinade
     {
-        [MenuItem("CatCooks/Шашлык/6. Маринад кусками: продукт «Лук маринованный»", priority = 346)]
+        [MenuItem("CatCooks/Блюда/Гриль/Шашлык/6. Маринад кусками: продукт «Лук маринованный»", priority = 346)]
         public static void Make()
         {
             var log = new StringBuilder("ШАШЛЫК → 6 (маринад кусками)\n");

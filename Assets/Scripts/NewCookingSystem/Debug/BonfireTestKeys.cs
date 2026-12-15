@@ -16,13 +16,13 @@ namespace CatCooks.Food.Tools
     /// ВРЕМЕННЫЙ ТЕСТ КОСТРА И КАСТРЮЛИ. Только хост. Удалить, когда не нужен.
     ///
     ///   Ctrl+F10 — казан на огонь / обратно. U управляет крышкой
-    ///   F9  — СКОВОРОДУ на огонь; ещё раз — обратно на место спавна
-    ///   F10 — кастрюлю на огонь (в точку Pot Dock костра); ещё раз — обратно на место спавна
+    ///   F9  — СКОВОРОДУ на огонь; ещё раз — на свободное место рядом с костром
+    ///   F10 — кастрюлю на огонь (в точку Pot Dock костра); ещё раз — на свободное место рядом с костром
     ///   F11 — накидать доски
     ///   F12 — поджечь
     ///   F3  — раздуть (воздух)
     ///   U   — крышка посуды на огне
-    ///   O   — ДУХОВКУ на огонь (в ту же точку костра); ещё раз — обратно на место спавна
+    ///   O   — ДУХОВКУ на огонь (в ту же точку костра); ещё раз — на свободное место рядом с костром
     ///   L   — крышка духовки: откинуть / закрыть
     ///   I   — люк на крышке духовки: открыть / закрыть
     ///   Всё сразу — клавиша All Key (по умолчанию нет) или галка Auto On Start.
@@ -420,6 +420,115 @@ namespace CatCooks.Food.Tools
             return true;
         }
 
+        // F10 moves a single assembly. Loose lids are obstacles, never cargo.
+        sealed class SoupMove
+        {
+            readonly Cookware pot;
+            readonly Vector3 origin;
+            readonly Quaternion inverse;
+            readonly Dictionary<Rigidbody,(Vector3 offset,Quaternion rotation)> cargo=new();
+
+            public SoupMove(Cookware c)
+            {
+                pot=c;
+                origin=c.transform.position;
+                inverse=Quaternion.Inverse(c.transform.rotation);
+                void Save(Rigidbody rb)
+                {
+                    if(rb && rb.transform!=c.transform)
+                        cargo[rb]=(inverse*(rb.position-origin),inverse*rb.rotation);
+                }
+                var soup=c.GetComponent<CookwareSoupFloat>();
+                void Add(FoodPiece piece)
+                {
+                    if(piece && !piece.IsHeld && !piece.IsConsumed && (!soup || soup.Inside(piece)))
+                        Save(piece.GetComponent<Rigidbody>());
+                }
+                foreach(var piece in c.Loose)Add(piece);
+                if(soup && c.InsideVolume)
+                {
+                    Bounds b=c.InsideVolume.bounds;
+                    foreach(var col in Physics.OverlapBox(b.center,b.extents))
+                        Add(col.GetComponentInParent<FoodPiece>());
+                }
+                if(c.TryGetComponent(out PotLidSocket socket) && socket.HasLid)
+                    Save(socket.Lid.GetComponent<Rigidbody>());
+            }
+            public void Restore()
+            {
+                var t=pot.transform;
+                foreach(var pair in cargo)
+                {
+                    var rb=pair.Key;
+                    if(!rb)continue;
+                    if(!rb.isKinematic){rb.linearVelocity=Vector3.zero;rb.angularVelocity=Vector3.zero;}
+                    rb.position=t.position+t.rotation*pair.Value.offset;
+                    rb.rotation=t.rotation*pair.Value.rotation;
+                    rb.transform.SetPositionAndRotation(rb.position,rb.rotation);
+                }
+                Physics.SyncTransforms();
+            }
+            public bool Park(Vector3 seat,float clearance)
+            {
+                if(!pot.TryGetComponent(out Rigidbody rb))return false;
+                // Dock already holds the pot upright. Measure the actual base, not its pivot.
+                Bounds bounds=default;
+                bool found=false;
+                foreach(var col in pot.GetComponentsInChildren<Collider>())
+                {
+                    if(!col.enabled || col.isTrigger || col.attachedRigidbody!=rb)continue;
+                    if(found)bounds.Encapsulate(col.bounds);else bounds=col.bounds;
+                    found=true;
+                }
+                if(!found)return false;
+                float r=Mathf.Max(bounds.extents.x,bounds.extents.z);
+                float support=r*.72f;
+                if(pot.InsideVolume)
+                {
+                    var e=pot.InsideVolume.bounds.extents;
+                    support=Mathf.Min(support,Mathf.Min(e.x,e.z)*.9f);
+                }
+                float start=Mathf.Max(clearance,r*2+.32f,2.1f);
+                bool Own(Collider col)=>col.attachedRigidbody==rb ||
+                    (col.attachedRigidbody && cargo.ContainsKey(col.attachedRigidbody));
+                for(int ring=0;ring<4;ring++)
+                for(int step=0;step<16;step++)
+                {
+                    var center=seat+Quaternion.Euler(0,22.5f*step,0)*Vector3.right*(start+.45f*ring);
+                    float high=float.NegativeInfinity,low=float.PositiveInfinity;
+                    bool ok=true;
+                    for(int j=0;j<=8;j++)
+                    {
+                        var probe=center+(j==0?Vector3.zero:Quaternion.Euler(0,j*45,0)*Vector3.right*support);
+                        if(!Physics.Raycast(probe+Vector3.up*.45f,Vector3.down,out var hit,3.5f,~0,QueryTriggerInteraction.Ignore)
+                            || hit.rigidbody || hit.normal.y<.995f || hit.collider.gameObject.scene!=pot.gameObject.scene
+                            || hit.collider.GetComponentInParent<PotLidItem>()){ok=false;break;}
+                        high=Mathf.Max(high,hit.point.y);
+                        low=Mathf.Min(low,hit.point.y);
+                        if(high-low>.025f){ok=false;break;}
+                    }
+                    if(!ok)continue;
+                    var half=bounds.extents+new Vector3(.1f,.2f,.1f);
+                    center.y=high+.012f+half.y;
+                    foreach(var col in Physics.OverlapBox(center,half,Quaternion.identity,~0,QueryTriggerInteraction.Ignore))
+                        if(!Own(col)){ok=false;break;}
+                    if(!ok)continue;
+                    center.y=high+.016f+bounds.extents.y;
+                    var to=origin+center-bounds.center;
+                    var rot=pot.transform.rotation;
+                    foreach(var dock in FindObjectsByType<CookwareDock>(FindObjectsSortMode.None))
+                        if(dock && dock.HasCraneClaim(rb))dock.ReleaseForCrane(rb);
+                    rb.position=to;rb.rotation=rot;
+                    pot.transform.SetPositionAndRotation(to,rot);
+                    rb.isKinematic=false;rb.useGravity=true;
+                    rb.linearVelocity=Vector3.zero;rb.angularVelocity=Vector3.zero;
+                    Restore();
+                    return true;
+                }
+                return false;
+            }
+        }
+
         /// <summary>Убрать с огня: на место спавна, а если его нет — вбок.</summary>
         private bool Clear(Cookware c, Vector3 seat, int i, float clearance = 0f)
         {
@@ -429,6 +538,13 @@ namespace CatCooks.Food.Tools
                 bool removed = kazan.TryRemoveFromFire(out string message, clearance + i * .8f);
                 Say(message);
                 return removed;
+            }
+            if(c.GetComponent<CookwareSoupFloat>() || c==Pot())
+            {
+                Physics.SyncTransforms();
+                bool parked=new SoupMove(c).Park(seat,clearance);
+                Say(parked?"Кастрюля рядом с костром":"Нет ровного свободного места рядом. Кастрюля осталась на огне");
+                return parked;
             }
             PhysicsStability.MeasureItem(c, out _, out float radius, out _);
             float distance = Mathf.Max(2.5f, clearance, radius * 2.15f);
@@ -493,7 +609,7 @@ namespace CatCooks.Food.Tools
             Toggle(kazan, "казан");
         }
 
-        /// <summary>Не на огне — поставить; уже на огне — вернуть на место спавна.</summary>
+        /// <summary>Поставить или снять с огня.</summary>
         private void Toggle(Cookware c, string what)
         {
             Remember(c.transform);
@@ -572,7 +688,20 @@ namespace CatCooks.Food.Tools
             if (pot.TryGetComponent(out Rigidbody body))
                 foreach (CookwareDock previous in FindObjectsByType<CookwareDock>(FindObjectsSortMode.None))
                     if (previous != dock && previous.HasCraneClaim(body)) previous.ReleaseForCrane(body);
+            var cargo=(pot.GetComponent<CookwareSoupFloat>() || pot==Pot())?new SoupMove(pot):null;
+            if(cargo!=null)
+            {
+                dock.GetPlacementPose(pot,out var target,out _);
+                var socket=pot.GetComponent<PotLidSocket>();
+                foreach(var col in Physics.OverlapSphere(target,incomingRadius+.1f,~0,QueryTriggerInteraction.Ignore))
+                {
+                    var lid=col.GetComponentInParent<PotLidItem>();
+                    if(lid && !(socket && socket.HasLid && socket.Lid.gameObject==lid.gameObject))
+                    {Say("Убери свободную крышку с подставки");return false;}
+                }
+            }
             if (!dock.ServerPlace(pot, out string failure, reportPlacement: true)) { Say(failure); return false; }
+            cargo?.Restore();
             if (pot.TryGetComponent<PlovPot>(out _)) _last = $"«{pot.name}» → {dock.name}. Проверка постановки в Console.";
             else Say($"«{pot.name}» → на огонь (стоит ровно)");
             return true;

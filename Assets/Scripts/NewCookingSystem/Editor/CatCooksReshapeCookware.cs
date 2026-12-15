@@ -23,7 +23,7 @@ namespace CatCooks.Food
     {
         private float _heightPct = -30f, _widthPct = 30f;
 
-        [MenuItem("CatCooks/Тара/Пропорции: ниже и шире (выдели тару)", priority = 50)]
+        [MenuItem("CatCooks/Кухня/Тара/Пропорции: ниже и шире (выдели тару)", priority = 50)]
         private static void Open()
         {
             var w = GetWindow<CatCooksReshapeCookware>(true, "Пропорции тары", true);
@@ -139,7 +139,7 @@ namespace CatCooks.Food
         }
 
         /// <summary>v49e: перемерить полость выделенной тары по её модели (после ручного растяжения корпуса).</summary>
-        [MenuItem("CatCooks/Тара/Перемерить полость: вода, горка, дно, коллайдеры (выдели кастрюлю)", priority = 51)]
+        [MenuItem("CatCooks/Кухня/Тара/Перемерить полость: вода, горка, дно, коллайдеры (выдели кастрюлю)", priority = 51)]
         private static void Refit()
         {
             GameObject sel = Selection.activeGameObject;

@@ -168,6 +168,8 @@ namespace CatCooks.Food
         private static bool IsServingWare(Cookware c)
         {
             if (c == null || c.Def == null) return false;
+            if(CoffeePrep.VegPlate(c) || CoffeePrep.Served(c) || CoffeeBrew.Cup(c) || AsianFinish.Serving(c)!=0)return true;
+            if(c.Dish())return true;
             if (c.GetComponent<CookwareStomp>() != null) return false;
             if (c.GetComponent<CutletPlate>() != null || FishServingPlate.Accepts(c)) return true;
             string t = (c.Def.Title ?? "").ToLowerInvariant();
@@ -192,6 +194,24 @@ namespace CatCooks.Food
             foreach (Cookware c in Cookware.All)
             {
                 if (!IsServingWare(c)) continue;
+                var ramen=c.Dish();
+                if(ramen && (!ramen.Ready || ramen.InUse))continue;
+                bool coffeeCup=CoffeeBrew.Cup(c);
+                bool brulee=CoffeePrep.Served(c);
+                bool vegetables=CoffeePrep.VegPlate(c);
+                if((VegDinner || CoffeeDinner || BruleeDinner) && !(VegDinner && vegetables) &&
+                    !(CoffeeDinner && coffeeCup) && !(BruleeDinner && brulee))continue;
+                if(vegetables && _mealNames.Contains("Запечённые овощи"))continue;
+                if(brulee && _mealNames.Contains("Крем-брюле"))continue;
+                if(coffeeCup && (c.TotalCount!=5 || _mealNames.Contains("Кофе")))continue;
+                int asian=AsianFinish.Serving(c);
+                if(c.AsianInUse || asian==AsianFinish.Plate || asian==AsianFinish.Cup)continue;
+                if(AsianFinish.Dinner)
+                {
+                    string course=ramen?"Рамен":asian==AsianFinish.Dessert?AsianFinish.SweetName:
+                        asian==AsianFinish.Drink?AsianFinish.DrinkName:null;
+                    if(course==null || _mealNames.Contains(course))continue;
+                }
                 Vector3 d = c.transform.position - g;
                 if (new Vector2(d.x, d.z).magnitude > rad || d.y > _h || d.y < -0.6f) continue;
                 KroshkaPlate serving = c.GetComponent<KroshkaPlate>();
@@ -202,7 +222,7 @@ namespace CatCooks.Food
                 if (SuissaAssets.NeedsIceOrDrink(c)) continue;
                 int plov = PlovKitchenAssets.OnPlate(c);
                 if (plov > 0 && plov < PlovKitchenAssets.PlatePortions) continue;
-                List<FoodPiece> bits = BitsOn(c);
+                List<FoodPiece> bits = (ramen || asian!=0 || brulee || coffeeCup || vegetables) ? new List<FoodPiece>() : BitsOn(c);
                 if (c.TotalCount <= 0 && bits.Count == 0) continue;
                 if (IsHeldByPlayer(c)) continue;
                 Take(c, bits);
@@ -272,6 +292,8 @@ namespace CatCooks.Food
             // оценить СРАЗУ (что дали — то и оцениваем)
             Judge(c, bits, out _verdictStars, out _verdictMood, out _verdictText, _dishNames, _dishStars);
             _plate = c;
+            if(CoffeePrep.VegPlate(c) || CoffeePrep.Served(c) || CoffeeBrew.Cup(c) || AsianFinish.Serving(c)!=0)c.AsianInUse=true;
+            if(c.Dish() is RamenBowl ramen)ramen.InUse=true;
             _servingPlate = c.GetComponent<KroshkaPlate>();
             if (_servingPlate != null) _servingPlate.InUse = true;
             _plateRb = c.GetComponent<Rigidbody>();
@@ -380,13 +402,25 @@ namespace CatCooks.Food
 
         private void ReleaseServingPlate()
         {
+            if(_plate)_plate.AsianInUse=false;
+            if(_plate && _plate.Dish() is RamenBowl ramen)ramen.InUse=false;
             if (_servingPlate != null) _servingPlate.InUse = false;
             _servingPlate = null;
         }
 
         /// <summary>v183: сколько тарелок в ужине кота — поле Courses или курсы ужина дня (горячее/десерт/напиток, что выбрано).</summary>
+        static bool VegDinner=>CoffeePrep.VegAvailable && CoffeePrep.A.VegetableMenu && CatCooks.Food.Supply.SupplyDelivery.Instance &&
+            (CatCooks.Food.Supply.SupplyDelivery.Instance.Hot==CoffeePrep.A.VegetableMenu || CatCooks.Food.Supply.SupplyDelivery.Instance.WellingtonActive);
+        static bool BruleeDinner=>CoffeePrep.A && CoffeePrep.A.BruleeMenu && CatCooks.Food.Supply.SupplyDelivery.Instance &&
+            CatCooks.Food.Supply.SupplyDelivery.Instance.Dessert==CoffeePrep.A.BruleeMenu;
+        static bool CoffeeDinner=>CoffeePrep.A && CoffeePrep.A.Menu && CatCooks.Food.Supply.SupplyDelivery.Instance &&
+            CatCooks.Food.Supply.SupplyDelivery.Instance.Drink==CoffeePrep.A.Menu;
         private int ExpectedCourses()
         {
+            if(VegDinner)return 1+(BruleeDinner?1:0)+(CoffeeDinner?1:0);
+            if(BruleeDinner)return CoffeeDinner?2:1;
+            if(CoffeeDinner)return 1;
+            if(AsianFinish.Dinner)return 3;
             if (_courses > 0) return _courses;
             CatCooks.Food.Supply.SupplyDelivery d = CatCooks.Food.Supply.SupplyDelivery.Instance;
             if (d == null) return 1;
@@ -457,6 +491,43 @@ namespace CatCooks.Food
             float salt = 1f, pepper = 1f;
             bool haveTaste = false;
             dishN.Clear(); dishS.Clear();
+            if(CoffeePrep.VegPlate(c))
+            {
+                stars=c.GetView(0).Cook>=90?5:c.GetView(0).Cook>=60?4:2;
+                mood=stars>=4?Mood.Happy:Mood.Meh;
+                text=stars==5?"Чеснок и мёд, мур!":stars==4?"Подрумянились!":"Овощи подгорели!";
+                dishN.Add("Запечённые овощи");dishS.Add(stars);return;
+            }
+            if(CoffeePrep.Served(c))
+            {
+                stars=c.GetView(0).Cook>=90?5:c.GetView(0).Cook>=70?4:2;
+                mood=stars>=4?Mood.Happy:Mood.Meh;
+                text=stars==5?"Карамель хрустит!":stars==4?"Люблю тёмную карамель!":"Корочка горчит…";
+                dishN.Add("Крем-брюле");dishS.Add(stars);return;
+            }
+            if(CoffeeBrew.Cup(c))
+            {
+                stars=c.CountOf(CoffeePrep.A.ReadyCoffee.Id)>0?5:c.CountOf(CoffeePrep.A.MildCoffee.Id)>0?3:2;
+                mood=stars==5?Mood.Happy:Mood.Meh;
+                text=stars==5?"Вот это пенка!":stars==3?"Хочется больше аромата":"Кофе убежал, а я успел!";
+                dishN.Add("Кофе");dishS.Add(stars);return;
+            }
+            int asianCourse=AsianFinish.Serving(c);
+            if(asianCourse==AsianFinish.Dessert || asianCourse==AsianFinish.Drink)
+            {
+                bool bitter=c.CountOf(AsianFinish.A.StrongBubble.Id)>0;
+                bool sweet=asianCourse==AsianFinish.Dessert;
+                stars=bitter?3:5;mood=bitter?Mood.Meh:Mood.Happy;
+                text=sweet?"Мягкие моти с анко!":bitter?"Чай горчит. Сними с огня пораньше!":"Чай с жемчужинами!";
+                dishN.Add(sweet?AsianFinish.SweetName:AsianFinish.DrinkName);dishS.Add(stars);return;
+            }
+            if(c.Dish() is RamenBowl ramen)
+            {
+                stars=ramen.Stars;
+                mood=stars>=4?Mood.Happy:stars>=2?Mood.Meh:Mood.Disgust;
+                text=stars==5?"Вот это рамен!":stars>=3?"Рамен хорош, но проверь время варки":"Лапша разварилась!";
+                dishN.Add("Рамен");dishS.Add(stars);return;
+            }
             CutletPlate cp = c.GetComponent<CutletPlate>();
             ShashlikPlate shp = c.GetComponent<ShashlikPlate>();
             KroshkaPlate krp = c.GetComponent<KroshkaPlate>();

@@ -19,7 +19,7 @@ namespace CatCooks.Food
         private const string Art = Root + "/Cinnamon";
         private const string SpicePresetPath = "Assets/CatCooks/Supply/Presets/Preset_Set2_Friture_Cinnamon.asset";
 
-        [MenuItem("CatCooks/Чуррос/3. Корица", false, 30)]
+        [MenuItem("CatCooks/Блюда/Чуррос/3. Корица", false, 30)]
         private static void Install()
         {
             try

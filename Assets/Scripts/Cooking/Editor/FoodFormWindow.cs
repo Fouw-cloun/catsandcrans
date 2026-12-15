@@ -36,7 +36,7 @@ public class FoodFormWindow : EditorWindow
     private int _selState = -1;
     private int _selTrans = -1;
 
-    [MenuItem("CatCooks/Редактор форм еды")]
+    [MenuItem("CatCooks/Кухня/Редактор форм еды")]
     public static void Open()
     {
         FoodFormWindow w = GetWindow<FoodFormWindow>("Формы еды");

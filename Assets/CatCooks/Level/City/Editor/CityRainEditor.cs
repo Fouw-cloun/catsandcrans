@@ -12,7 +12,7 @@ namespace CatCooks.Level
     {
         public const string Folder = "Assets/Generated/City/Rain";
 
-        [MenuItem("CatCooks/Застройка/Дождь: поставить в сцену", priority = 950)]
+        [MenuItem("CatCooks/Мир/Погода/Дождь: поставить в сцену", priority = 950)]
         public static void Setup()
         {
             MakeFolder(Folder);
@@ -121,7 +121,7 @@ namespace CatCooks.Level
             return added;
         }
 
-        [MenuItem("CatCooks/Застройка/Зонт: поставить (курортный, раскрывается)", priority = 951)]
+        [MenuItem("CatCooks/Мир/Погода/Зонт: поставить (курортный, раскрывается)", priority = 951)]
         public static void Umbrella()
         {
             MakeFolder(Folder);
@@ -163,7 +163,7 @@ namespace CatCooks.Level
             }
         }
 
-        [MenuItem("CatCooks/Застройка/Мокнет: отметить выделенное (модули этажа)", priority = 952)]
+        [MenuItem("CatCooks/Мир/Погода/Мокнет: отметить выделенное (модули этажа)", priority = 952)]
         public static void MarkWet()
         {
             int n = 0, r = 0;
@@ -180,7 +180,7 @@ namespace CatCooks.Level
             else Debug.Log("[Дождь] мокнет: отмечено объектов " + n + " (новых), рендереров всего " + r + ". На City Rain должна стоять галка Wet Only Marked");
         }
 
-        [MenuItem("CatCooks/Застройка/Мокнет: снять отметку с выделенного", priority = 953)]
+        [MenuItem("CatCooks/Мир/Погода/Мокнет: снять отметку с выделенного", priority = 953)]
         public static void UnmarkWet()
         {
             int n = 0;
@@ -196,7 +196,7 @@ namespace CatCooks.Level
             Debug.Log("[Дождь] снята отметка «мокнет» с объектов: " + n);
         }
 
-        [MenuItem("CatCooks/Застройка/Капает: отметить выделенное (балки, навесы)", priority = 954)]
+        [MenuItem("CatCooks/Мир/Погода/Капает: отметить выделенное (балки, навесы)", priority = 954)]
         public static void MarkDrip()
         {
             int n = 0;
@@ -210,7 +210,7 @@ namespace CatCooks.Level
             else Debug.Log("[Дождь] капает с краёв: добавлено объектов " + n + ". Режим Bottom Edges — нижний периметр, Line — свой отрезок A→B (виден при выделении)");
         }
 
-        [MenuItem("CatCooks/Застройка/Шторм: поставить в сцену (молнии, порывы)", priority = 955)]
+        [MenuItem("CatCooks/Мир/Погода/Шторм: поставить в сцену (молнии, порывы)", priority = 955)]
         public static void SetupStorm()
         {
             MakeFolder(Folder);
@@ -249,7 +249,7 @@ namespace CatCooks.Level
                       ". Проверка: Play → P → «Город» → ШТОРМ → Тест, кнопки «Молния!», «Зарница», «Порыв!», «Удар в игровую зону!». Молнии сами — в грозу и шторм по погоде.", storm);
         }
 
-        [MenuItem("CatCooks/Застройка/Зима: поставить в сцену (лёд, снег, буран)", priority = 956)]
+        [MenuItem("CatCooks/Мир/Погода/Зима: поставить в сцену (лёд, снег, буран)", priority = 956)]
         public static void SetupWinter()
         {
             MakeFolder(Folder);
@@ -276,7 +276,7 @@ namespace CatCooks.Level
                       ". Проверка: Play → P → «Город» → ЗИМА → Тест, «Заморозить», «Засыпать снегом». Сосульки — на краях с City Drip Edge и у зонтов.", w);
         }
 
-        [MenuItem("CatCooks/Застройка/Град: поставить в сцену (градины, отскок, россыпь на полу)", priority = 957)]
+        [MenuItem("CatCooks/Мир/Погода/Град: поставить в сцену (градины, отскок, россыпь на полу)", priority = 957)]
         public static void SetupHail()
         {
             MakeFolder(Folder);
@@ -298,7 +298,7 @@ namespace CatCooks.Level
                       ". Погоды: «Град», «Буря с градом», «Гроза с градом» (новые — меню «Погоды: собрать лестницу»). Проверка: Play → P → «Город» → ГРАД → Тест.", h);
         }
 
-        [MenuItem("CatCooks/Застройка/Жара: поставить в сцену (марево, миражи, зной)", priority = 958)]
+        [MenuItem("CatCooks/Мир/Погода/Жара: поставить в сцену (марево, миражи, зной)", priority = 958)]
         public static void SetupHeat()
         {
             CityHeat h = Object.FindFirstObjectByType<CityHeat>();
@@ -315,7 +315,7 @@ namespace CatCooks.Level
                       ". Погоды: «Жара, марево» и новое «Пекло» (меню «Погоды: добавить новые»). Проверка: Play → P → «Город» → ЖАРА → Тест.", h);
         }
 
-        [MenuItem("CatCooks/Застройка/Туман: поставить в сцену (низкий, вокруг этажа, густой)", priority = 959)]
+        [MenuItem("CatCooks/Мир/Погода/Туман: поставить в сцену (низкий, вокруг этажа, густой)", priority = 959)]
         public static void SetupFog()
         {
             CityFog f = Object.FindFirstObjectByType<CityFog>();

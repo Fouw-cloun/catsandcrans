@@ -39,10 +39,10 @@ public static class CatCooksBaseLook
 {
     private enum Mood { Warm, Neutral }
 
-    [MenuItem("CatCooks/Атмосфера/Основа цвета ▸ Тёплая", false, 8)]
+    [MenuItem("CatCooks/Мир/Атмосфера/Основа цвета ▸ Тёплая", false, 8)]
     private static void ApplyWarm() => Apply(Mood.Warm);
 
-    [MenuItem("CatCooks/Атмосфера/Основа цвета ▸ Нейтральная", false, 9)]
+    [MenuItem("CatCooks/Мир/Атмосфера/Основа цвета ▸ Нейтральная", false, 9)]
     private static void ApplyNeutral() => Apply(Mood.Neutral);
 
     private static void Apply(Mood mood)

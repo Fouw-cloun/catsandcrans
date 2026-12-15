@@ -33,7 +33,7 @@ namespace CatCooks.Food
 
         // ───────────────────────── 1. ПРОДУКТЫ И РЕЦЕПТЫ ─────────────────────────
 
-        [MenuItem("CatCooks/Десерты/1. Создать продукты и рецепты (бисквит, меренга)", priority = 100)]
+        [MenuItem("CatCooks/Блюда/Выпечка и сладкое/Аляска/1. Создать продукты и рецепты (бисквит, меренга)", priority = 100)]
         public static void CreateAll()
         {
             var log = new StringBuilder();
@@ -92,7 +92,7 @@ namespace CatCooks.Food
 
         // ───────────────────────── 2. МАССЫ В ТАРУ ─────────────────────────
 
-        [MenuItem("CatCooks/Десерты/2. Добавить массы в выделенную тару (ведро, кастрюля, опалубка)", priority = 101)]
+        [MenuItem("CatCooks/Блюда/Выпечка и сладкое/Аляска/2. Добавить массы в выделенную тару (ведро, кастрюля, опалубка)", priority = 101)]
         public static void AddMasses()
         {
             var log = new StringBuilder();
@@ -140,7 +140,7 @@ namespace CatCooks.Food
         /// и прописывает массы десертов. Полость берётся из Inside Volume тары (если он похож на полость),
         /// иначе из габаритов модели. Круглая тара — форма «Круглая» и подгонка под стенки модели.
         /// </summary>
-        [MenuItem("CatCooks/Десерты/2б. Банки и ящики без жидкости — добавить LiquidAnchor (выдели)", priority = 101)]
+        [MenuItem("CatCooks/Блюда/Выпечка и сладкое/Аляска/2б. Банки и ящики без жидкости — добавить LiquidAnchor (выдели)", priority = 101)]
         public static void AddLiquidAnchors()
         {
             var log = new StringBuilder();
@@ -330,7 +330,7 @@ namespace CatCooks.Food
         /// снизу три поперечных бруска, на торцах ручки-планки, по углам гвозди. Размер — под решётку
         /// духовки в сцене (95% длины, 93% ширины), высота борта ~7% ширины.
         /// </summary>
-        [MenuItem("CatCooks/Десерты/3. Сделать опалубку в сцене (деревянная, во всю решётку)", priority = 102)]
+        [MenuItem("CatCooks/Блюда/Выпечка и сладкое/Аляска/3. Сделать опалубку в сцене (деревянная, во всю решётку)", priority = 102)]
         public static void MakeTray()
         {
             var log = new StringBuilder();
@@ -635,7 +635,7 @@ namespace CatCooks.Food
 
         // ───────────────────────── 3. ОПАЛУБКА ─────────────────────────
 
-        [MenuItem("CatCooks/Десерты/3б. Настроить свою модель опалубки (выдели её)", priority = 103)]
+        [MenuItem("CatCooks/Блюда/Выпечка и сладкое/Аляска/3б. Настроить свою модель опалубки (выдели её)", priority = 103)]
         public static void SetupTray()
         {
             var log = new StringBuilder();
@@ -761,7 +761,7 @@ namespace CatCooks.Food
         /// Опалубку растянули (Scale) — уровень теста задан в метрах и сам не растягивается.
         /// Пересчитывает его по триггеру полости «Inside» (он растянулся вместе с опалубкой).
         /// </summary>
-        [MenuItem("CatCooks/Десерты/3в. Опалубка: подогнать под масштаб (выдели её)", priority = 103)]
+        [MenuItem("CatCooks/Блюда/Выпечка и сладкое/Аляска/3в. Опалубка: подогнать под масштаб (выдели её)", priority = 103)]
         public static void FitTrayToScale()
         {
             var log = new StringBuilder();
@@ -809,7 +809,7 @@ namespace CatCooks.Food
         /// Пласт бисквита (FoodGridSlab): один бесшовный кусок, который пилой режется на равные кубики
         /// там, куда смотришь. Рядом — «SpongeCube»: объект для префаба кубика (SpongePiece).
         /// </summary>
-        [MenuItem("CatCooks/Десерты/4. Пласт бисквита (режется на кубики) + кубик (выдели опалубку)", priority = 104)]
+        [MenuItem("CatCooks/Блюда/Выпечка и сладкое/Аляска/4. Пласт бисквита (режется на кубики) + кубик (выдели опалубку)", priority = 104)]
         public static void MakeSlab()
         {
             var log = new StringBuilder();
@@ -964,7 +964,7 @@ namespace CatCooks.Food
         // ───────────────────────── 6. ВИТРИНА ─────────────────────────
 
         /// <summary>Четыре стадии: меренгу кинули, оплывает, закрывает бисквит, готовый купол подрумянен.</summary>
-        [MenuItem("CatCooks/Десерты/6. Витрина Аляски (вид сборки)", priority = 106)]
+        [MenuItem("CatCooks/Блюда/Выпечка и сладкое/Аляска/6. Витрина Аляски (вид сборки)", priority = 106)]
         public static void MakePreview()
         {
             var log = new StringBuilder();
@@ -1030,7 +1030,7 @@ namespace CatCooks.Food
 
         // ───────────────────────── 7. ТАРЕЛКА ─────────────────────────
 
-        [MenuItem("CatCooks/Десерты/7. Тарелка для Аляски — сделать в сцене (стиль «стройка»)", priority = 107)]
+        [MenuItem("CatCooks/Блюда/Выпечка и сладкое/Аляска/7. Тарелка для Аляски — сделать в сцене (стиль «стройка»)", priority = 107)]
         public static void MakePlate()
         {
             var log = new StringBuilder();
@@ -1045,7 +1045,7 @@ namespace CatCooks.Food
             Done("Тарелка для Аляски", log);
         }
 
-        [MenuItem("CatCooks/Десерты/7в. Тарелка «стройка» — просто тарелка (для любых блюд)", priority = 107)]
+        [MenuItem("CatCooks/Блюда/Выпечка и сладкое/Аляска/7в. Тарелка «стройка» — просто тарелка (для любых блюд)", priority = 107)]
         public static void MakeUniversalPlate()
         {
             var log = new StringBuilder();
@@ -1080,7 +1080,7 @@ namespace CatCooks.Food
             return go;
         }
 
-        [MenuItem("CatCooks/Десерты/7б. Тарелка для Аляски — настроить свою модель (выдели)", priority = 107)]
+        [MenuItem("CatCooks/Блюда/Выпечка и сладкое/Аляска/7б. Тарелка для Аляски — настроить свою модель (выдели)", priority = 107)]
         public static void SetupOwnPlate()
         {
             var log = new StringBuilder();
@@ -1472,7 +1472,7 @@ namespace CatCooks.Food
 
         // ───────────────────────── 5. ПРОВЕРКА ─────────────────────────
 
-        [MenuItem("CatCooks/Десерты/5. Проверить десерты", priority = 105)]
+        [MenuItem("CatCooks/Блюда/Выпечка и сладкое/Аляска/5. Проверить десерты", priority = 105)]
         public static void Check()
         {
             var sb = new StringBuilder();

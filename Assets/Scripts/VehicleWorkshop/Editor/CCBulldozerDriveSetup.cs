@@ -8,7 +8,7 @@ using W = CCWorkshopEditor;
 
 public static class CCBulldozerDriveSetup
 {
-    [MenuItem("CatCooks/Vehicle Workshop/02C Set up bulldozer drive and blade")]
+    [MenuItem("CatCooks/Техника/Бульдозер/02C Set up bulldozer drive and blade")]
     public static void Install()
     {
         var selected = W.Selected();

@@ -14,7 +14,7 @@ namespace CatCooks.SiteTools
         Vector3Int cell;
         float pitch=6,height=4;
         int depth=1;
-        [MenuItem("CatCooks/Строительные сети/Модули и трубы")]
+        [MenuItem("CatCooks/Стройка/Сети/Модули и трубы")]
         static void Open()=>GetWindow<CCUtilityBayWindow>("Инженерная ячейка");
         void OnGUI(){
             house=(CityModuleHouse)EditorGUILayout.ObjectField("Дом etali",house,typeof(CityModuleHouse),true);

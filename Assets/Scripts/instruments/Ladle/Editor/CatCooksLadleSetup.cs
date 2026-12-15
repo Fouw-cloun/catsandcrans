@@ -11,7 +11,7 @@ namespace CatCooks.Food.Tools.EditorTools
     /// </summary>
     public static class CatCooksLadleSetup
     {
-        [MenuItem("CatCooks/Инструменты/Ведро-черпак в сцену")]
+        [MenuItem("CatCooks/Кухня/Оборудование/Инструменты/Ведро-черпак в сцену")]
         public static void MakeLadle()
         {
             var go = new GameObject("FireBucketLadle (Ведро-черпак)");

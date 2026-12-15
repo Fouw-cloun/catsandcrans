@@ -34,6 +34,25 @@ namespace CatCooks.Food.Tools
     public partial class ScoopItem : PickupItem, CatCooks.Food.IFiloLoad
     {
     // CatCooks filo 247
+        private readonly SyncVar<bool> _filoEdge = new SyncVar<bool>(false);
+        internal bool FiloEdge { get=>_filoEdge.Value; set=>_filoEdge.Value=value; }
+        private void EdgeChanged(bool before,bool after,bool server) => RefreshBlade();
+
+        internal bool CarriesFilo(ushort id) => !IsEmpty && _loadProduct.Value == id &&
+            (_loadState.Value == (byte)FiloFinish.State(id) ||
+             (_loadState.Value == (byte)FoodState.Poured && FiloFinish.IsSyrup(id)));
+
+        internal void TakeSyrup(Cookware source,ushort id)
+        {
+            if(!IsServerInitialized || !IsEmpty || !FiloFinish.IsSyrup(id))return;
+            int taken=source.ServerTake(id,Mathf.Min(_capacity,FoodUnits.Trowel));
+            if(taken>0)Load(id,FoodState.Ready,taken,100,100);
+        }
+        internal void SpendSyrup(int amount)
+        {
+            if(IsServerInitialized && FiloFinish.IsSyrup(_loadProduct.Value) && amount>0 && amount<=LoadCount)
+                _loadCount.Value=(byte)(LoadCount-amount);
+        }
         public bool Fill247(ushort id)
         {
             if(!IsServerInitialized || !IsEmpty || id==0)return false;
@@ -124,6 +143,40 @@ namespace CatCooks.Food.Tools
 
         public int LoadCount => _loadCount.Value;
         public bool IsEmpty => _loadCount.Value == 0;
+        GameObject BoiledLoad
+        {
+            get
+            {
+                if(IsEmpty || _capacity<=FoodUnits.Trowel || (FoodState)_loadState.Value!=FoodState.Boiled)return null;
+                ushort id=_loadProduct.Value;
+                var set=RamenServing.Get;
+                if(set && id==set.Egg.Id)return _loadCook.Value==255?set.Firm:set.Boiled;
+                var a=PastaProfile.Ramen;
+                if(!a)return null;
+                return id==a.Done.Id?a.Cooked:id==a.Soft.Id?a.Tender:id==a.Ruined.Id?a.Waste:null;
+            }
+        }
+        bool PlaceBoiled(Ray ray)
+        {
+            var model=BoiledLoad;
+            if(!model)return false;
+            if(!ServerHolder || ServerHolder.HeldItem!=this || (ray.origin-ServerHolder.transform.position).sqrMagnitude>16)return true;
+            var target=FiloFinish.Aim(ray,_range,transform,ServerHolder.transform,out _);
+            if(target)
+            {
+                var dish=target.Dish();
+                if(!dish || !dish.AddNoodles(_loadProduct.Value))return true;
+            }
+            else
+            {
+                if(!CodAssets.Aim(ray,transform,_range,out var hit) || hit.normal.y<.45f)return true;
+                var box=model.GetComponent<BoxCollider>();
+                float bottom=(box.size.y*.5f-box.center.y)*model.transform.localScale.y;
+                Spawn(Instantiate(model,hit.point+Vector3.up*(bottom+.045f),Quaternion.identity));
+            }
+            _loadCount.Value=0;_loadCook.Value=0;_chargeNet.Value=0;
+            return true;
+        }
         internal bool HasFriesLoad => !IsEmpty && FriesRecipe.IsCookedProduct(_loadProduct.Value);
         internal bool HasServingSalt => !IsEmpty && CodAssets.Get?.Salt?.Id == _loadProduct.Value;
         internal bool HasChurrosCondiment => !IsEmpty && ChurrosFinishAssets.Get != null &&
@@ -181,7 +234,7 @@ namespace CatCooks.Food.Tools
         }
 
         /// <summary>Префаб кучки: свой или взятый у любой тары (Spill Heap Prefab).</summary>
-        private FoodHeap HeapPrefab
+        internal FoodHeap HeapPrefab
         {
             get
             {
@@ -195,6 +248,8 @@ namespace CatCooks.Food.Tools
         public override void OnStartNetwork()
         {
             base.OnStartNetwork();
+            _filoEdge.OnChange += EdgeChanged;
+            _loadProduct.OnChange += OnBladeProductChanged;
             _loadCount.OnChange += OnLoadChanged;
             _loadState.OnChange += OnLoadStateChanged;
         }
@@ -202,6 +257,8 @@ namespace CatCooks.Food.Tools
         public override void OnStopNetwork()
         {
             base.OnStopNetwork();
+            _filoEdge.OnChange -= EdgeChanged;
+            _loadProduct.OnChange -= OnBladeProductChanged;
             _loadCount.OnChange -= OnLoadChanged;
             _loadState.OnChange -= OnLoadStateChanged;
         }
@@ -217,7 +274,15 @@ namespace CatCooks.Food.Tools
             RefreshBlade();
             // Зачерпнули — с края полотна срываются 1–2 капли. У каждого игрока
             // свои (визуал), поэтому на хосте — только клиентский вызов.
-            if (b > a && !(asServer && base.IsClientInitialized)) DropFromEdge(Random.Range(1, 3));
+            if (b <= a || (asServer && base.IsClientInitialized)) return;
+            var filo = FiloProducts.Get;
+            if (filo != null && filo.Sweet != null && _loadProduct.Value == filo.Sweet.Id) return;
+            if (filo != null && filo.Filling != null && _loadProduct.Value == filo.Filling.Id)
+            {
+                // Sticky paste stays on the blade.
+                return;
+            }
+            DropFromEdge(Random.Range(1, 3));
         }
 
         [Header("Капли при зачерпывании")]
@@ -232,13 +297,39 @@ namespace CatCooks.Food.Tools
             Vector3 outward = _dripEdge != null ? _dripEdge.forward : _blade.forward;
             _bladeHeap.SpawnDrops(edge, outward, count);
         }
+        private void OnBladeProductChanged(ushort a, ushort b, bool asServer)
+        {
+            if (!IsEmpty) RefreshBlade();
+        }
         private void OnLoadStateChanged(byte a, byte b, bool asServer) => RefreshBlade();
 
+        private Transform _pasteBlade;
         private void RefreshBlade()
         {
-            if(_blade!=null && CatCooks.Food.FiloFinish.Blade(_blade,_loadProduct.Value,_loadCount.Value))
+            var filling=FiloProducts.Get?.Filling;
+            bool paste=_blade!=null && filling!=null && CarriesFilo(filling.Id);
+            if(_pasteBlade!=null)_pasteBlade.gameObject.SetActive(paste);
+            if(paste && !Application.isBatchMode)
+            {
+                FiloServingView.Single(_blade,false,.245f);
+                ShowBladePiece(null);
+                if(_friesOnBlade!=null)_friesOnBlade.enabled=false;
+                if(_bladeHeap!=null)_bladeHeap.Show(0,Color.white,0);
+                if(_pasteBlade==null)
+                {
+                    _pasteBlade=new GameObject("Паста на мастерке").transform;
+                    _pasteBlade.SetParent(_blade,false);
+                    Vector3 size=_blade.lossyScale;
+                    _pasteBlade.localScale=new Vector3(.165f/Mathf.Max(.001f,Mathf.Abs(size.x)),
+                        .145f/Mathf.Max(.001f,Mathf.Abs(size.y)),.21f/Mathf.Max(.001f,Mathf.Abs(size.z)));
+                    FiloPasteView.Pile(_pasteBlade,1);
+                }
+                return;
+            }
+            if(_blade!=null && CatCooks.Food.FiloFinish.Blade(_blade,_loadProduct.Value,_loadCount.Value,FiloEdge))
             {
                 ShowBladePiece(null);
+                if(_friesOnBlade!=null)_friesOnBlade.enabled=false;
                 if(_bladeHeap!=null)_bladeHeap.Show(0,Color.white,0);
                 return;
             }
@@ -251,6 +342,14 @@ namespace CatCooks.Food.Tools
             GameObject piecePrefab = null;
             bool potatoServing = PotatoSurface.Single(d, (FoodState)_loadState.Value).Stage != PotatoStage.None;
             bool asPiece = _loadCount.Value > 0 && !potatoServing && SpongePiece.TryGetPrefab(_loadProduct.Value, out piecePrefab);
+            var meal=BoiledLoad;
+            if(meal)
+            {
+                ShowBladePiece(meal);
+                if(_friesOnBlade)_friesOnBlade.enabled=false;
+                _bladeHeap.Show(0,c,seed);
+                return;
+            }
             ShowBladePiece(asPiece ? piecePrefab : null);
             if (ShowFriesOnBlade()) { _bladeHeap.Show(0, c, seed); return; }
             if (asPiece) { _bladeHeap.Show(0, c, seed); return; }
@@ -301,6 +400,17 @@ namespace CatCooks.Food.Tools
             }
             SpongePiece sp = prefab.GetComponent<SpongePiece>();
             Vector3 size = sp != null ? sp.DefaultSize : prefab.transform.localScale;
+            if(!sp && prefab.GetComponent<MeshFilter>() is MeshFilter filter)
+            {
+                var mesh=filter.sharedMesh;
+                _bladePiece.GetComponent<MeshFilter>().sharedMesh=mesh;
+                _bladePiece.GetComponent<MeshRenderer>().sharedMaterials=prefab.GetComponent<MeshRenderer>().sharedMaterials;
+                Vector3 scale=_blade.lossyScale;
+                _bladePiece.localScale=new Vector3(size.x/Mathf.Max(.0001f,Mathf.Abs(scale.x)),size.y/Mathf.Max(.0001f,Mathf.Abs(scale.y)),size.z/Mathf.Max(.0001f,Mathf.Abs(scale.z)));
+                _bladePiece.localPosition=Vector3.up*(-mesh.bounds.min.y*_bladePiece.localScale.y);
+                _bladePiece.localRotation=Quaternion.identity;_bladePiece.gameObject.SetActive(true);
+                return;
+            }
             _bladePiece.GetComponent<MeshFilter>().sharedMesh = SpongeMesh.SharedPiece(size, SpongeMesh.XNeg | SpongeMesh.ZPos);
             MeshRenderer src = prefab.GetComponent<MeshRenderer>();
             if (src != null) _bladePiece.GetComponent<MeshRenderer>().sharedMaterial = src.sharedMaterial;
@@ -321,12 +431,96 @@ namespace CatCooks.Food.Tools
             _shownCharge = Mathf.MoveTowards(_shownCharge, target, Time.deltaTime * 6f);
         }
 
+        float trimAt;
+        [ServerRpc(RequireOwnership=true)]
+        void CmdPastaTrim(Vector3 o,Vector3 d)
+        {
+            if(!ServerHolder || ServerHolder.HeldItem!=this || !IsEmpty || _capacity>FoodUnits.Trowel ||
+               (ServerHolder.transform.position-o).sqrMagnitude>16)return;
+            if(CodAssets.Aim(new Ray(o,d),transform,ToolRay.Reach(_range),out var h))
+                h.collider.GetComponentInParent<PastaSheet>()?.Trim(h.point);
+        }
+        [ServerRpc(RequireOwnership=true)]
+        void CmdBruleeSugar(Vector3 from,Vector3 dir)
+        {
+            if(!ServerHolder || ServerHolder.HeldItem!=this || IsEmpty || !CoffeePrep.A ||
+               _loadProduct.Value!=CoffeePrep.A.Sugar.Id || FoodStateInfo.IsSpoiled((FoodState)_loadState.Value) ||
+               !(Vector3.Distance(from,ServerHolder.transform.position)<3f) ||
+               !KroshkaOvenNests.AimCup(new Ray(from,dir),ToolRay.Reach(_range),ServerHolder.transform,transform,
+                   out var rack,out int row,out int cup,out _) || !rack.Sugar(row,cup))return;
+            _loadCount.Value--;
+        }
+
+        [ServerRpc(RequireOwnership=true)]
+        void CmdSeasonBeef(Vector3 origin,Vector3 direction)
+        {
+            if(!ServerHolder || ServerHolder.HeldItem!=this || IsEmpty ||
+               FoodStateInfo.IsSpoiled((FoodState)_loadState.Value) ||
+               !(Vector3.Distance(origin,ServerHolder.transform.position)<4f))return;
+            if(CodAssets.Aim(new Ray(origin,direction),transform,ToolRay.Reach(_range),out var hit) &&
+               hit.collider.GetComponentInParent<WellingtonBeef>() is WellingtonBeef beef &&
+               (beef.Season(_loadProduct.Value) || (beef.TryGetComponent<WellingtonCut>(out var roll) &&
+                 roll.Spread(_loadProduct.Value,hit.point))))_loadCount.Value--;
+        }
+        float nextWell;
         private void HandleOwnerInput()
         {
             Camera cam = Camera.main;
-            if (cam == null) { EndPlovInput(true); return; }
+            if (cam == null) { _sheetPan = null; EndPlovInput(true); return; }
             Ray ray = cam.ViewportPointToRay(new Vector3(0.5f, 0.5f, 0f));
-            if (PlovInput(cam, ray)) return;
+            if(IsHeldNet && !IsEmpty && !UiModal.AnyOpen && Input.GetMouseButton(1) &&
+               ToolRay.Cast(cam,_range,transform,out var beefHit) &&
+               beefHit.collider.GetComponentInParent<WellingtonBeef>())
+            {
+                _rmbDown=false;
+                if(Time.time>=nextWell){nextWell=Time.time+.08f;CmdSeasonBeef(ray.origin,ray.direction);}
+                return;
+            }
+            if(IsHeldNet && !IsEmpty && CoffeePrep.A && _loadProduct.Value==CoffeePrep.A.Sugar.Id &&
+               !UiModal.AnyOpen && Input.GetMouseButton(1) &&
+               KroshkaOvenNests.AimCup(ray,ToolRay.Reach(_range),cam.transform.root,transform,out _,out _,out _,out _))
+            {
+                _rmbDown=false;
+                if(Input.GetMouseButtonDown(1))CmdBruleeSugar(ray.origin,ray.direction);
+                return;
+            }
+            if(IsHeldNet && IsEmpty && !UiModal.AnyOpen && Input.GetMouseButton(0) &&
+               CodAssets.Aim(ray,transform,ToolRay.Reach(_range),out var doughHit) && doughHit.collider.GetComponentInParent<PastaSheet>())
+            {
+                if(Time.time>=trimAt){trimAt=Time.time+.07f;CmdPastaTrim(ray.origin,ray.direction);}
+                return;
+            }
+            if (_sheetPan==null && _plovLocalVessel==null && !_stroke.Active && !UiModal.AnyOpen && IsHeldNet)
+            {
+                bool apply=Input.GetMouseButtonDown(1);
+                if(apply || Input.GetMouseButtonDown(0))
+                {
+                    if(apply && !IsEmpty && CoffeePrep.A &&
+                       (_loadProduct.Value==CoffeePrep.A.Roast.Id || _loadProduct.Value==CoffeePrep.A.Coarse.Id) &&
+                       CoffeeMill(ray,out var millPoint) is ShredderStation mill)
+                    {
+                        _rmbDown=false;
+                        CmdCoffeeMill(mill.NetworkObject,millPoint);return;
+                    }
+                    var vesselFilo=FiloFinish.Aim(ray,ToolRay.Reach(_range),transform,cam.transform,out var filoPoint);
+                    if(vesselFilo!=null && vesselFilo.InsideVolume is BoxCollider inside && vesselFilo.TryGetComponent<BakeTray>(out _))
+                        filoPoint=BakeTray.FiloAimPoint(inside,ray,filoPoint);
+                    if(PasteTransfer(vesselFilo,apply,false) || FiloFinish.Mouse(vesselFilo,this,filoPoint,apply,false))
+                    {
+                        _rmbDown=false;
+                        CmdFiloMouse(vesselFilo.NetworkObject,filoPoint,apply);
+                        return;
+                    }
+                }
+            }
+            if(FiloFinish.SpecialLoad(this))
+            {
+                _rmbDown=false; _localCharge=0;
+                return;
+            }
+            if (PlovInput(cam, ray) || SheetInput(cam)) return;
+            // Paste is spread by strokes, never flung as a loose heap.
+            if (FiloProducts.Get?.Filling is ProductDef filling && CarriesFilo(filling.Id)) return;
             bool primaryDown = Input.GetMouseButtonDown(0);
             if (primaryDown && Time.time >= _nextScoop && CondensedMilkCan.Aim(ray, _range, transform, out Vector3 canPoint) is CondensedMilkCan can)
             {
@@ -359,7 +553,7 @@ namespace CatCooks.Food.Tools
             }
 
             // ── ПКМ: бросок / рогатка ──  (v42: целишься в котлету — ПКМ переворачивает её, не кидает)
-            bool serving = HasPlovLoad || HasFriesLoad || (HasServingSalt && (Input.GetMouseButtonDown(1) || _rmbDown) &&
+            bool serving = BoiledLoad || HasPlovLoad || HasFriesLoad || (HasServingSalt && (Input.GetMouseButtonDown(1) || _rmbDown) &&
                 FishServingPlate.Aim(ray, _tossMaxDistance, transform) != null);
             if (!serving && !IsEmpty && SuissaAssets.Get is SuissaAssets drink)
                 serving = drink.IsDrink(_loadProduct.Value) || _loadProduct.Value == drink.Ice.Id;
@@ -407,6 +601,335 @@ namespace CatCooks.Food.Tools
         }
 
         /// <summary>Растирание специй по рёбрам. true — ЛКМ занята рёбрами (не черпать).</summary>
+        [ServerRpc(RequireOwnership=true)]
+        private void CmdFiloMouse(NetworkObject target,Vector3 point,bool apply)
+        {
+            if(ServerHolder==null || ServerHolder.HeldItem!=this || target==null ||
+               !target.IsSpawned)return;
+            var vessel=CookwareLookup.Of(target,point);
+            if(vessel==null)return;
+            var eye=ServerHolder.transform.position+Vector3.up*1.35f;
+            if(!((point-eye).sqrMagnitude<=Mathf.Pow(ToolRay.Reach(_range)+1f,2)))return;
+            if(vessel.InsideVolume!=null && vessel.InsideVolume.bounds.SqrDistance(point)>.64f)return;
+            if(vessel.InsideVolume==null && (point-vessel.transform.position).sqrMagnitude>4f)return;
+            if(!PasteTransfer(vessel,apply,true))FiloFinish.Mouse(vessel,this,point,apply,true);
+        }
+
+        ShredderStation CoffeeMill(Ray ray,out Vector3 point)
+        {
+            point=ray.origin;
+            float best=ToolRay.Reach(_range);
+            ShredderStation result=null;
+            foreach(var h in Physics.RaycastAll(ray,best,~0,QueryTriggerInteraction.Collide))
+            {
+                if(h.distance<.05f || h.distance>=best || h.transform.IsChildOf(transform))continue;
+                var mill=h.collider.GetComponentInParent<ShredderStation>();
+                if(!mill && h.collider.isTrigger)continue;
+                result=mill;best=h.distance;point=h.point;
+            }
+            return result;
+        }
+
+        [ServerRpc(RequireOwnership=true)]
+        void CmdCoffeeMill(NetworkObject target,Vector3 point)
+        {
+            if(!ServerHolder || ServerHolder.HeldItem!=this || !target || IsEmpty ||
+               !target.TryGetComponent<ShredderStation>(out var mill))return;
+            Vector3 eye=ServerHolder.transform.position+Vector3.up*1.35f;
+            if((point-eye).sqrMagnitude>Mathf.Pow(ToolRay.Reach(_range)+1,2))return;
+            bool near=false;
+            foreach(var col in mill.GetComponentsInChildren<Collider>())
+                if(col.bounds.SqrDistance(point)<.16f){near=true;break;}
+            if(near && mill.FeedCoffee(_loadProduct.Value,LoadCount,_loadCook.Value))_loadCount.Value=0;
+        }
+
+        bool CoffeeTransfer(Cookware c,bool apply,bool server)
+        {
+            var a=CoffeePrep.A;
+            if(!a || !c)return false;
+            if(!apply && IsEmpty)
+            {
+                if(CoffeePrep.Pan(c))
+                {
+                    int ticks=c.CoffeeTick.Value%1000;
+                    if(server && _capacity>FoodUnits.Trowel)c.CoffeeWork(1,0);
+                    else if(server && ticks>=100 && c.TotalCount==c.CountOf(a.Green.Id))
+                    {
+                        int n=c.ServerTake(a.Green.Id,_capacity);
+                        if(n>0)Load(a.Roast.Id,FoodState.Scooped,n,(byte)(ticks>450?20:ticks>350?65:ticks>=200?100:75),100);
+                    }
+                    return true;
+                }
+                if(c.ViewCount==1 && CoffeePrep.Ground(c.GetView(0).Product))
+                {
+                    var v=c.GetView(0);
+                    if(server)
+                    {
+                        int n=c.ServerTake(v.Product,_capacity);
+                        if(n>0)Load(v.Product,v.State,n,v.Cook,100);
+                    }
+                    return true;
+                }
+            }
+            if(!apply || IsEmpty)return false;
+            ushort id=_loadProduct.Value;
+            if(id!=a.Green.Id && id!=a.Pods.Id && !CoffeePrep.Ground(id) && !(CoffeePrep.IsPot(c) && id==a.Sugar.Id))return false;
+            if(server)
+            {
+                int n=LoadCount;
+                if(CoffeePrep.IsPot(c))
+                {
+                    int limit=id==a.Fine.Id || id==a.Sugar.Id?6:id==a.Spice.Id?2:0;
+                    n=c.CountOf(a.Mix.Id)>0?0:Mathf.Min(n,limit-c.CountOf(id));
+                }
+                if(n>0)_loadCount.Value=(byte)(LoadCount-c.ServerAddContent(id,(FoodState)_loadState.Value,n,_loadCook.Value,false));
+            }
+            return true;
+        }
+
+        bool FinishTransfer(Cookware c,bool apply,bool server)
+        {
+            var a=AsianFinish.A;
+            int s=AsianPrep.Kind(c);
+            if(c.AsianInUse)return true;
+            if(!apply && IsEmpty)
+            {
+                if(s==AsianFinish.Plate)return _capacity>FoodUnits.Trowel || AsianFinish.Fold(c,server);
+                if(s>=AsianFinish.Cup && s<=AsianFinish.Drink)return true;
+                ProductDef source=s==14?a.Pearls:s==AsianFinish.Soft?a.Cooked:s==AsianFinish.Dusted?a.Skins:
+                    s==6?a.Anko:AsianFinish.Dinner && c.CountOf(a.Ice.Id)>0 && c.TotalCount==c.CountOf(a.Ice.Id)?a.Ice:null;
+                if(!source)return false;
+                if(source!=a.Pearls && _capacity>FoodUnits.Trowel)return true;
+                int amount=source==a.Pearls?_capacity:source==a.Cooked || source==a.Ice?1:Mathf.Min(2,_capacity);
+                FoodState st=source==a.Pearls?FoodState.Raw:source==a.Cooked?FoodState.Boiled:
+                    source==a.Skins?FoodState.Kneaded:source==a.Anko?FoodState.Puree:FoodState.Pieces;
+                if(server)
+                {
+                    int got=c.ServerTake(source.Id,amount);
+                    if(got>0)Load(source.Id,st,got,100,100);
+                }
+                return true;
+            }
+            if(!apply || IsEmpty)return false;
+            ushort id=_loadProduct.Value;
+            if(id!=a.Pearls.Id && id!=a.Cooked.Id && id!=a.Skins.Id && id!=a.Anko.Id &&
+               !(id==a.Starch.Id && s==10) && !(s==AsianFinish.Cup && (id==a.Ice.Id || id==a.Milk.Id)))return false;
+            if(server)
+            {
+                int put=AsianFinish.Put(c,id,(FoodState)_loadState.Value,LoadCount,_loadCook.Value);
+                if(put>0)_loadCount.Value=(byte)(LoadCount-put);
+            }
+            return true;
+        }
+
+        bool PasteTransfer(Cookware c,bool apply,bool server)
+        {
+            if(!apply && c && _capacity<=FoodUnits.Trowel)
+            {
+                ushort dux=WellingtonCut.DuxIn(c,out _);
+                if(dux!=0)
+                {
+                    if(server && (IsEmpty || _loadProduct.Value==dux) && LoadCount<_capacity)
+                    {
+                        int taken=c.ServerTake(dux,_capacity-LoadCount);
+                        if(taken>0)Load(dux,FoodState.Puree,taken,100,100);
+                    }
+                    return true;
+                }
+            }
+            if(CoffeeTransfer(c,apply,server))return true;
+            if(c && AsianFinish.Available && FinishTransfer(c,apply,server))return true;
+            if(!Chashu.Get || !c)return false;
+            if(PastaProfile.Ramen)
+            {
+                ushort paste=PastaProfile.Ramen.Paste.Id;
+                if(!apply && IsEmpty && RamenPrep.Tray(c) && c.CountOf(paste)>0)
+                {
+                    if(server)
+                    {
+                        int n=c.ServerTake(paste,Mathf.Min(FoodUnits.Trowel,_capacity));
+                        if(n>0)Load(paste,FoodState.Grated,n,0,100);
+                    }
+                    return true;
+                }
+                if(apply && !IsEmpty && _loadProduct.Value==paste && RamenPrep.Pot(c))
+                {
+                    if(server)
+                    {
+                        int n=Mathf.Min(LoadCount,FoodUnits.Trowel-c.CountOf(paste));
+                        if(n>0)_loadCount.Value=(byte)(LoadCount-c.ServerAddContent(paste,FoodState.Grated,n,0,false));
+                    }
+                    return true;
+                }
+            }
+            ushort id=Chashu.Get.GarlicPaste.Id;
+            if(!apply && IsEmpty && c.IsBankaTray && c.CountOf(id)>0)
+            {
+                if(server)
+                {
+                    int got=c.ServerTake(id,Mathf.Min(4,_capacity));
+                    if(got>0)Load(id,FoodState.Grated,got,0,100);
+                }
+                return true;
+            }
+            if(apply && !IsEmpty && _loadProduct.Value==id && c.TryGetComponent<CodOilPan>(out _))
+            {
+                if(server)
+                {
+                    int n=Mathf.Min(LoadCount,4-c.CountOf(id));
+                    if(n>0)_loadCount.Value=(byte)(LoadCount-c.ServerAddContent(id,FoodState.Grated,n,0,false));
+                }
+                return true;
+            }
+            return false;
+        }
+        private BakeTray _sheetPan;
+        private BoxCollider _sheetBox;
+        private Vector2 _sheetUV, _sentUV;
+        private float _nextStroke;
+        private int _sheetLayer;
+        private bool _trimming;
+
+        private static bool CanWorkSheet(BakeTray pan, out FiloStack stack)
+        {
+            stack = default;
+            if (pan == null || !pan.IsSpawned || pan.IsHeldNet || pan.State != BakeTray.TrayState.Empty ||
+                FiloFinish.Active(pan.Layers247) || !pan.TryGetComponent<Cookware>(out var vessel) || !vessel.IsEmpty) return false;
+            stack = new FiloStack(pan.Layers247);
+            return stack.layer > 0 && (stack.edges != 15 || (stack.offcuts == 0 && stack.layer < 4 && stack.cover != 63));
+        }
+
+        private bool SheetInput(Camera camera)
+        {
+            if (_sheetPan == null)
+            {
+                if (!Input.GetMouseButtonDown(0) || UiModal.AnyOpen || !IsHeldNet || _stroke.Active ||
+                    !ToolRay.Cast(camera,_range,transform,out var hit)) return false;
+                var vessel = hit.collider.GetComponentInParent<Cookware>();
+                if (vessel == null) return false;
+                if (vessel.IsBankaTray)
+                {
+                    var nuts = new FiloLayers.Nuts();
+                    if (!nuts.Read(vessel) || nuts.m == 0) return false;
+                    if (IsEmpty) CmdTakePaste(vessel.NetworkObject);
+                    return true;
+                }
+                if (!vessel.TryGetComponent<BakeTray>(out var pan) || pan.Layers247 == 0) return false;
+                if (!CanWorkSheet(pan,out var state) || !(vessel.InsideVolume is BoxCollider box)) return true;
+                var filling = FiloProducts.Get?.Filling;
+                bool cut = state.edges != 15;
+                if (cut ? !IsEmpty : (IsEmpty ? state.cover == 0 : filling == null || !CarriesFilo(filling.Id))) return true;
+                _sheetPan = pan; _sheetBox = box; _sheetLayer = state.layer; _trimming = cut;
+                Vector3 local = box.transform.InverseTransformPoint(hit.point) - box.center;
+                _sentUV = _sheetUV = new Vector2(Mathf.Clamp(local.x/box.size.x,-.5f,.5f),Mathf.Clamp(local.z/box.size.z,-.5f,.5f));
+                _nextStroke = 0f;
+                return true;
+            }
+            if (UiModal.AnyOpen || !IsHeldNet || _sheetBox == null || !CanWorkSheet(_sheetPan,out var s) ||
+                s.layer != _sheetLayer || (s.edges != 15) != _trimming ||
+                Vector3.Distance(camera.transform.position,_sheetBox.ClosestPoint(camera.transform.position)) > ToolRay.Reach(_range)+.5f)
+            {
+                _sheetPan = null;
+                return true;
+            }
+            bool down = Input.GetMouseButton(0);
+            if (down)
+            {
+                var right = Vector3.ProjectOnPlane(camera.transform.right,_sheetBox.transform.up).normalized;
+                var forward = Vector3.Cross(right,_sheetBox.transform.up);
+                var dir = right * Input.GetAxisRaw("Mouse X") + forward * Input.GetAxisRaw("Mouse Y");
+                var basis = _sheetBox.transform;
+                _sheetUV += new Vector2(Vector3.Dot(dir,basis.right),Vector3.Dot(dir,basis.forward)) * .012f;
+                _sheetUV.x = Mathf.Clamp(_sheetUV.x,-.5f,.5f);
+                _sheetUV.y = Mathf.Clamp(_sheetUV.y,-.5f,.5f);
+            }
+            if ((!down || Time.time >= _nextStroke) && (_sentUV-_sheetUV).sqrMagnitude > .000009f)
+            {
+                CmdSheetStroke(_sheetPan.NetworkObject,_sheetLayer,_trimming,_sentUV,_sheetUV);
+                _sentUV = _sheetUV;
+                _nextStroke = Time.time + .055f;
+            }
+            if (!down) _sheetPan = null;
+            return true;
+        }
+
+        private bool ReachSheet(Cookware vessel)
+        {
+            if (ServerHolder == null || ServerHolder.HeldItem != this || vessel == null || !vessel.IsServerInitialized ||
+                !(vessel.InsideVolume is BoxCollider box)) return false;
+            Vector3 eye = ServerHolder.transform.position + Vector3.up*1.35f;
+            return (box.ClosestPoint(eye)-eye).sqrMagnitude <= Mathf.Pow(ToolRay.Reach(_range)+1f,2);
+        }
+
+        [ServerRpc(RequireOwnership = true)]
+        private void CmdTakePaste(NetworkObject target)
+        {
+            if (target == null || !IsEmpty || !target.TryGetComponent<Cookware>(out var vessel) ||
+                !vessel.IsBankaTray || !ReachSheet(vessel)) return;
+            var nuts = new FiloLayers.Nuts();
+            var paste = FiloProducts.Get?.Filling;
+            if (paste != null && nuts.Read(vessel) && nuts.m>0 && vessel.CountOf(paste.Id)>0 && Fill247(paste.Id))
+                vessel.ServerTake(paste.Id,1);
+        }
+
+        [ServerRpc(RequireOwnership = true)]
+        private void CmdSheetStroke(NetworkObject target,int layer,bool trim,Vector2 a,Vector2 b)
+        {
+            if (target == null || !target.TryGetComponent<BakeTray>(out var pan) || !CanWorkSheet(pan,out var s) ||
+                s.layer != layer || (s.edges!=15) != trim || !ReachSheet(pan.GetComponent<Cookware>()) ||
+                !(Mathf.Abs(a.x)<=.5f && Mathf.Abs(a.y)<=.5f && Mathf.Abs(b.x)<=.5f && Mathf.Abs(b.y)<=.5f)) return;
+            var delta = b-a;
+            float length2 = delta.sqrMagnitude;
+            if (length2 <= .000009f) return;
+            bool Touch(Vector2 p,float radius)
+            {
+                var nearest = a + delta * Mathf.Clamp01(Vector2.Dot(p-a,delta)/length2);
+                return (nearest-p).sqrMagnitude <= radius*radius;
+            }
+            ulong bits = pan.FiloPaint;
+            if (trim)
+            {
+                if (!IsEmpty) return;
+                for (int e=0;e<4;e++)
+                {
+                    float edge = (e%2==0 ? -.47f : .47f);
+                    int start = e*12;
+                    for (int i=0;i<12;i++)
+                    {
+                        float t=(i+.5f)/12f-.5f;
+                        if (Touch(e<2 ? new Vector2(edge,t) : new Vector2(t,edge),.107f)) bits |= 1UL<<(start+i);
+                    }
+                    if (((bits>>start)&4095UL)==4095UL) s.edges |= 1<<e;
+                }
+                if (s.edges==15) bits=0;
+            }
+            else
+            {
+                var paste = FiloProducts.Get?.Filling;
+                if (paste==null || (!IsEmpty && !CarriesFilo(paste.Id))) return;
+                for(int i=0;i<64;i++)
+                    if(Touch(new Vector2((i%8+.5f)/8f-.5f,(i/8+.5f)/8f-.5f),.155f)) bits |= 1UL<<i;
+                if(bits==pan.FiloPaint || (s.cover==0 && !Spend247(paste.Id))) return;
+                // Fill tiny pinholes so the player never needs pixel-perfect coverage.
+                if(FiloLayers.FiloCount(bits)>=61) bits=ulong.MaxValue;
+                s.cover=bits==ulong.MaxValue ? 63 : 1;
+            }
+            pan.FiloPaint=bits;
+            pan.Layers247=s.Code;
+        }
+
+        private void SheetPose()
+        {
+            var box = _sheetBox;
+            if (box == null) return;
+            float height = _trimming ? .55f : -.31f+(_sheetLayer-1)*.176f;
+            var target = box.transform.TransformPoint(box.center+Vector3.Scale(box.size,new Vector3(_sheetUV.x,height,_sheetUV.y)));
+            var up = box.transform.up;
+            var dir = Vector3.ProjectOnPlane(transform.forward,up);
+            if (dir.sqrMagnitude>.0001f) transform.rotation=Quaternion.LookRotation(dir,up);
+            transform.position += target+up*.012f-(_blade!=null ? _blade.position : transform.position);
+        }
+
         private bool RubInput(Camera cam)
         {
             if (_stroke.Active)
@@ -447,11 +970,12 @@ namespace CatCooks.Food.Tools
         {
             if (base.IsOwner)
             {
-                bool engaged = _stroke.Active || _plovLocalVessel != null;
+                bool engaged = _sheetPan != null || _stroke.Active || _plovLocalVessel != null;
                 _look.Late(engaged, engaged);
             }
-            else if (_plovLocalVessel != null)
+            else if (_plovLocalVessel != null || _sheetPan != null)
             {
+                _sheetPan = null;
                 EndPlovInput(false);
                 _look.Release();
             }
@@ -492,7 +1016,7 @@ namespace CatCooks.Food.Tools
                 (TatinDough.IsIn(vessel) || (vessel.TryGetComponent(out TatinPan pan) && pan.HasSheet) ||
                  (vessel.TryGetComponent(out ChurrosDoughPot dough) && dough.WantsStir) ||
                  (vessel.TryGetComponent(out ChurrosFinishVat finish) && finish.WantsStir()) ||
-                 vessel.HasCookedFries || (vessel.TryGetComponent(out CodOilPan oil) && oil.CanScoopFries)))
+                 (AsianPrep.Get && vessel.CountOf(AsianPrep.Get.Anko.Id)>0) || vessel.HasRamenBatch || vessel.HasCookedFries || (vessel.TryGetComponent(out CodOilPan oil) && oil.CanScoopFries)))
             {
                 point = nearest.point;
                 return vessel.NetworkObject;
@@ -700,6 +1224,24 @@ namespace CatCooks.Food.Tools
                 return;
             }
 
+            if(BoiledLoad)return;
+            if(nearCw && ServerHolder && ServerHolder.HeldItem==this &&
+                WellingtonCut.DuxIn(nearCw,out _)!=0 && PasteTransfer(nearCw,false,true))return;
+            if(nearCw && AsianPrep.Get && nearCw.CountOf(AsianPrep.Get.Anko.Id)>0)
+            {
+                ushort idAnko=AsianPrep.Get.Anko.Id;
+                if(ServerHolder && ServerHolder.HeldItem==this && IsEmpty && _capacity<=FoodUnits.Trowel &&
+                   nearCw.ServerTake(idAnko,1)==1)Load(idAnko,FoodState.Puree,1,100,100);
+                return;
+            }
+            if(nearCw && nearCw.HasRamenBatch)
+            {
+                if(!ServerHolder || ServerHolder.HeldItem!=this || !IsEmpty || _capacity<=FoodUnits.Trowel ||
+                   (nearCw.MouthPoint-me).sqrMagnitude>lim*lim)return;
+                var portion=nearCw.ScoopRamen(out bool firm);
+                if(portion)Load(portion.Id,FoodState.Boiled,1,firm?(byte)255:(byte)100,100);
+                return;
+            }
             if (TryScoopPlov(nearCw)) return;
             if (nearCw != null && IsEmpty && nearCw.TryGetComponent(out ChurrosDoughPot dough) &&
                 dough.WantsStir && dough.ServerStir(.35f))
@@ -864,6 +1406,7 @@ namespace CatCooks.Food.Tools
             dir.Normalize();
             Vector3 from = LaunchPoint();
             Ray ray = new Ray(origin, dir);
+            if(PlaceBoiled(ray))return;
             if (TryTossChurros(ray, from) || TryTossOnServingPlate(ray, from)) return;
             int n = Physics.RaycastNonAlloc(ray, _hits, _tossMaxDistance, _aimMask, QueryTriggerInteraction.Collide);
             float best = float.MaxValue;
@@ -1143,6 +1686,7 @@ namespace CatCooks.Food.Tools
         {
             _chargeNet.Value = 0;
             if (IsEmpty) return;
+            if(BoiledLoad)return;
             float speed = Mathf.Lerp(_shotSpeed.x, _shotSpeed.y, Mathf.Clamp01(charge));
             Vector3 v = dir.normalized * speed + Vector3.up * 0.8f;
             Throw(LaunchPoint(), v);
@@ -1197,6 +1741,7 @@ namespace CatCooks.Food.Tools
             EndPlovInput(false);
             _servingNotice.Value = "";
             _look.Release();
+            _sheetPan=null;
             base.ServerOnDrop(hand, tossDirection, force);
         }
 
@@ -1206,6 +1751,7 @@ namespace CatCooks.Food.Tools
             // Базовая поза в руке — от PickupItem (его Hold Offset), к ней — наше движение.
             base.UpdateHeldPose(handAnchor);
             if (SetPlovPose(handAnchor)) return;
+            if (_sheetPan != null && IsOwner) { SheetPose(); return; }
             if (_stroke.Active) { _stroke.Pose(transform, 0.04f); return; }   // растираешь — мастерок по мясу
             Vector3 pos = transform.position;
             Quaternion rot = transform.rotation;

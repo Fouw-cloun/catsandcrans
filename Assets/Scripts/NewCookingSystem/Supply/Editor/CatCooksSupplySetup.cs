@@ -37,7 +37,7 @@ namespace CatCooks.Food.SupplyEditor
 
         // ───────────────────────── 1. ящик и площадка ─────────────────────────
 
-        [MenuItem("CatCooks/Доставка/1. Ящик и площадка (модели и префабы)", priority = 1)]
+        [MenuItem("CatCooks/Кухня/Доставка/1. Ящик и площадка (модели и префабы)", priority = 1)]
         public static void BuildCrateAndPlatform()
         {
             var log = new StringBuilder("ДОСТАВКА → 1. Ящик и площадка\n");
@@ -239,7 +239,7 @@ namespace CatCooks.Food.SupplyEditor
         /// сахара, банку соли, бидон, яйцо, ведро…) — каждый сохранится отдельным префабом с латинским именем.
         /// Объекты в сцене не меняются (сохраняется копия).
         /// </summary>
-        [MenuItem("CatCooks/Доставка/2. Выделенное в сцене → в папку базовых префабов", priority = 2)]
+        [MenuItem("CatCooks/Кухня/Доставка/2. Выделенное в сцене → в папку базовых префабов", priority = 2)]
         public static void SaveSelectionToBase()
         {
             var log = new StringBuilder("ДОСТАВКА → 2. В папку базовых префабов\n");
@@ -273,7 +273,7 @@ namespace CatCooks.Food.SupplyEditor
         /// продукт берётся из компонента (Food Piece, мешок, банка, солонка, бидон, пучок, яйцо), ведро — из Cookware «Ведро».
         /// Старые записи каталога заменяются. Отчёт: что найдено, что без продукта, что без NetworkObject.
         /// </summary>
-        [MenuItem("CatCooks/Доставка/3. Каталог из папки базовых префабов (+ латиница)", priority = 3)]
+        [MenuItem("CatCooks/Кухня/Доставка/3. Каталог из папки базовых префабов (+ латиница)", priority = 3)]
         public static void BuildCatalogFromFolder()
         {
             var log = new StringBuilder("ДОСТАВКА → 3. Каталог из папки\n");
@@ -568,7 +568,7 @@ namespace CatCooks.Food.SupplyEditor
 
         // ───────────────────────── 3. в сцену ─────────────────────────
 
-        [MenuItem("CatCooks/Доставка/4. Поставить доставку в сцену", priority = 4)]
+        [MenuItem("CatCooks/Кухня/Доставка/4. Поставить доставку в сцену", priority = 4)]
         public static void PlaceInScene()
         {
             var log = new StringBuilder("ДОСТАВКА → 3. В сцену\n");
@@ -658,7 +658,7 @@ namespace CatCooks.Food.SupplyEditor
         /// Создаёт продукт «Клюква», если его нет; ставит три пресета ужином в Supply Delivery (меню руками).
         /// Количества — порциями сырья на весь ужин (расчёт цепочек — в документе «Тестовый день»).
         /// </summary>
-        [MenuItem("CatCooks/Доставка/6. Ужин дня: котлеты с пюре · Аляска · морс", priority = 6)]
+        [MenuItem("CatCooks/Кухня/Доставка/6. Ужин дня: котлеты с пюре · Аляска · морс", priority = 6)]
         public static void DinnerDay()
         {
             var log = new StringBuilder("ДОСТАВКА → 6. Ужин дня (тест)\n");
@@ -863,7 +863,7 @@ namespace CatCooks.Food.SupplyEditor
         /// v24.4: ПРОВЕРКА УЖИНА ДНЯ — без запуска игры: что, сколько, каким префабом (путь и размер), в ящик или на
         /// площадку, сколько ящиков. Внизу — что едет ведром (своего префаба нет) и чего нет вовсе.
         /// </summary>
-        [MenuItem("CatCooks/Доставка/7. Проверка: ящики, каталог, ужин дня", priority = 20)]
+        [MenuItem("CatCooks/Диагностика/Проверить ящики, каталог и ужин", priority = 20)]
         public static void CheckDinner()
         {
             Check();                                                            // v24.8: сначала общая проверка

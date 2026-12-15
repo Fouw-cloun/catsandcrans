@@ -20,7 +20,7 @@ namespace CatCooks.Food
         private const string Data = Root + "/Resources/Churros";
         internal const string PresetPath = "Assets/CatCooks/Supply/Presets/Preset_Set2_Friture_Churros.asset";
 
-        [MenuItem("CatCooks/Чуррос/4. Посыпка, шоколад и подача", false, 40)]
+        [MenuItem("CatCooks/Блюда/Чуррос/4. Посыпка, шоколад и подача", false, 40)]
         private static void Install()
         {
             try

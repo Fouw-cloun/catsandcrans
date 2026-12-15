@@ -71,6 +71,10 @@ public class JackhammerGrinder : NetworkBehaviour
     private JackhammerItem _jack;
     private float _acc, _nextSend, _splashAcc, _serverIdle, _logAt;
     private Cookware _ownerCw;
+    private Cookware _pasteVessel;
+    private float _pasteWork, _lastPaste;
+    private int _pasteWalnuts, _pastePistachios, _pasteButter;
+    private readonly SyncVar<byte> _pastePercent = new SyncVar<byte>(0);
     private string _status = "—";
     private readonly RaycastHit[] _hits = new RaycastHit[32];
     private readonly CatCooks.Food.ToolStirMeter _meter = new CatCooks.Food.ToolStirMeter();
@@ -140,6 +144,10 @@ public class JackhammerGrinder : NetworkBehaviour
                 : CatCooks.Food.FoodRoastable.AnyRoastedIn(cw) ? $"толчёт какао-зёрна в «{Title(cw)}» ({how})"
                 : raw >= 0 ? $"гроздь обжарена на {raw}% — дожарь (горелкой или ковш ≥120 °C), потом толки"
                 : cw.IsEmpty ? $"«{Title(cw)}» пустая" : $"долбит «{Title(cw)}» ({how})";
+        var nuts = new FiloLayers.Nuts();
+        if (!pressingFruit && cw.IsBankaTray && nuts.Read(cw))
+            _status = nuts.Batches>0 ? $"Ореховая паста · води отбойником · {_pastePercent.Value}%" :
+                nuts.m>0 ? $"Паста готова · доз {nuts.m}" : "На дозу нужно по 3 ядра обоих видов и 1 порция масла";
         float k = 1f;
         if (_motor)
         {
@@ -275,6 +283,34 @@ public class JackhammerGrinder : NetworkBehaviour
         if (_target.Value != nob) _target.Value = nob;
         _serverIdle = 0f;
 
+        if(_jack.ServerHolder && (cw.CoffeeWork(2,seconds) || cw.AsianWork(2,seconds)))return;
+        if(_jack.ServerHolder && Chashu.Grind(cw,seconds,ref cw.GarlicWork))return;
+        // Use the same movement-weighted seconds as the other grinder recipes.
+        var nuts = new FiloLayers.Nuts();
+        if (aimed == null && cw.IsBankaTray && nuts.Read(cw))
+        {
+            if (_jack.ServerHolder == null || !cw.IsServerInitialized) return;
+            if (_pasteVessel != cw || Time.time-_lastPaste>1f ||
+                nuts.w!=_pasteWalnuts || nuts.p!=_pastePistachios || nuts.b!=_pasteButter)
+                _pasteWork=0f;
+            _pasteVessel=cw;
+            _lastPaste=Time.time;
+            _pasteWalnuts=nuts.w; _pastePistachios=nuts.p; _pasteButter=nuts.b;
+            if(nuts.Batches<=0) { _pasteWork=0f; _pastePercent.Value=0; return; }
+            cw.ServerAgitate(_agitation);
+            _pasteWork+=seconds;
+            const float required=2.4f;
+            if(_pasteWork>=required)
+            {
+                nuts.Crush(cw);
+                _pasteWork=0f;
+            }
+            _pastePercent.Value=(byte)Mathf.FloorToInt(_pasteWork*100f/required);
+            return;
+        }
+        _pasteVessel=null;
+        if(_pastePercent.Value!=0)_pastePercent.Value=0;
+
         // Обжаренная гроздь какао лежит в таре куском — толчём её в какао-порошок («Тёртое какао»).
         if (CatCooks.Food.FoodRoastable.ServerGrindIn(cw, seconds))
         {
@@ -327,6 +363,10 @@ public class JackhammerGrinder : NetworkBehaviour
 
     private void ServerTick(float dt)
     {
+        if (_pasteVessel!=null && (Time.time-_lastPaste>1f || _jack==null || !_jack.IsRunning))
+        {
+            _pasteVessel=null; _pasteWork=0f; _pastePercent.Value=0;
+        }
         if (_target.Value == null) return;
         _serverIdle += dt;
         if (_serverIdle > 0.4f || _jack == null || !_jack.IsRunning) _target.Value = null;
@@ -346,6 +386,14 @@ public class JackhammerGrinder : NetworkBehaviour
         int n = Mathf.Min(4, Mathf.FloorToInt(_splashAcc));
         _splashAcc -= n;
 
+        var nuts = new FiloLayers.Nuts();
+        if (cw.IsBankaTray && nuts.Read(cw))
+        {
+            if(nuts.Batches>0 && !Application.isBatchMode)
+                CCPowderFx.Crumb(Tip.position,Vector3.up*.45f+Random.insideUnitSphere*.28f,
+                    new Color(.73f,.49f,.21f),.018f,true);
+            return;
+        }
         float size = SizeOf(cw);
         CookwareLiquidVisual lv = cw.GetComponentInChildren<CookwareLiquidVisual>();
         Vector3 tip = Tip.position;

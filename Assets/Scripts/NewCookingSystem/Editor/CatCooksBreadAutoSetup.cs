@@ -20,7 +20,7 @@ namespace CatCooks.Food
 
         // ───────────────────────── БЕТОНОМЕШАЛКА ─────────────────────────
 
-        [MenuItem("CatCooks/Хлеб/Авто: бетономешалка (выдели её)", priority = 90)]
+        [MenuItem("CatCooks/Блюда/Выпечка и сладкое/Хлеб/Авто: бетономешалка (выдели её)", priority = 90)]
         public static void SetupMixer()
         {
             var log = new StringBuilder();
@@ -137,7 +137,7 @@ namespace CatCooks.Food
             "CookwareLiquidVisual", "CookwareHeapVisual", "CookwareHeat", "Cookware",
         };
 
-        [MenuItem("CatCooks/Хлеб/Духовка: подключить компоненты (выдели корень)", priority = 91)]
+        [MenuItem("CatCooks/Блюда/Выпечка и сладкое/Хлеб/Духовка: подключить компоненты (выдели корень)", priority = 91)]
         public static void SetupOven()
         {
             var log = new StringBuilder();

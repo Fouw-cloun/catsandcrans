@@ -21,7 +21,7 @@ namespace CatCooks.Food
     {
         private static readonly string[] Dirs = { "Assets/Scripts/NewCookingSystem", "Assets/CatCooks/Supply" };
 
-        [MenuItem("CatCooks/Крошка-картошка/4. Надрез сверху: печёную картошку пила надрезает (шкала глубины)", priority = 363)]
+        [MenuItem("CatCooks/Блюда/Основные/Крошка-картошка/4. Надрез сверху: печёную картошку пила надрезает (шкала глубины)", priority = 363)]
         public static void Make()
         {
             var log = new StringBuilder("КРОШКА-КАРТОШКА → 4. Надрез сверху\n");

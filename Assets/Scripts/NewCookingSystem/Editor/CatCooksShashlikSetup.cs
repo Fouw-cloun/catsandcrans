@@ -44,7 +44,7 @@ namespace CatCooks.Food
             }
         }
 
-        [MenuItem(Root + "1. Продукты, лимон, свиная шея с туши, маринад", priority = 340)]
+        [MenuItem("CatCooks/Блюда/Гриль/Шашлык/1. Продукты, лимон, свиная шея с туши, маринад", priority = 340)]
         public static void MakeStep1()
         {
             var log = new StringBuilder("ШАШЛЫК → 1\n");

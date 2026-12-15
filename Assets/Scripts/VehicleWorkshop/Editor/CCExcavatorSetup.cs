@@ -6,7 +6,7 @@ using CatCooks.Food;
 using W=CCWorkshopEditor;
 public static class CCExcavatorSetup
 {
-    [MenuItem("CatCooks/Vehicle Workshop/01 Repair selected excavator")]
+    [MenuItem("CatCooks/Техника/Экскаватор/01 Repair selected excavator")]
     public static void Repair()
     {
         var root=W.Selected();var v=root.GetComponent<ExcavatorVehicle>();

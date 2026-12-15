@@ -19,7 +19,7 @@ namespace CatCooks.Food
     /// </summary>
     public static class CatCooksTorchSetup
     {
-        [MenuItem("CatCooks/Горелки/1. Настроить выделенное (горелка, кровельная, баллон)", priority = 80)]
+        [MenuItem("CatCooks/Кухня/Оборудование/Горелки/1. Настроить выделенное (горелка, кровельная, баллон)", priority = 80)]
         public static void Setup()
         {
             var log = new StringBuilder();
@@ -60,7 +60,7 @@ namespace CatCooks.Food
             EditorUtility.DisplayDialog("Горелки", log.ToString(), "Ок");
         }
 
-        [MenuItem("CatCooks/Горелки/2. Сопло горелки — на другой конец", priority = 81)]
+        [MenuItem("CatCooks/Кухня/Оборудование/Горелки/2. Сопло горелки — на другой конец", priority = 81)]
         public static void FlipNozzle()
         {
             var log = new StringBuilder();

@@ -17,7 +17,7 @@ namespace CatCooks.Food
         const string Dir = "Assets/CatCooks/Food/Recipes/Resources/CookRecipes";
         const string UnitsDir = "Assets/CatCooks/Food/Recipes/Resources";
 
-        [MenuItem("CatCooks/Рецепты/Создать базовые рецепты (сливки, масло, сметана, мороженое)", priority = 1)]
+        [MenuItem("CatCooks/Кухня/Рецепты/Создать базовые рецепты (сливки, масло, сметана, мороженое)", priority = 1)]
         public static void Basics()
         {
             EnsureDir(Dir);
@@ -80,7 +80,7 @@ namespace CatCooks.Food
             EditorUtility.DisplayDialog("Рецепты", log.ToString(), "Ок");
         }
 
-        [MenuItem("CatCooks/Рецепты/Создать рецепт бульона", priority = 3)]
+        [MenuItem("CatCooks/Кухня/Рецепты/Создать рецепт бульона", priority = 3)]
         public static void BrothRecipe()
         {
             EnsureDir(Dir);
@@ -137,7 +137,7 @@ namespace CatCooks.Food
             log.AppendLine($"✔ {title} — {path}");
         }
 
-        [MenuItem("CatCooks/Рецепты/Создать меры (вёдра, мастерки)", priority = 2)]
+        [MenuItem("CatCooks/Кухня/Рецепты/Создать меры (вёдра, мастерки)", priority = 2)]
         public static void Units()
         {
             EnsureDir(UnitsDir);

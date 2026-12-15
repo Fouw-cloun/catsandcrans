@@ -11,7 +11,7 @@ public static class CCDumpTruckRideSetup
     private const float Sag = .14f;
     private const float PadClearance = .085f;
 
-    [MenuItem("CatCooks/Vehicle Workshop/04A Repair dump truck ride and tailgate")]
+    [MenuItem("CatCooks/Техника/Самосвал/04A Repair dump truck ride and tailgate")]
     public static void Repair()
     {
         var selected = W.Selected();

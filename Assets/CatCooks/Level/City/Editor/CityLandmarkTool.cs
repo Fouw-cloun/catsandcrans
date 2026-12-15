@@ -14,7 +14,7 @@ namespace CatCooks.Level
     {
         public const string MatPath = "Assets/Generated/City/CC_LandmarkGlow.mat";
 
-        [MenuItem("CatCooks/Застройка/Космическая башня: подсветка (выдели модель или дом)", priority = 958)]
+        [MenuItem("CatCooks/Мир/Город/Космическая башня: подсветка (выдели модель или дом)", priority = 958)]
         public static void Mark()
         {
             GameObject sel = Selection.activeGameObject;

@@ -20,7 +20,7 @@ namespace CatCooks.Food
     {
         private const string Root = "CatCooks/Морс/";
 
-        [MenuItem(Root + "1. Продукты и рецепты (давленая клюква, сок, жмых, отвар, морс и ошибки)", priority = 320)]
+        [MenuItem("CatCooks/Блюда/Напитки/Морс/1. Продукты и рецепты (давленая клюква, сок, жмых, отвар, морс и ошибки)", priority = 320)]
         public static void MakeProducts()
         {
             var log = new StringBuilder();
@@ -296,7 +296,7 @@ namespace CatCooks.Food
         /// Cookware Cavity (конус по чаше: приём, горловина, горка, жидкость, стенки), Cookware Spill, Cookware Stomp.
         /// Снимает старый Cookware Auto Setup (мешал). Жать можно повторно — пересобирает.
         /// </summary>
-        [MenuItem(Root + "0. Рюмка бетона — полная настройка тары (выдели рюмку в сцене)", priority = 319)]
+        [MenuItem("CatCooks/Блюда/Напитки/Морс/0. Рюмка бетона — полная настройка тары (выдели рюмку в сцене)", priority = 319)]
         public static void SetupRyumka()
         {
             var log = new StringBuilder();
@@ -634,7 +634,7 @@ namespace CatCooks.Food
         /// v70: бетоновоз (собран через Vehicle Workshop → 03/03C) — котёл для морса: засыпка/вода через воронку (логически),
         /// уровень жижи — как в таре, нагрев ГОРЕЛКОЙ по барабану (как ковш экскаватора), барабан крутится сам при варке.
         /// </summary>
-        [MenuItem(Root + "4. Бетономешалка — варка (выдели бетоновоз)", priority = 323)]
+        [MenuItem("CatCooks/Блюда/Напитки/Морс/4. Бетономешалка — варка (выдели бетоновоз)", priority = 323)]
         public static void SetupMixer()
         {
             var log = new StringBuilder();
@@ -755,7 +755,7 @@ namespace CatCooks.Food
 
         // ───────────────────────── 2. РЮМКА-ДАВИЛЬНЯ ─────────────────────────
 
-        [MenuItem(Root + "2. Рюмка-давильня + горсть клюквы (выдели рюмку в сцене)", priority = 321)]
+        [MenuItem("CatCooks/Блюда/Напитки/Морс/2. Рюмка-давильня + горсть клюквы (выдели рюмку в сцене)", priority = 321)]
         public static void SetupStompVat()
         {
             var log = new StringBuilder();

@@ -83,7 +83,7 @@ namespace CatCooks.Level
         }
 
         /// <summary>Погода ↔ стиль: компонент CityWeatherLink на пульт (стиль идёт за погодой, переходы медленные).</summary>
-        [MenuItem("CatCooks/Застройка/Погода ↔ стиль: связать (медленные переходы)", priority = 941)]
+        [MenuItem("CatCooks/Мир/Погода/Погода ↔ стиль: связать (медленные переходы)", priority = 941)]
         public static void Link()
         {
             CatCooksMoodDirector d = Object.FindFirstObjectByType<CatCooksMoodDirector>();
@@ -105,7 +105,7 @@ namespace CatCooks.Level
             Debug.Log("[Погода↔стиль] связано (переходы: погода " + l.WeatherSeconds + " с, стиль " + l.StyleSeconds + " с)" + (miss > 0 ? ", без стиля: " + miss : "") + sb);
         }
 
-        [MenuItem("CatCooks/Застройка/Погоды: собрать лестницу от ясного до урагана", priority = 940)]
+        [MenuItem("CatCooks/Мир/Погода/Погоды: собрать лестницу от ясного до урагана", priority = 940)]
         public static void Build()
         {
             CatCooksMoodDirector d = Object.FindFirstObjectByType<CatCooksMoodDirector>();
@@ -162,7 +162,7 @@ namespace CatCooks.Level
         }
 
         /// <summary>Только новые погоды (град и т.п.): создаёт недостающие пресеты и дописывает их в Mood Director, старые не трогает.</summary>
-        [MenuItem("CatCooks/Застройка/Погоды: добавить новые (не трогая старые)", priority = 942)]
+        [MenuItem("CatCooks/Мир/Погода/Погоды: добавить новые (не трогая старые)", priority = 942)]
         public static void AddMissing()
         {
             CatCooksMoodDirector d = Object.FindFirstObjectByType<CatCooksMoodDirector>();
@@ -192,7 +192,7 @@ namespace CatCooks.Level
         }
 
         /// <summary>Дымка без зелени: если в палитре дымка зеленее неба и тёплого — заменяем на смесь горизонта и тёплой дымки.</summary>
-        [MenuItem("CatCooks/Застройка/Погоды: исправить зелёную дымку в стилях", priority = 941)]
+        [MenuItem("CatCooks/Мир/Погода/Погоды: исправить зелёную дымку в стилях", priority = 941)]
         public static void FixGreenHaze()
         {
             int n = 0;

@@ -48,7 +48,7 @@ namespace CatCooks.Food
             catch{foreach(var p in originals.Keys)File.Copy(backup+"/"+Path.GetFileName(p),p,true);throw;}
         }
 
-        [MenuItem("CatCooks/Пахлава/3. Выпечка, сироп и сервировка")]
+        [MenuItem("CatCooks/Архив/Разовые установки/Пахлава/3. Выпечка, сироп и сервировка")]
         static void Install()
         {
             if(EditorApplication.isPlayingOrWillChangePlaymode)return;

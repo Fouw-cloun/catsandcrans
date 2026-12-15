@@ -20,7 +20,7 @@ namespace CatCooks.Food
         private const string ToDraw = "Assets/RecipeIcons_ToDraw";
         private const string Final = "Assets/Resources/RecipeIcons";
 
-        [MenuItem("CatCooks/Облачка/1. Список картинок + временные заготовки", priority = 400)]
+        [MenuItem("CatCooks/Игра/Облачка/1. Список картинок + временные заготовки", priority = 400)]
         public static void Export()
         {
             var groups = new SortedDictionary<string, SortedSet<string>>();

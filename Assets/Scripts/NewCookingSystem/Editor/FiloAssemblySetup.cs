@@ -99,7 +99,7 @@ namespace CatCooks.Food
             }
             finally{if(exists)PrefabUtility.UnloadPrefabContents(go);else Object.DestroyImmediate(go);}
         }
-        [MenuItem("CatCooks/Пахлава/2. Лист, форма, начинка и ромбы")]
+        [MenuItem("CatCooks/Архив/Разовые установки/Пахлава/2. Лист, форма, начинка и ромбы")]
         static void Install()
         {
             if(EditorApplication.isPlayingOrWillChangePlaymode)return;

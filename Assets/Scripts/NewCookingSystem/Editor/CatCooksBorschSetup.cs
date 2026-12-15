@@ -31,7 +31,7 @@ namespace CatCooks.Food
 
         // ───────────────────────── 1. СКОВОРОДА ─────────────────────────
 
-        [MenuItem(Root + "1. Сковорода — настроить выделенную", priority = 230)]
+        [MenuItem("CatCooks/Блюда/Основные/Борщ/1. Сковорода — настроить выделенную", priority = 230)]
         public static void SetupPan()
         {
             var sel = new List<GameObject>();
@@ -300,7 +300,7 @@ namespace CatCooks.Food
 
         // ───────────────────────── 2. ПРОДУКТЫ И ПРАВИЛА ─────────────────────────
 
-        [MenuItem(Root + "2. Продукты и правила (свёкла, капуста, лавр, масло, сало, горелка)", priority = 231)]
+        [MenuItem("CatCooks/Блюда/Основные/Борщ/2. Продукты и правила (свёкла, капуста, лавр, масло, сало, горелка)", priority = 231)]
         public static void MakeProducts()
         {
             var log = new StringBuilder();
@@ -473,7 +473,7 @@ namespace CatCooks.Food
 
         // ───────────────────────── 3. НАСТРОИТЬ ВЫДЕЛЕННЫЕ ─────────────────────────
 
-        [MenuItem(Root + "3. Настроить выделенные (свёкла, капуста)", priority = 232)]
+        [MenuItem("CatCooks/Блюда/Основные/Борщ/3. Настроить выделенные (свёкла, капуста)", priority = 232)]
         public static void SetupSelected()
         {
             if (Selection.gameObjects.Length == 0)
@@ -613,7 +613,7 @@ namespace CatCooks.Food
 
         // ───────────────────────── 4. КАПУСТА — ПРОСТАЯ МОДЕЛЬ ─────────────────────────
 
-        [MenuItem(Root + "4. Капуста — простая модель в сцену (если своей нет)", priority = 233)]
+        [MenuItem("CatCooks/Блюда/Основные/Борщ/4. Капуста — простая модель в сцену (если своей нет)", priority = 233)]
         public static void MakeModels()
         {
             var log = new StringBuilder();
@@ -792,7 +792,7 @@ namespace CatCooks.Food
 
         // ───────────────────────── 5. МАСЛО И ЛАВР ─────────────────────────
 
-        [MenuItem(Root + "5. Бутылка масла и баночка лавра — в сцену", priority = 234)]
+        [MenuItem("CatCooks/Блюда/Основные/Борщ/5. Бутылка масла и баночка лавра — в сцену", priority = 234)]
         public static void MakeBottles()
         {
             var log = new StringBuilder();
@@ -856,7 +856,7 @@ namespace CatCooks.Food
 
         // ───────────────────────── 7. ШАГ 4: ЗАЖАРКА ─────────────────────────
 
-        [MenuItem(Root + "7. Шаг 4: томатная паста и зажарка (продукты, правила, сковорода на 40)", priority = 236)]
+        [MenuItem("CatCooks/Блюда/Основные/Борщ/7. Шаг 4: томатная паста и зажарка (продукты, правила, сковорода на 40)", priority = 236)]
         public static void MakeStep4()
         {
             var log = new StringBuilder();
@@ -981,7 +981,7 @@ namespace CatCooks.Food
 
         // ───────────────────────── 8. САЛО И ГОЛЯШКА — МОДЕЛИ ─────────────────────────
 
-        [MenuItem(Root + "8. Сало и голяшка — модели в сцену (потом сохранить префабами)", priority = 237)]
+        [MenuItem("CatCooks/Блюда/Основные/Борщ/8. Сало и голяшка — модели в сцену (потом сохранить префабами)", priority = 237)]
         public static void MakeMeatModels()
         {
             var log = new StringBuilder();
@@ -1191,7 +1191,7 @@ namespace CatCooks.Food
 
         // ───────────────────────── 9. НАЗНАЧИТЬ ПРЕФАБЫ ─────────────────────────
 
-        [MenuItem(Root + "9. Туши: ронять сало и голяшку префабами (выдели оба префаба в Project)", priority = 238)]
+        [MenuItem("CatCooks/Блюда/Основные/Борщ/9. Туши: ронять сало и голяшку префабами (выдели оба префаба в Project)", priority = 238)]
         public static void AssignMeatPrefabs()
         {
             var log = new StringBuilder();
@@ -1233,7 +1233,7 @@ namespace CatCooks.Food
 
         // ───────────────────────── 10. ПОМИДОР ─────────────────────────
 
-        [MenuItem(Root + "10. Помидор — настроить выделенный (чистый / грязный / гнилой)", priority = 239)]
+        [MenuItem("CatCooks/Блюда/Основные/Борщ/10. Помидор — настроить выделенный (чистый или грязный или гнилой)", priority = 239)]
         public static void SetupTomato()
         {
             var sel = new List<GameObject>();
@@ -1328,7 +1328,7 @@ namespace CatCooks.Food
 
         // ───────────────────────── 11. КАСТРЮЛЯ-СУП ─────────────────────────
 
-        [MenuItem(Root + "11. Кастрюля-суп: куски плавают и варятся (выдели кастрюлю)", priority = 240)]
+        [MenuItem("CatCooks/Блюда/Основные/Борщ/11. Кастрюля-суп: куски плавают и варятся (выдели кастрюлю)", priority = 240)]
         public static void SetupSoupPot()
         {
             var log = new StringBuilder();
@@ -1420,7 +1420,7 @@ namespace CatCooks.Food
 
         // ───────────────────────── 12. ШАГ 5: БОРЩ ─────────────────────────
 
-        [MenuItem(Root + "12. Шаг 5: борщ в кастрюле (продукт, правила)", priority = 241)]
+        [MenuItem("CatCooks/Блюда/Основные/Борщ/12. Шаг 5: борщ в кастрюле (продукт, правила)", priority = 241)]
         public static void MakeStep5()
         {
             var log = new StringBuilder();
@@ -1445,7 +1445,7 @@ namespace CatCooks.Food
 
         // ───────────────────────── 13. ШАГ 6: ПРОДУКТЫ ПОДАЧИ ─────────────────────────
 
-        [MenuItem(Root + "13. Шаг 6: масло чесночное, затирка, пампушки (продукты и правила)", priority = 242)]
+        [MenuItem("CatCooks/Блюда/Основные/Борщ/13. Шаг 6: масло чесночное, затирка, пампушки (продукты и правила)", priority = 242)]
         public static void MakeStep6()
         {
             var log = new StringBuilder();
@@ -1549,7 +1549,7 @@ namespace CatCooks.Food
 
         // ───────────────────────── 14. ПАМПУШКА — ЗАГОТОВКА ─────────────────────────
 
-        [MenuItem(Root + "14. Пампушка — заготовка куска в сцену (из префаба теста бетономешалки)", priority = 243)]
+        [MenuItem("CatCooks/Блюда/Основные/Борщ/14. Пампушка — заготовка куска в сцену (из префаба теста бетономешалки)", priority = 243)]
         public static void MakeBunPiece()
         {
             var log = new StringBuilder();
@@ -1583,7 +1583,7 @@ namespace CatCooks.Food
             DS.Done("Борщ — пампушка", log);
         }
 
-        [MenuItem(Root + "15. Шпатели: ПКМ — пампушка (выдели префаб Pampushka_Piece в Project)", priority = 244)]
+        [MenuItem("CatCooks/Блюда/Основные/Борщ/15. Шпатели: ПКМ — пампушка (выдели префаб Pampushka_Piece в Project)", priority = 244)]
         public static void AssignBun()
         {
             var log = new StringBuilder();
@@ -1609,7 +1609,7 @@ namespace CatCooks.Food
 
         // ───────────────────────── 16. ГЛУБОКАЯ МИСКА ─────────────────────────
 
-        [MenuItem(Root + "16. Глубокая миска для борща — в сцену", priority = 245)]
+        [MenuItem("CatCooks/Блюда/Основные/Борщ/16. Глубокая миска для борща — в сцену", priority = 245)]
         public static void MakeBowl()
         {
             var log = new StringBuilder();
@@ -1741,7 +1741,7 @@ namespace CatCooks.Food
 
         // ───────────────────────── 6. ПРОВЕРКА ─────────────────────────
 
-        [MenuItem(Root + "6. Проверка", priority = 235)]
+        [MenuItem("CatCooks/Блюда/Основные/Борщ/6. Проверка", priority = 235)]
         public static void Check()
         {
             var log = new StringBuilder();

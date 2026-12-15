@@ -22,7 +22,7 @@ public static class CCDumpTruckFeedbackSetup
         public Vector2[] uv;
     }
 
-    [MenuItem("CatCooks/Vehicle Workshop/04D Rebuild dump truck wheels at stock scale")]
+    [MenuItem("CatCooks/Техника/Самосвал/04D Rebuild dump truck wheels at stock scale")]
     public static void Install()
     {
         var selected = W.Selected();

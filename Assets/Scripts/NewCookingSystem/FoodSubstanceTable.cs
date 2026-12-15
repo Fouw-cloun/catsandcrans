@@ -123,6 +123,29 @@ namespace CatCooks.Food
             }
         }
 
+        private static FoodSubstance nutCrumbs, honeyGlaze;
+        private static FoodSubstance BaklavaProfile(bool crumbs)
+        {
+            var profile = crumbs ? nutCrumbs : honeyGlaze;
+            if (profile != null) return profile;
+            profile = ScriptableObject.CreateInstance<FoodSubstance>();
+            profile.hideFlags = HideFlags.DontSave;
+            profile.Title = crumbs ? "Ореховая паста" : "Медовый сироп";
+            profile.Look = SubstanceLook.Spread;
+            profile.FallbackPreset = FoodHeapRenderer.HeapPreset.Dollop;
+            profile.Flow = crumbs ? SubstanceFlow.HoldsLump : SubstanceFlow.Pours;
+            profile.InCookware = false;
+            profile.Wonky = crumbs ? .82f : .15f;
+            profile.Curl = .12f;
+            profile.DustOnScoop = false;
+            profile.DustAmount = .45f;
+            profile.EdgeDrips = !crumbs;
+            profile.BladeHeight = crumbs ? 1.15f : .62f;
+            if (crumbs) nutCrumbs = profile;
+            else honeyGlaze = profile;
+            return profile;
+        }
+
         private static FoodSubstance _almondMix;
 
         /// <summary>
@@ -267,6 +290,8 @@ namespace CatCooks.Food
                 if (r.Substance != null && r.Product == p && (r.State == FoodState.None || r.State == s)) return r.Substance;
 
             string title = string.IsNullOrEmpty(p.Title) ? "" : p.Title.ToLowerInvariant();
+            if (title == "ореховая начинка пахлавы") return BaklavaProfile(true);
+            if (title == "медовый сироп для пахлавы") return BaklavaProfile(false);
             // v23.35: мороженое (не смесь, не растаявшее) — шариками после ложки на мастерке, лопате и полу
             if (title.Contains("морожен") && !title.Contains("смесь") && s != FoodState.Melted && s != FoodState.Dissolved)
                 return IceCreamProfile;

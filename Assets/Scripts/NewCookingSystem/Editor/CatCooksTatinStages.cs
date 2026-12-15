@@ -17,7 +17,7 @@ namespace CatCooks.Food
         private const string Root = "Assets/CatCooks/Food/Resources/Tatin";
         private const string AssetsPath = Root + "/TatinAssets.asset";
 
-        [MenuItem("CatCooks/Тарт Татен/2. Карамель и яблочный веер", false, 20)]
+        [MenuItem("CatCooks/Блюда/Тарт Татен/2. Карамель и яблочный веер", false, 20)]
         private static void Filling() => Run("Карамель и яблочный веер", log =>
         {
             var a = AssetDatabase.LoadAssetAtPath<TatinAssets>(AssetsPath);
@@ -121,10 +121,20 @@ namespace CatCooks.Food
             return false;
         }
 
-        [MenuItem("CatCooks/Тарт Татен/3. Замес песочного теста", false, 30)]
-        private static void Mixing() => Run("Замес песочного теста", log =>
+        [MenuItem("CatCooks/Блюда/Тарт Татен/3. Замес песочного теста", false, 30)]
+        private static void Mixing() => Run("Замес песочного теста", log => ConfigureMix(RequireAssets(),log));
+        internal static TatinDough WellingtonDough(StringBuilder log)
         {
-            var a = RequireAssets();
+            DS.EnsureDir(Root);
+            var a=AssetDatabase.LoadAssetAtPath<TatinAssets>(AssetsPath);
+            if(!a){a=ScriptableObject.CreateInstance<TatinAssets>();AssetDatabase.CreateAsset(a,AssetsPath);}
+            if(!a.DoughPrefab || !a.Dough || !a.Flour || !a.Butter || !a.Water || !a.Salt)ConfigureMix(a,log);
+            a.RollingEnabled=true;
+            EditorUtility.SetDirty(a);
+            return a.DoughPrefab;
+        }
+        static void ConfigureMix(TatinAssets a,StringBuilder log)
+        {
             ProductDef flour = DS.Find("Мука пшеничная") ?? DS.Find("Пшеничная мука") ?? DS.Find("Мука");
             ProductDef butter = DS.Find("Сливочное масло") ?? DS.Find("Масло сливочное");
             ProductDef water = DS.Find("Вода"), salt = DS.Find("Соль") ?? DS.Find("Соль морская");
@@ -146,9 +156,9 @@ namespace CatCooks.Food
             log.AppendLine("На другой объём допуски покажет подсказка тары. Замес 8 с, затем останови.");
             log.AppendLine("Включи барабан или миксер в большой таре. Останови замес. ЛКМ пустой лапой по тесту — отломить и взять крупный кусок.");
             log.AppendLine("Бетоновоз также выдаёт весь ком через слив после остановки барабана.");
-        });
+        }
 
-        [MenuItem("CatCooks/Тарт Татен/4. Каток и укладка", false, 40)]
+        [MenuItem("CatCooks/Блюда/Тарт Татен/4. Каток и укладка", false, 40)]
         private static void Rolling() => Run("Каток и укладка", log =>
         {
             var a = RequireAssets();
@@ -166,7 +176,7 @@ namespace CatCooks.Food
             log.AppendLine("Сохрани сцену.");
         });
 
-        [MenuItem("CatCooks/Тарт Татен/5. Выпечка в открытой сковороде", false, 50)]
+        [MenuItem("CatCooks/Блюда/Тарт Татен/5. Выпечка в открытой сковороде", false, 50)]
         private static void Baking() => Run("Выпечка в открытой сковороде", log =>
         {
             RequireAssets();
@@ -175,7 +185,7 @@ namespace CatCooks.Food
             log.AppendLine("Снимай с огня в зелёном окне. Оценка учитывает яблоки, карамель, замес и время выпечки. Сохрани сцену.");
         });
 
-        [MenuItem("CatCooks/Тарт Татен/6. Снятие, нарезка и подача", false, 60)]
+        [MenuItem("CatCooks/Блюда/Тарт Татен/6. Снятие, нарезка и подача", false, 60)]
         private static void Serving() => Run("Снятие, нарезка и подача", log =>
         {
             var a = RequireAssets();

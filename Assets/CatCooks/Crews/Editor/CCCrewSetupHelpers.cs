@@ -9,7 +9,7 @@ namespace CatCooks.Crews.Editor
     /// <summary>v150. Меню 19: подсобники и уборщики (на крыше дома, у монтажа).</summary>
     public static partial class CCCrewSetup
     {
-        [MenuItem("CatCooks/Бригады/19. Подсобники и уборщики", priority = 19)]
+        [MenuItem("CatCooks/Стройка/Специалисты/19. Подсобники и уборщики", priority = 19)]
         public static void AddHelpers()
         {
             if (!TeamMenuGuard()) return;

@@ -24,7 +24,7 @@ namespace CatCooks.Food
 
         // ───────────────────────── 1. ПРОДУКТЫ ─────────────────────────
 
-        [MenuItem(Root + "1. Продукты и правила (соломка, обжаренная, с луком, бефстроганов)", priority = 290)]
+        [MenuItem("CatCooks/Блюда/Основные/Бефстроганов/1. Продукты и правила (соломка, обжаренная, с луком, бефстроганов)", priority = 290)]
         public static void MakeProducts()
         {
             var log = new StringBuilder();
@@ -146,10 +146,10 @@ namespace CatCooks.Food
 
         // ───────────────────────── 2/3. СКОВОРОДА И ТАРЕЛКА ─────────────────────────
 
-        [MenuItem(Root + "2. Сковорода — еда кусочками (выдели сковороду)", priority = 291)]
+        [MenuItem("CatCooks/Блюда/Основные/Бефстроганов/2. Сковорода — еда кусочками (выдели сковороду)", priority = 291)]
         public static void SetupPan() => SetupSelected(false);
 
-        [MenuItem(Root + "3. Тарелка — подача и звёзды (выдели тарелку)", priority = 292)]
+        [MenuItem("CatCooks/Блюда/Основные/Бефстроганов/3. Тарелка — подача и звёзды (выдели тарелку)", priority = 292)]
         public static void SetupPlate() => SetupSelected(true);
 
         private static void SetupSelected(bool plate)
@@ -209,7 +209,7 @@ namespace CatCooks.Food
 
         // ───────────────────────── 4. ПРОВЕРКА ─────────────────────────
 
-        [MenuItem(Root + "4. Проверка", priority = 293)]
+        [MenuItem("CatCooks/Блюда/Основные/Бефстроганов/4. Проверка", priority = 293)]
         public static void Check()
         {
             var log = new StringBuilder();

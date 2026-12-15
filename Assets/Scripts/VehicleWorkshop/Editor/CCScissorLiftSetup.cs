@@ -8,7 +8,7 @@ using W = CCWorkshopEditor;
 
 public static class CCScissorLiftSetup
 {
-    [MenuItem("CatCooks/Vehicle Workshop/05 Create scissor lift")]
+    [MenuItem("CatCooks/Техника/Подъёмник/05 Create scissor lift")]
     public static void Create()
     {
         if (EditorApplication.isPlaying) throw new InvalidOperationException("Выйди из Play Mode.");

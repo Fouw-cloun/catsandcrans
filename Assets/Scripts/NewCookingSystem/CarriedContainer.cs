@@ -277,15 +277,23 @@ namespace CatCooks.Food
         private Cookware AimedFrom(Vector3 origin, Vector3 dir)
         {
             if (dir.sqrMagnitude < 1e-6f) return null;
-            int n = Physics.RaycastNonAlloc(new Ray(origin, dir.normalized), _hits, _range, _cookwareMask, QueryTriggerInteraction.Collide);
+            Ray ray = new Ray(origin, dir.normalized);
+            Cookware first = AimLayer(ray, _cookwareMask);
+            return first != null || _cookwareMask.value == ~0 ? first : AimLayer(ray, ~0);
+        }
+
+        private Cookware AimLayer(Ray ray, int mask)
+        {
+            int n = Physics.RaycastNonAlloc(ray, _hits, _range, mask, QueryTriggerInteraction.Collide);
             float best = float.MaxValue;
             Cookware found = null;
             for (int i = 0; i < n; i++)
             {
                 if (_hits[i].transform.IsChildOf(transform) || _hits[i].distance >= best) continue;
                 Cookware c = _hits[i].collider.GetComponentInParent<Cookware>();
-                if (c == null || c == _self) continue;
-                best = _hits[i].distance; found = c;
+                if (c == null || c == _self || c.gameObject.scene != gameObject.scene) continue;
+                best = _hits[i].distance;
+                found = c;
             }
             return found;
         }
@@ -293,31 +301,7 @@ namespace CatCooks.Food
         private Cookware Aimed()
         {
             Camera cam = Camera.main;
-            if (cam == null) return null;
-            Ray ray = cam.ViewportPointToRay(new Vector3(0.5f, 0.5f, 0f));
-            int n = Physics.RaycastNonAlloc(ray, _hits, _range, _cookwareMask, QueryTriggerInteraction.Collide);
-            float best = float.MaxValue;
-            Cookware found = null;
-            for (int i = 0; i < n; i++)
-            {
-                if (_hits[i].transform.IsChildOf(transform) || _hits[i].distance >= best) continue;
-                Cookware c = _hits[i].collider.GetComponentInParent<Cookware>();
-                if (c == null || c == _self) continue;
-                best = _hits[i].distance; found = c;
-            }
-            if (found == null)
-            {
-                // тара на «чужом» слое (бочка бетономешалки, ковш экскаватора) — второй луч по всем слоям
-                n = Physics.RaycastNonAlloc(ray, _hits, _range, ~0, QueryTriggerInteraction.Collide);
-                for (int i = 0; i < n; i++)
-                {
-                    if (_hits[i].transform.IsChildOf(transform) || _hits[i].distance >= best) continue;
-                    Cookware c = _hits[i].collider.GetComponentInParent<Cookware>();
-                    if (c == null || c == _self) continue;
-                    best = _hits[i].distance; found = c;
-                }
-            }
-            return found;
+            return cam == null ? null : AimedFrom(cam.transform.position, cam.transform.forward);
         }
 
         [ServerRpc(RequireOwnership = true)]
@@ -343,14 +327,6 @@ namespace CatCooks.Food
                 Debug.Log($"[Ведро] «{name}»: зачерпнуло {_scoopedTotal} порц. ({FoodUnits.Describe(_scoopedTotal, CookUnit.Bucket)}) из «{_scoopFrom}» — " +
                           $"в ведре {(_self != null ? _self.TotalCount : 0)}/{(_self != null ? _self.Capacity : 0)} порц.", this);
             _scoopedTotal = 0;
-        }
-
-        public override void ServerOnPickup(PlayerHand hand)
-        {
-            if (_self != null && _rb != null)
-                foreach (CookwareDock dock in FindObjectsByType<CookwareDock>(FindObjectsSortMode.None))
-                    if (dock.HasCraneClaim(_rb)) dock.ReleaseForPickup(_self, _rb);
-            base.ServerOnPickup(hand);
         }
 
         public override void ServerOnDrop(PlayerHand hand, Vector3 tossDirection, float force = 0f)
@@ -402,9 +378,7 @@ namespace CatCooks.Food
                 return;
             }
 
-            ctx.Hand.ServerDrop(Vector3.zero, 0f);
-            // Точка сама ставит ровно: дном вниз, на подставку, и фиксирует (большая тара — тоже).
-            if (!dock.ServerPlace(_self, out string failure))
+            if (!dock.PlaceFromHands(_self, this, ctx.Hand, out string failure))
             {
                 if (_log) Debug.LogWarning($"[Тара] «{name}»: {failure}", this);
             }
@@ -447,6 +421,8 @@ namespace CatCooks.Food
             Cookware from = TargetCookware();
             string why = null;
             if (from == null) why = "цель не тара";
+            else if (from.TryGetComponent(out PotLidSocket lid) && lid.HasLid) why = "сначала сними крышку";
+            else if (from.TryGetComponent(out PlovRiceRinser rinse) && rinse.BlocksScooping) why = "сначала слей воду через затвор";
             else if (from.HasCookedFries) why = "картофель фри вылавливается лопатой";
             else if (from.IsEmpty) why = $"«{from.name}» опустела";
             else if (_self.IsFull) why = null;
@@ -458,7 +434,7 @@ namespace CatCooks.Food
                 if (_log && Time.time >= _scoopWhyAt) { _scoopWhyAt = Time.time + 2f; Debug.Log($"[Ведро] «{name}»: не черпаю — {why}", this); }
                 return;
             }
-            if (_self.IsFull) return;
+            if (_self.Def == null || _self.IsFull) return;
 
             float rate = Mathf.Max(_scoopRate, (_self.Def != null ? _self.Def.Capacity : 30) / _scoopTime);
             _scoopAcc += dt * rate;
@@ -470,11 +446,11 @@ namespace CatCooks.Food
                 int added = _self.ServerAddContent(product, state, 1, cook, false);
                 if (added < 1)
                 {
-                    from.ServerAddContent(product, state, 1, cook, false);
-                    foreach (BagEntry c in _carriedTmp) from.ServerAddContent(c.Product, c.State, c.Count, c.Cook, false);
+                    from.ServerAddPinch(product, state, 1, cook, false);
+                    foreach (BagEntry c in _carriedTmp) from.ServerAddPinch(c.Product, c.State, c.Count, c.Cook, false);
                     break;
                 }
-                foreach (BagEntry c in _carriedTmp) _self.ServerAddContent(c.Product, c.State, c.Count, c.Cook, false);   // v23.27: сахар — вместе с молоком
+                foreach (BagEntry c in _carriedTmp) _self.ServerAddPinch(c.Product, c.State, c.Count, c.Cook, false);   // v23.27: сахар — вместе с молоком
                 _scoopedTotal++;
                 _scoopFrom = from.name;
                 from.ServerAgitate(0.6f);

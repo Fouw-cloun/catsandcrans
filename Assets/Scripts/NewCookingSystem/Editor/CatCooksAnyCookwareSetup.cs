@@ -29,7 +29,7 @@ namespace CatCooks.Food
     /// </summary>
     public static class CatCooksAnyCookwareSetup
     {
-        [MenuItem("CatCooks/Еда/Тара: принимать ВСЁ (выдели тару)", priority = 15)]
+        [MenuItem("CatCooks/Архив/Массовые изменения/Тара: принимать ВСЁ (выдели тару)", priority = 15)]
         public static void SetupSelected()
         {
             var list = new List<Cookware>();
@@ -43,7 +43,7 @@ namespace CatCooks.Food
             Run(list, "Тара — принимать всё");
         }
 
-        [MenuItem("CatCooks/Еда/Тара: принимать ВСЁ — вся тара в сцене", priority = 16)]
+        [MenuItem("CatCooks/Архив/Массовые изменения/Тара: принимать ВСЁ — вся тара в сцене", priority = 16)]
         public static void SetupAll()
         {
             var list = new List<Cookware>();

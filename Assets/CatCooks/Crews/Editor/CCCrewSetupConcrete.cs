@@ -9,7 +9,7 @@ namespace CatCooks.Crews.Editor
     /// <summary>v150. Меню 14: бригада бетонщиков у бетононасоса.</summary>
     public static partial class CCCrewSetup
     {
-        [MenuItem("CatCooks/Бригады/14. Бетонщики (у бетононасоса)", priority = 14)]
+        [MenuItem("CatCooks/Стройка/Специалисты/14. Бетонщики (у бетононасоса)", priority = 14)]
         public static void AddConcreteCrew()
         {
             if (!TeamMenuGuard()) return;

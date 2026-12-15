@@ -15,7 +15,7 @@ namespace CatCooks.Food
     {
         const string Title = "Смесь для мороженого";
 
-        [MenuItem("CatCooks/Еда/Создать «Смесь для мороженого»", priority = 40)]
+        [MenuItem("CatCooks/Архив/Первичная настройка/Создать «Смесь для мороженого»", priority = 40)]
         public static void Create()
         {
             var log = new System.Text.StringBuilder();

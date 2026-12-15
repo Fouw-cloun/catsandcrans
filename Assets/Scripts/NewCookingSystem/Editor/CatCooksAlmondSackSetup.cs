@@ -21,7 +21,7 @@ namespace CatCooks.Food
     {
         private static readonly Color Almond = new Color(0.93f, 0.84f, 0.66f, 1f);
 
-        [MenuItem("CatCooks/Макарон/3б. Мешок миндальной муки в сцену", priority = 123)]
+        [MenuItem("CatCooks/Блюда/Выпечка и сладкое/Макарон/3б. Мешок миндальной муки в сцену", priority = 123)]
         public static void Make()
         {
             var log = new StringBuilder();

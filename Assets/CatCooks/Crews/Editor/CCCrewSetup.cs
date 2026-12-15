@@ -26,7 +26,7 @@ namespace CatCooks.Crews.Editor
     {
         private const string GhostPath = "Assets/CatCooks/Crews/Resources/CatCooksCrew/CrewGhost.mat";
 
-        [MenuItem("CatCooks/Бригады/1. Стройка у выбранного дома", priority = 1)]
+        [MenuItem("CatCooks/Стройка/Бригады/1. Стройка у выбранного дома", priority = 1)]
         public static void Build()
         {
             if (EditorApplication.isPlayingOrWillChangePlaymode) { Debug.LogError("[Бригады] выйди из Play"); return; }
@@ -108,7 +108,7 @@ namespace CatCooks.Crews.Editor
             }
         }
 
-        [MenuItem("CatCooks/Бригады/2. Раздать сетевые id (после правок)", priority = 2)]
+        [MenuItem("CatCooks/Стройка/Бригады/2. Раздать сетевые id (после правок)", priority = 2)]
         public static void FixIdsMenu()
         {
             var log = new StringBuilder("БРИГАДЫ → сетевые id\n");
@@ -122,7 +122,7 @@ namespace CatCooks.Crews.Editor
             Debug.Log(log.Append("Сохрани сцену.").ToString());
         }
 
-        [MenuItem("CatCooks/Бригады/3. Добавить кота в бригаду выбранного прораба", priority = 3)]
+        [MenuItem("CatCooks/Стройка/Бригады/3. Добавить кота в бригаду выбранного прораба", priority = 3)]
         public static void AddCat()
         {
             CCCrewBoss boss = Selection.activeGameObject != null ? Selection.activeGameObject.GetComponentInParent<CCCrewBoss>() : null;
@@ -142,7 +142,7 @@ namespace CatCooks.Crews.Editor
             Debug.Log("[Бригады] кот добавлен в «" + b.Name + "». " + log, boss);
         }
 
-        [MenuItem("CatCooks/Бригады/4. Починить: стройку на крышу + материал котов", priority = 4)]
+        [MenuItem("CatCooks/Стройка/Бригады/4. Починить: стройку на крышу + материал котов", priority = 4)]
         public static void FixPlacement()
         {
             if (EditorApplication.isPlayingOrWillChangePlaymode) { Debug.LogError("[Бригады] выйди из Play"); return; }
@@ -256,7 +256,7 @@ namespace CatCooks.Crews.Editor
         /// поддоны на земле (роль Ground, пополняются сами), площадка на крыше (5 штабелей, роль Delivery — носильщики разносят),
         /// кот-стропальщик внизу и кот-приёмщик наверху. Центральный «Склад доставки» перестаёт пополняться сам — материал теперь везут краны.
         /// </summary>
-        [MenuItem("CatCooks/Бригады/5. Краны бригад по углам дома", priority = 5)]
+        [MenuItem("CatCooks/Стройка/Бригады/5. Краны бригад по углам дома", priority = 5)]
         public static void BuildCranes()
         {
             if (EditorApplication.isPlayingOrWillChangePlaymode) { Debug.LogError("[Бригады] выйди из Play"); return; }
@@ -385,7 +385,7 @@ namespace CatCooks.Crews.Editor
         /// площадка на крыше в зоне стрелы, поддоны на земле снаружи, стропальщик внизу и приёмщик наверху — по одному на кран.
         /// Старые краны из блоков (меню 5) убираются вместе с их площадками, поддонами и котами.
         /// </summary>
-        [MenuItem("CatCooks/Бригады/6. Краны бригад из выделенных моделей", priority = 6)]
+        [MenuItem("CatCooks/Стройка/Бригады/6. Краны бригад из выделенных моделей", priority = 6)]
         public static void CranesFromModels()
         {
             if (EditorApplication.isPlayingOrWillChangePlaymode) { Debug.LogError("[Бригады] выйди из Play"); return; }
@@ -722,7 +722,7 @@ namespace CatCooks.Crews.Editor
         /// (строители бегают сюда), поддоны — на уровень дороги за фундаментом, стропальщик — рядом с ними.
         /// Центральные «Склады у дома» и «Склад доставки» убираются; носильщики становятся строителями (детали теперь большие — нужны руки).
         /// </summary>
-        [MenuItem("CatCooks/Бригады/7. Склады деталей у кранов (убрать центральные)", priority = 7)]
+        [MenuItem("CatCooks/Стройка/Бригады/7. Склады деталей у кранов (убрать центральные)", priority = 7)]
         public static void DepotsAtCranes()
         {
             if (EditorApplication.isPlayingOrWillChangePlaymode) { Debug.LogError("[Бригады] выйди из Play"); return; }

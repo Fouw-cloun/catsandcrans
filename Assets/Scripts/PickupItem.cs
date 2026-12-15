@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using FishNet.Object;
 using FishNet.Object.Synchronizing;
 using UnityEngine;
+using CatCooks.Food;
 
 /// <summary>
 /// ПРОСТОЙ ПРЕДМЕТ. Берётся в руку, носится, бросается — и всё.
@@ -58,6 +59,7 @@ public class PickupItem : InteractableItem
     /// только на сервере.</summary>
     private readonly SyncVar<NetworkObject> _holder = new(null);
 
+    private Cookware _tray;
     private Collider[] _solid;
     private static PhysicsMaterial _grip;
 
@@ -68,6 +70,9 @@ public class PickupItem : InteractableItem
         base.Awake();
         if (_preserveDisabledColliders && _col != null && !_col.enabled) _col = null;
         CacheSolidColliders();
+        if (GetType() == typeof(PickupItem) && TryGetComponent(out Cookware vessel) &&
+            (vessel.IsBankaTray || CoffeePrep.IsPot(vessel) || (vessel.Def != null && vessel.Def.name == "Cookware_ConcreteJar")))
+            _tray = vessel;
     }
 
     public override void OnStartNetwork()
@@ -85,8 +90,32 @@ public class PickupItem : InteractableItem
 
     public override void ServerOnPickup(PlayerHand hand)
     {
+        if (_rb != null && TryGetComponent(out Cookware vessel))
+            foreach (CookwareDock dock in FindObjectsByType<CookwareDock>(FindObjectsSortMode.None))
+                if (dock.HasCraneClaim(_rb)) dock.ReleaseForPickup(vessel, _rb);
+        if(TryGetComponent<CatCooks.Food.CoffeeBrew>(out var coffee))coffee.Detach(true);
         base.ServerOnPickup(hand);
         _holder.Value = hand.NetworkObject;
+    }
+
+    public override void ServerPrimaryUse(UseContext ctx)
+    {
+        if (_tray == null) { base.ServerPrimaryUse(ctx); return; }
+        if (ctx.Hand == null || ctx.Hand.HeldItem != this) return;
+        CookwareDock best = null;
+        float score = float.PositiveInfinity;
+        foreach (CookwareDock dock in FindObjectsByType<CookwareDock>(FindObjectsSortMode.None))
+        {
+            if (dock.gameObject.scene != gameObject.scene || !dock.CanSeatFromHands(_tray)) continue;
+            Vector3 delta = dock.transform.position - ctx.Origin;
+            float distance = delta.magnitude;
+            float facing = Vector3.Dot(delta.normalized, ctx.Direction.normalized);
+            if (distance > 4.9f || facing < .55f) continue;
+            float rank = distance * (1.1f - facing);
+            if (rank < score) { best = dock; score = rank; }
+        }
+        if (best != null && !best.PlaceFromHands(_tray, this, ctx.Hand, out string reason))
+            Debug.LogWarning($"[Корыто] {reason}", this);
     }
 
     public override void ServerOnDrop(PlayerHand hand, Vector3 tossDirection, float force = 0f)
@@ -108,6 +137,8 @@ public class PickupItem : InteractableItem
     {
         Vector3 pos = handAnchor.position + handAnchor.rotation * _holdPositionOffset;
         Quaternion rot = handAnchor.rotation * Quaternion.Euler(_holdEulerOffset);
+        if (_tray != null && _tray.HasUprightPose)
+            rot = Quaternion.Euler(0f, handAnchor.eulerAngles.y, 0f) * _tray.UprightRotation;
         transform.SetPositionAndRotation(pos, rot);
     }
 

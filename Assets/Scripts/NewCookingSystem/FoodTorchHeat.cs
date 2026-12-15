@@ -106,6 +106,11 @@ namespace CatCooks.Food
                     FoodPiece p = c.attachedRigidbody != null ? c.attachedRigidbody.GetComponent<FoodPiece>() : null;
                     if (p == null) p = c.GetComponentInParent<FoodPiece>();
                     if (p == null || p.IsConsumed || _now.Contains(p)) continue;
+                    if(p.TryGetComponent<ChashuPiece>(out var roast) && roast.Pork)
+                    {
+                        if(server && _now.Add(p))roast.Heat(a,d,dt);
+                        continue;
+                    }
                     if (OwnTorch(p)) continue;
                     if (!p.CanApplyNow(FoodProcess.Torch))
                     {

@@ -15,7 +15,7 @@ public static class CCRatSetup
 {
     private const string Folder = "Assets/CatCooks/Mobs";
 
-    [MenuItem("CatCooks/Мобы/Крыса: поставить на стройку (перед камерой сцены)")]
+    [MenuItem("CatCooks/Игра/Персонажи/Крыса: поставить на стройку (перед камерой сцены)")]
     private static void Make()
     {
         if (EditorApplication.isPlaying) { EditorUtility.DisplayDialog("Крыса", "Выйди из Play Mode.", "Ок"); return; }

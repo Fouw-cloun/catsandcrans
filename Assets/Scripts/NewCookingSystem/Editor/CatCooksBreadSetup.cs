@@ -26,7 +26,7 @@ namespace CatCooks.Food
         const string Flour = "Мука пшеничная", Yeast = "Дрожжи", Salt = "Соль", Water = "Вода",
                      Dough = "Тесто дрожжевое", Baguette = "Багет", Loaf = "Буханка", Bun = "Булка";
 
-        [MenuItem("CatCooks/Хлеб/1. Создать продукты, рецепт и материалы", priority = 80)]
+        [MenuItem("CatCooks/Блюда/Выпечка и сладкое/Хлеб/1. Создать продукты, рецепт и материалы", priority = 80)]
         public static void CreateAll()
         {
             var log = new StringBuilder();
@@ -89,7 +89,7 @@ namespace CatCooks.Food
             EditorUtility.DisplayDialog("Хлеб", log.ToString(), "Ок");
         }
 
-        [MenuItem("CatCooks/Хлеб/2. Добавить тесто в выделенную тару (бетономешалка)", priority = 81)]
+        [MenuItem("CatCooks/Блюда/Выпечка и сладкое/Хлеб/2. Добавить тесто в выделенную тару (бетономешалка)", priority = 81)]
         public static void AddDoughLook()
         {
             var log = new StringBuilder();
@@ -122,7 +122,7 @@ namespace CatCooks.Food
             EditorUtility.DisplayDialog("Хлеб", log.ToString(), "Ок");
         }
 
-        [MenuItem("CatCooks/Хлеб/4. Настроить выделенные", priority = 83)]
+        [MenuItem("CatCooks/Блюда/Выпечка и сладкое/Хлеб/4. Настроить выделенные", priority = 83)]
         public static void SetupSelected()
         {
             var log = new StringBuilder();
@@ -210,7 +210,7 @@ namespace CatCooks.Food
             EditorUtility.DisplayDialog("Хлеб", log.ToString(), "Ок");
         }
 
-        [MenuItem("CatCooks/Хлеб/3. Проверить хлеб", priority = 82)]
+        [MenuItem("CatCooks/Блюда/Выпечка и сладкое/Хлеб/3. Проверить хлеб", priority = 82)]
         public static void Check()
         {
             var sb = new StringBuilder();

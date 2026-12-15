@@ -34,7 +34,7 @@ namespace CatCooks.Food.SupplyEditor
         const int PortionsPerHandful = 5;
         const float Size = 5f;                                            // v25.1: горсть в 5 раз крупнее (игра с гигантизмом)
 
-        [MenuItem("CatCooks/Доставка/5. Клюква: модель, префаб, в базу и каталог", priority = 5)]
+        [MenuItem("CatCooks/Кухня/Доставка/5. Клюква: модель, префаб, в базу и каталог", priority = 5)]
         public static void Build()
         {
             var log = new StringBuilder("ДОСТАВКА → 5. Клюква\n");

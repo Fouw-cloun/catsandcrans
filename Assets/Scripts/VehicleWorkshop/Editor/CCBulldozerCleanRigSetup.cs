@@ -11,7 +11,7 @@ public static class CCBulldozerCleanRigSetup
     private const float Mass = 4200f;
     private const float Sag = .15f;
 
-    [MenuItem("CatCooks/Vehicle Workshop/02F Create clean bulldozer")]
+    [MenuItem("CatCooks/Техника/Бульдозер/02F Create clean bulldozer")]
     public static void Create()
     {
         if (EditorApplication.isPlaying) throw new InvalidOperationException("Выйди из Play Mode.");

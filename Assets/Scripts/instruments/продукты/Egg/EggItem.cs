@@ -92,6 +92,23 @@ namespace CatCooks.Food.Tools
             _canPickup = true;
         }
 
+        public override void ServerPrimaryUse(UseContext ctx)
+        {
+            if(_cracked.Value || !ctx.Hand || ctx.Hand.HeldItem!=this)return;
+            if(RamenPrep.Active && (ctx.Origin-ctx.Hand.transform.position).sqrMagnitude<=16)
+            {
+                var pot=FiloFinish.Aim(new Ray(ctx.Origin,ctx.Direction),5,transform,ctx.Hand.transform,out _);
+                if(pot && (pot.RamenWater || pot.HasRamenBatch))
+                {
+                    if(!pot.StartRamenPortion(true))return;
+                    _cracked.Value=true;
+                    ctx.Hand.ServerDrop(Vector3.zero);
+                    ServerRemove();
+                    return;
+                }
+            }
+            base.ServerPrimaryUse(ctx);
+        }
         private bool _sizeNoted;
 
         private void Update()
@@ -151,6 +168,7 @@ namespace CatCooks.Food.Tools
         {
             if (!base.IsOwner || _cracked.Value || _sent || _reaching || _aimCw == null) return;
             string t = $"ПКМ — разбить яйцо в «{(_aimCw.Def != null ? _aimCw.Def.Title : _aimCw.name)}»";
+            if(_aimCw.RamenWater)t="ЛКМ — варить целиком · ПКМ — разбить";
             var st = new GUIStyle(GUI.skin.box) { fontSize = 14 };
             Vector2 size = st.CalcSize(new GUIContent(t));
             GUI.Box(new Rect(Screen.width * 0.5f - size.x * 0.5f - 6f, Screen.height * 0.5f + 34f, size.x + 12f, 24f), t, st);

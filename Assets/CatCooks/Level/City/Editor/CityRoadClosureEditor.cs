@@ -34,7 +34,7 @@ namespace CatCooks.Level
             if (!EditorApplication.isPlaying && c.gameObject.scene.IsValid()) UnityEditor.SceneManagement.EditorSceneManager.MarkSceneDirty(c.gameObject.scene);
         }
 
-        [MenuItem("CatCooks/Застройка/Город: перекрёсток под кран (конусы, знаки, разворот машин)", priority = 980)]
+        [MenuItem("CatCooks/Мир/Город/Город: перекрёсток под кран (конусы, знаки, разворот машин)", priority = 980)]
         private static void Create()
         {
             CityBlockGenerator g = Object.FindFirstObjectByType<CityBlockGenerator>();

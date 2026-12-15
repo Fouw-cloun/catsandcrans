@@ -253,6 +253,10 @@ namespace CatCooks.Food
         public override void OnStartServer()
         {
             base.OnStartServer();
+            _chashu=null;
+            if(_cw){_cw.ChashuStatus=0;_cw.ChashuBoiling.Value=false;_cw.ChashuGarlic.Value=0;}
+            _ramen=null;
+            if(_cw!=null)_cw.Ramen=0;
             _t = _ambientC;
             _lastTotal = _cw != null ? _cw.TotalCount : 0;
         }
@@ -267,10 +271,20 @@ namespace CatCooks.Food
 
         // ───────────────────────── СЕРВЕР ─────────────────────────
 
+        Chashu.Pan _chashu;
+        Tonkotsu.Batch _ramen;
+        private float _glazeTime;
+        private int _glazeTotal;
+
         private void ServerTick(float dt)
         {
             if (_cw == null || dt <= 0f) return;
 
+            if(TryGetComponent<CoffeeBrew>(out var brew) && brew.ControlsHeat)
+            {
+                _t=brew.Heat;_tempNet.Value=(byte)Mathf.RoundToInt(_t);_lastTotal=_cw.TotalCount;
+                ServerBoiling=false;FireC=0;return;
+            }
             float fire = _cw.ExternalTemperatureC;
             if (fire <= 0f && _cw.HeatOn) fire = _stoveC;
             bool onFire = fire > _ambientC + 1f;
@@ -289,6 +303,8 @@ namespace CatCooks.Food
             _lastTotal = total;
 
             float target = onFire ? fire : _ambientC;
+            if(_cw.PastaStirUntil>Time.time && RamenPrep.Sauce(_cw))target=Mathf.Min(target,89);
+            if(_cw.PastaCloud.Value>0 && (total==0 || !Tonkotsu.Get || _cw.CountOf(Tonkotsu.Get.Water.Id)!=total))_cw.PastaCloud.Value=0;
             float mass = 1f + total / _portionsPerMass;
             float k = (target > _t ? _heatSpeed * _heatBoost : _coolSpeed) / mass;
             bool flat = IsPan;
@@ -308,6 +324,67 @@ namespace CatCooks.Food
 
             byte b = (byte)Mathf.Clamp(Mathf.RoundToInt(_t), 0, 255);
             if (b != _tempNet.Value) _tempNet.Value = b;
+
+            if(flat && _cw.HasLoosePieces)
+                foreach(var piece in _cw.Loose)
+                    if(piece && piece.TryGetComponent<WellingtonBeef>(out var fillet))
+                        fillet.Pan(_cw,_t,onFire,dt);
+
+            if(CoffeePrep.Owns(_cw) || AsianPrep.Owns(_cw) || RamenPrep.Sauce(_cw))
+            {
+                ServerBoiling=onFire && liquid>0 && _t>=boilAt-.5f;
+                return;
+            }
+            if(_cw.TryGetComponent<CodOilPan>(out _) && Chashu.Get)
+            {
+                _chashu ??= new Chashu.Pan();
+                bool bubbling=onFire && liquid>0 && _t>=boilAt-.5f;
+                bool active=_chashu.Tick(_cw,_t,onFire,bubbling,dt,out int chashuStep);
+                _cw.ChashuStatus=chashuStep;
+                bool boilingChashu=active && bubbling;
+                if(_cw.ChashuBoiling.Value!=boilingChashu)_cw.ChashuBoiling.Value=boilingChashu;
+                if(active)
+                {
+                    ServerBoiling=bubbling;
+                    if(bubbling)_cw.ServerAgitate(.28f);
+                    return;
+                }
+            }
+            if(_cw.TryGetComponent<CookwareSoupFloat>(out _))
+            {
+                _ramen ??= new Tonkotsu.Batch();
+                bool hot=onFire && liquid>0 && _t>=boilAt-.5f;
+                bool cooking=_ramen.Tick(_cw,hot,dt,out int progress);
+                _cw.Ramen=progress;
+                if(cooking || (_cw.ViewCount==1 && Tonkotsu.Liquid(_cw.GetView(0).Product)))
+                {
+                    ServerBoiling=hot;
+                    if(hot)_cw.ServerAgitate(.42f);
+                    _glazeTime=0;
+                    return;
+                }
+            }
+            // Keep the honey recipe ahead of the generic sherbet and caramel steps.
+            var glaze=new FiloFinish.Glaze();
+            bool honeyMix=glaze.Read(_cw);
+            if(!honeyMix || !glaze.Balanced || _t<75f || total!=_glazeTotal)_glazeTime=0;
+            _glazeTotal=total;
+            if(honeyMix && (glaze.Ready || glaze.Balanced))
+            {
+                ServerBoiling=!glaze.Ready && liquid>0 && onFire && _t>=boilAt-.5f;
+                if(!glaze.Ready && _t>=75f)
+                {
+                    _glazeTime+=dt;
+                    if(_glazeTime>=1.25f && glaze.Cook(_cw))
+                    {
+                        _glazeTime=0;
+                        _lastTotal=_cw.TotalCount;
+                        _countAt=-1f;
+                        ServerBoiling=false;
+                    }
+                }
+                return;
+            }
 
             bool waterBoil = liquid > 0 && onFire && _t >= boilAt - 0.5f;
             bool syrupBoil = liquid == 0 && syrup > 0 && _t >= _caramelFromC;     // карамель кипит с 160 °C, пока горячая
@@ -438,6 +515,7 @@ namespace CatCooks.Food
 
         private bool IsLiquid(ushort product, FoodState state, FoodDatabase db)
         {
+            if (state!=FoodState.Frozen && (AsianFinish.Brewed(product) || AsianPrep.IsSyrup(product) || PastaProfile.IsTare(product) || Chashu.Liquid(product)))return true;
             if (_lv != null && _lv.TryGetRole(product, out CookwareLiquidVisual.Role role))
                 return role == CookwareLiquidVisual.Role.Liquid || role == CookwareLiquidVisual.Role.TopLayer;
             return FoodHeapLook.IsLiquid(db != null ? db.Get(product) : null, state);

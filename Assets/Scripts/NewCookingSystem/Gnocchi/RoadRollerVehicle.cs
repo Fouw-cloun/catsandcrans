@@ -38,18 +38,11 @@ public class RoadRollerVehicle : WheeledVehicle, CatCooks.Food.IScoopReceiver, I
     [Tooltip("Насколько куча теста перед вальцом тормозит каток (0 — не тормозит, 0.8 — почти встаёт)")]
     [Range(0f, 0.9f)][SerializeField] private float _plowDrag = 0.6f;
 
-    [Header("Мука на вальцах (иначе тесто липнет)")]
+    [Header("Мука на вальцах (по желанию)")]
     [Tooltip("Мука за одну порцию мастерка на валец (1 = полностью)")]
     [Range(0.1f, 1f)][SerializeField] private float _flourPerPortion = 0.5f;
     [Tooltip("Расход муки на метр езды ПО тесту")]
     [SerializeField] private float _flourPerMeter = 0.05f;
-    [Tooltip("Сколько налипшего теста (литры) — и валец ЗАЛИП: каток встаёт, пока не порубишь шпателем")]
-    [SerializeField] private float _jamLiters = 60f;
-    [Tooltip("Залип: тесто держит валец «резинкой» — свободно на столько м, дальше тянет каток назад")]
-    [SerializeField] private float _tetherSlack = 0.35f;
-    [Tooltip("Сила резинки (ускорение на метр растяжки)")]
-    [SerializeField] private float _tetherPull = 9f;
-
     [Header("Вид от первого лица")]
     [Tooltip("Камера водителя ставится на высоту глаз игрока над сиденьем (берётся с камеры игрока при посадке)")]
     [SerializeField] private bool _firstPerson = true;
@@ -63,11 +56,7 @@ public class RoadRollerVehicle : WheeledVehicle, CatCooks.Food.IScoopReceiver, I
 
     private readonly SyncVar<float> _steerNet = new SyncVar<float>(0f);
     private readonly SyncVar<byte> _flourF = new SyncVar<byte>(0), _flourR = new SyncVar<byte>(0);   // 0..200
-    private readonly SyncVar<float> _wrapF = new SyncVar<float>(0f), _wrapR = new SyncVar<float>(0f); // м³ налипшего
-    private readonly SyncVar<Vector3> _anchorF = new SyncVar<Vector3>(Vector3.zero), _anchorR = new SyncVar<Vector3>(Vector3.zero); // где тесто схватило валец
-    private readonly DoughStrand[] _band = new DoughStrand[2];
     private readonly Transform[] _hit = new Transform[2], _sleeve = new Transform[2];
-    private readonly float[] _revAcc = new float[2];
     private Renderer[][] _drumRs = new Renderer[2][];
     private Color[][] _drumBase = new Color[2][];
     private MaterialPropertyBlock _mpb;
@@ -138,15 +127,12 @@ public class RoadRollerVehicle : WheeledVehicle, CatCooks.Food.IScoopReceiver, I
     }
 
     private SyncVar<byte> FlourVar(int d) => d == 0 ? _flourF : _flourR;
-    private SyncVar<float> WrapVar(int d) => d == 0 ? _wrapF : _wrapR;
-    private SyncVar<Vector3> AnchorVar(int d) => d == 0 ? _anchorF : _anchorR;
-    private float JamVol => Mathf.Max(0.001f, _jamLiters / 1000f);
     public float DrumFlour01(int d) => FlourVar(d).Value / 200f;
-    public float DrumStuck01(int d) => Mathf.Clamp01(WrapVar(d).Value / JamVol);
-    public bool DrumJammed(int d) => WrapVar(d).Value >= JamVol;
+    public float DrumStuck01(int d) => 0f;
+    public bool DrumJammed(int d) => false;
     private static string DrumName(int d) => d == 0 ? "передний валец" : "задний валец";
 
-    /// <summary>Валец проехал travel м ПО тесту: true — мука есть (тратим), false — голый, тесто липнет.</summary>
+    /// <summary>Валец проехал travel м ПО тесту: true — мука есть (тратим), false — валец чист.</summary>
     [Server]
     public bool ServerDrumFlour(int d, float travel)
     {
@@ -154,45 +140,7 @@ public class RoadRollerVehicle : WheeledVehicle, CatCooks.Food.IScoopReceiver, I
         if (c <= 0.001f) return false;
         float nc = Mathf.Max(0f, c - travel * _flourPerMeter);
         FlourVar(d).Value = (byte)Mathf.RoundToInt(nc * 200f);
-        if (nc <= 0.001f && _logRoller) Debug.Log($"[Каток] «{name}»: на {DrumName(d)}е кончилась мука — сейчас начнёт липнуть!", this);
         return true;
-    }
-
-    /// <summary>Тесто намоталось на валец (м³). Набралось Jam Liters — валец залип, каток стоит.</summary>
-    [Server]
-    public void ServerDrumStick(int d, float vol)
-    {
-        if (vol <= 0f) return;
-        bool was = DrumJammed(d), first = WrapVar(d).Value <= 1e-6f;
-        WrapVar(d).Value += vol;
-        if (!_logRoller) return;
-        if (first) Debug.Log($"[Каток] «{name}»: тесто ЛИПНЕТ к {DrumName(d)}у (нет муки) — его засасывает, пласт рвётся. Посыпь валец мукой (мастерком ПКМ по вальцу)", this);
-        if (!was && DrumJammed(d)) Debug.Log($"[Каток] «{name}»: {DrumName(d)} ЗАЛИП тестом ({WrapVar(d).Value * 1000f:0} л) — каток встал. Слезь и поруби налипшее шпателем (ЛКМ по вальцу), потом посыпь мукой", this);
-    }
-
-    /// <summary>Голый валец коснулся теста — сразу ЗАЛИП (налипло vol м³, минимум — на «залип»). Рубить шпателем.</summary>
-    [Server]
-    public void ServerDrumJam(int d, float vol)
-    {
-        if (DrumJammed(d)) { WrapVar(d).Value += vol; return; }
-        WrapVar(d).Value = Mathf.Max(JamVol, WrapVar(d).Value + vol);
-        if (DrumContact(d, out Vector3 g, out _)) AnchorVar(d).Value = g;
-        if (_logRoller) Debug.Log($"[Каток] «{name}»: {DrumName(d)} без муки — тесто схватило его, ЗАЛИП ({WrapVar(d).Value * 1000f:0} л). Слезь и поруби шпателем (ЛКМ по вальцу) ×3, потом посыпь мукой (мастерком ПКМ по вальцу)", this);
-    }
-
-    /// <summary>Налипшее понемногу шлёпается обратно буграми (раз в оборот вальца). Возвращает м³.</summary>
-    [Server]
-    public float ServerDrumShed(int d, float travel)
-    {
-        float w = WrapVar(d).Value;
-        if (w <= 1e-6f || DrumJammed(d)) { _revAcc[d] = 0f; return 0f; }
-        _revAcc[d] += travel;
-        float rev = 2f * Mathf.PI * Mathf.Max(0.05f, _drumRadius);
-        if (_revAcc[d] < rev) return 0f;
-        _revAcc[d] = 0f;
-        float v = w * 0.12f;
-        WrapVar(d).Value = w - v;
-        return v;
     }
 
     private int NearestDrum(Vector3 p, float maxR)
@@ -217,58 +165,22 @@ public class RoadRollerVehicle : WheeledVehicle, CatCooks.Food.IScoopReceiver, I
         why = null;
         int d = NearestDrum(point, _drumRadius * 2.2f);
         if (d < 0) { why = "кидай муку прямо на валец (передний или задний)"; return 0; }
-        if (!DoughStick.IsFlour(product)) { why = "на валец — только мука (чтобы тесто не липло)"; return 0; }
+        if (!DoughStick.IsFlour(product)) { why = "на валец можно нанести муку"; return 0; }
         if (DrumFlour01(d) >= 0.99f) { why = $"{DrumName(d)} уже в муке"; return 0; }
         float c = Mathf.Min(1f, DrumFlour01(d) + _flourPerPortion);
         FlourVar(d).Value = (byte)Mathf.RoundToInt(c * 200f);
         RpcDust(_hit[d] != null ? _hit[d].position : point, 1.2f);
-        if (_logRoller) Debug.Log($"[Каток] «{name}»: {DrumName(d)} посыпан мукой — {c * 100f:0}%" + (WrapVar(d).Value > 1e-6f ? " (налипшее мука не снимает — поруби шпателем)" : ""), this);
+        if (_logRoller) Debug.Log($"[Каток] «{name}»: {DrumName(d)} посыпан мукой — {c * 100f:0}%", this);
         return 1;
     }
 
-    /// <summary>Шпатель (ЛКМ) по вальцу — рубит налипшее тесто: за удар отваливается кусок. 3 удара — залипший валец свободен.</summary>
+    // Rollers never store dough. Scraping cannot add volume to a sheet.
     public bool ServerSpatulaHit(Vector3 point, Vector3 dir, out string why)
     {
-        why = null;
-        int d = SpatulaDrum(point, out float dist);
-        if (d < 0 || dist > _drumRadius * 2.5f) { why = "руби по вальцу или по тесту, что его держит"; return false; }
-        float w = WrapVar(d).Value;
-        if (w <= 1e-6f) { why = $"на {DrumName(d)}е ничего не налипло"; return false; }
-        bool jam = DrumJammed(d);
-        float v = Mathf.Min(w, Mathf.Max(w * 0.4f, JamVol * 0.34f));
-        if (w - v < JamVol * 0.03f) v = w;
-        WrapVar(d).Value = w - v;
-        bool onDough = false;
-        if (DrumContact(d, out Vector3 g, out _))
-            foreach (CatCooks.Food.DoughSheet ds in CatCooks.Food.DoughSheet.All) if (ds != null && ds.ServerDropLump(g, v)) { onDough = true; break; }
-        RpcDust(_hit[d] != null ? _hit[d].position : point, 0.8f);
-        if (_logRoller)
-            Debug.Log($"[Каток] «{name}»: шпателем срубили с {DrumName(d)}а {v * 1000f:0} л ({(onDough ? "шлёпнулось на тесто бугром" : "упало на пол — в мусор")}), осталось {WrapVar(d).Value * 1000f:0} л" +
-                      (jam && !DrumJammed(d) ? " — валец СВОБОДЕН, посыпь мукой" : ""), this);
-        return true;
+        why = "Валец чист";
+        return false;
     }
-
-    /// <summary>Ближе всего к точке: залипший валец или тяж теста от него к месту, где схватило.</summary>
-    private int SpatulaDrum(Vector3 p, out float dist)
-    {
-        int best = -1; dist = float.MaxValue;
-        for (int d = 0; d < 2; d++)
-        {
-            if (WrapVar(d).Value <= 1e-6f) continue;
-            Transform h = _hit[d] != null ? _hit[d] : d == 0 ? _frontDrum : _rearDrum;
-            if (h == null) continue;
-            float dd = Mathf.Max(0f, (p - h.position).magnitude - _drumRadius);
-            if (DrumJammed(d) && DrumContact(d, out Vector3 g, out _)) dd = Mathf.Min(dd, DoughStick.SegDist(p, AnchorVar(d).Value, g));
-            if (dd < dist) { dist = dd; best = d; }
-        }
-        return best;
-    }
-
-    public float SpatulaDistance(Vector3 point)
-    {
-        int d = SpatulaDrum(point, out float dist);
-        return d < 0 ? float.MaxValue : dist;
-    }
+    public float SpatulaDistance(Vector3 point) => float.MaxValue;
 
     [ObserversRpc]
     private void RpcDust(Vector3 at, float k)
@@ -276,9 +188,8 @@ public class RoadRollerVehicle : WheeledVehicle, CatCooks.Food.IScoopReceiver, I
         CatCooks.Food.CCRuntimeParticles.Burst(at, Vector3.up, DoughStick.FlourColor, new Color(0.9f, 0.88f, 0.82f), Mathf.RoundToInt(18 * k), CatCooks.Food.CCRuntimeParticles.Look.Dust.Scaled(2f));
     }
 
-    private void OnEnable() { if (!All.Contains(this)) All.Add(this); if (!DoughStick.Spatulable.Contains(this)) DoughStick.Spatulable.Add(this); }
-    private void OnDisable() { All.Remove(this); DoughStick.Spatulable.Remove(this); }
-    private void OnDestroy() { for (int d = 0; d < 2; d++) _band[d]?.Destroy(); }
+    private void OnEnable() { if (!All.Contains(this)) All.Add(this);  }
+    private void OnDisable() { All.Remove(this);  }
 
     public override void OnStartServer()
     {
@@ -295,28 +206,8 @@ public class RoadRollerVehicle : WheeledVehicle, CatCooks.Food.IScoopReceiver, I
         if (_body == null) return;
         Vector3 v = _body.linearVelocity;
         Vector3 h = new Vector3(v.x, 0f, v.z);
-        float stuck = Mathf.Max(DrumStuck01(0), DrumStuck01(1));
-        float limit = _maxSpeed * (1f - PlowLoad01(h) * _plowDrag) * (1f - 0.5f * stuck);
+        float limit = _maxSpeed * (1f - PlowLoad01(h) * _plowDrag);
         if (h.magnitude > limit) _body.linearVelocity = h.normalized * limit + Vector3.up * v.y;
-        Tether();
-    }
-
-    /// <summary>Залипший валец держит тесто «резинкой»: ехать можно, но чем дальше от места, где схватило, тем сильнее тянет назад.</summary>
-    private void Tether()
-    {
-        for (int d = 0; d < 2; d++)
-        {
-            if (!DrumJammed(d) || !DrumContact(d, out Vector3 g, out _)) continue;
-            Vector3 to = AnchorVar(d).Value - g; to.y = 0f;
-            float dist = to.magnitude;
-            if (dist <= _tetherSlack) continue;
-            Vector3 dir = to / dist;
-            Transform drum = d == 0 ? _frontDrum : _rearDrum;
-            Vector3 at = drum != null ? drum.position : g;
-            float away = -Vector3.Dot(_body.GetPointVelocity(at), dir);                       // скорость «от якоря»
-            float acc = (dist - _tetherSlack) * _tetherPull * (dist > _tetherSlack * 6f ? 2.5f : 1f) + Mathf.Max(0f, away) * 2f;
-            _body.AddForceAtPosition(dir * acc * _body.mass * 0.5f, at, ForceMode.Force);
-        }
     }
 
     private float _loadLogAt;
@@ -515,17 +406,6 @@ public class RoadRollerVehicle : WheeledVehicle, CatCooks.Food.IScoopReceiver, I
         {
             if (_drumRs[d] != null) DoughStick.Tint(_drumRs[d], _drumBase[d], DrumFlour01(d), _mpb);
             if (_sleeve[d] != null) _sleeve[d].gameObject.SetActive(false);
-            // тяж теста от места, где схватило, к вальцу — как у кувалды (рукава на вальце нет)
-            Transform drum = _hit[d] != null ? _hit[d] : d == 0 ? _frontDrum : _rearDrum;
-            if (DrumJammed(d) && drum != null)
-            {
-                if (_band[d] == null) _band[d] = new DoughStrand("DoughStrand_" + name + "_" + d);
-                Vector3 a = AnchorVar(d).Value, c = drum.position;
-                Vector3 toA = a - c; toA = Vector3.ProjectOnPlane(toA, transform.right);       // в плоскости вальца
-                Vector3 b = c + (toA.sqrMagnitude > 1e-6f ? toA.normalized : Vector3.down) * (_drumRadius * 0.97f);
-                _band[d].Set(a, b, 0.08f, 0.25f, 1.3f, transform.right);
-            }
-            else _band[d]?.Hide();
         }
         // пыль муки из-под вальца, когда он в муке и едет по тесту
         if (Time.time < _puffAt || _body == null || _body.linearVelocity.sqrMagnitude < 0.04f) return;
@@ -560,9 +440,7 @@ public class RoadRollerVehicle : WheeledVehicle, CatCooks.Food.IScoopReceiver, I
     private string DrumHud(int d)
     {
         string n = d == 0 ? "перед" : "зад";
-        if (DrumJammed(d)) return $"<color=#FF5A3A>{n}: ЗАЛИП — слезь, поруби шпателем</color>";
-        if (DrumStuck01(d) > 0.001f) return $"<color=#FF8A5A>{n}: липнет тесто {DrumStuck01(d) * 100f:0}%</color>";
-        if (DrumFlour01(d) <= 0.001f) return $"<color=#FFB060>{n}: без муки (кинь муку мастерком)</color>";
+        if (DrumFlour01(d) <= 0.001f) return $"{n}: свободен";
         return $"{n}: мука {DrumFlour01(d) * 100f:0}%";
     }
 

@@ -120,7 +120,7 @@ namespace CatCooks.Food.EditorTools
         private bool _fUnits = true, _fScoops = true, _fCookware = true, _fRecipes = true;
         private bool _scanned;
 
-        [MenuItem(MenuPath, priority = 300)]
+        [MenuItem("CatCooks/Кухня/Меры/Новые меры: тара, мастерки, рецепты…", priority = 300)]
         private static void Open()
         {
             CatCooksMeasuresWindow w = GetWindow<CatCooksMeasuresWindow>("Новые меры");

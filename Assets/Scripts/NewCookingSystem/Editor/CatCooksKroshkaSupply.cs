@@ -39,7 +39,7 @@ namespace CatCooks.Food
         private const int Base = 40;
         private const int Reserve = 10;
 
-        [MenuItem("CatCooks/Крошка-картошка/1. Доставка: картофель, сливки (на масло), сыр, соль, укроп — гарнир к шашлыку", priority = 360)]
+        [MenuItem("CatCooks/Блюда/Основные/Крошка-картошка/1. Доставка: картофель, сливки (на масло), сыр, соль, укроп — гарнир к шашлыку", priority = 360)]
         public static void MakeSupply()
         {
             var log = new StringBuilder("КРОШКА-КАРТОШКА → 1. Доставка\n");

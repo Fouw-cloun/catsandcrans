@@ -10,7 +10,7 @@ public static class CCBulldozerTrackRepair
     private const string ModelPath = W.Models + "Bulldozer_TrackBelts.fbx";
     private const string Group = "WorkshopBelts";
 
-    [MenuItem("CatCooks/Vehicle Workshop/02D Repair bulldozer tracks and suspension")]
+    [MenuItem("CatCooks/Техника/Бульдозер/02D Repair bulldozer tracks and suspension")]
     public static void Install()
     {
         var selection = W.Selected();

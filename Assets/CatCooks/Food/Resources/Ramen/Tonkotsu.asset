@@ -1,0 +1,23 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 2c5d55edbe2741738bf479a3037e77e8, type: 3}
+  m_Name: Tonkotsu
+  m_EditorClassIdentifier: Assembly-CSharp::CatCooks.Food.Tonkotsu
+  Pork: {fileID: 11400000, guid: 6eaf954b6c570f8498852cca74690764, type: 2}
+  Bones: {fileID: 11400000, guid: dc64d364d986e4149ac079ae343182ee, type: 2}
+  Ginger: {fileID: 11400000, guid: b3b935bd52883b6438908380314db578, type: 2}
+  Onion: {fileID: 11400000, guid: 507aa0effe0ea4545af40432ea46cd28, type: 2}
+  Garlic: {fileID: 11400000, guid: a1743821896a2cc46a0a7af1b11bef21, type: 2}
+  Clove: {fileID: 11400000, guid: c02991b7fe2f9da4d82ada248681086e, type: 2}
+  Water: {fileID: 11400000, guid: 6b6c5084bdb55ae4ca6130c1dc6c0e21, type: 2}
+  Broth: {fileID: 11400000, guid: 03c1a4d0fd76b8148a3be3be2dbfc921, type: 2}
+  Surface: {fileID: 2100000, guid: b2b630f7dd5cb664d9b3a61e62b29a3d, type: 2}

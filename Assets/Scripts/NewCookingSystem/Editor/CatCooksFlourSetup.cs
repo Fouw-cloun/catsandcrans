@@ -18,7 +18,7 @@ namespace CatCooks.Food.EditorTools
         const string FlourPath = Dir + "/Substance_Flour.asset";
         const string FlourMatPath = Dir + "/Substance_Flour.mat";
 
-        [MenuItem("CatCooks/Вещества/3. Мука: кучка-пудра + мешки как у сахара", priority = 92)]
+        [MenuItem("CatCooks/Кухня/Вещества/3. Мука: кучка-пудра + мешки как у сахара", priority = 92)]
         public static void Run()
         {
             var log = new StringBuilder("[Мука] настройка:\n");

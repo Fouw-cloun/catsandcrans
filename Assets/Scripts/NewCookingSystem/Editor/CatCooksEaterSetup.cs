@@ -16,7 +16,7 @@ namespace CatCooks.Food
             "DEF-upper_arm.L", "DEF-upper_arm.R", "DEF-forearm.L", "DEF-forearm.R", "DEF-tail", "gamerig"
         };
 
-        [MenuItem("CatCooks/Коты-едоки/1. Сделать кота-едока (выдели модель кота в сцене)", priority = 400)]
+        [MenuItem("CatCooks/Игра/Персонажи/1. Сделать кота-едока (выдели модель кота в сцене)", priority = 400)]
         public static void MakeEater()
         {
             var log = new StringBuilder();

@@ -67,8 +67,20 @@ namespace CatCooks.Food.Tools
         [SerializeField] private FoodHeap _gratedPrefab;
         [SerializeField] private FoodHeap _pureePrefab;
 
+        private float nextHeapLookup;
+        private FoodHeap SharedHeap()
+        {
+            if(Time.time<nextHeapLookup)return null;
+            nextHeapLookup=Time.time+2f;
+            foreach(var scoop in UnityEngine.Object.FindObjectsByType<ScoopItem>(FindObjectsInactive.Include,FindObjectsSortMode.None))
+                if(scoop && scoop.HeapPrefab)return _gratedPrefab=scoop.HeapPrefab;
+            foreach(var pot in Cookware.All)
+                if(pot && pot.SpillHeapPrefab)return _gratedPrefab=pot.SpillHeapPrefab;
+            Debug.LogWarning("[Измельчитель] Не найдена кучка. Продукт остаётся в очереди.",this);
+            return null;
+        }
         private FoodHeap AnyPrefab => _gratedPrefab != null ? _gratedPrefab : _cubesPrefab != null ? _cubesPrefab
-                                     : _pureePrefab != null ? _pureePrefab : _sticksPrefab;
+                                     : _pureePrefab != null ? _pureePrefab : _sticksPrefab != null ? _sticksPrefab : SharedHeap();
 
         /// <summary>Префаб кучки для текущего режима.</summary>
         private FoodHeap ActiveHeapPrefab
@@ -283,6 +295,18 @@ namespace CatCooks.Food.Tools
         // ───────────────────────── ВОРОНКА ─────────────────────────
 
         /// <summary>Продукт попал в воронку. Зовёт ShredderHopper на сервере.</summary>
+        internal bool FeedCoffee(ushort input,int amount,byte roast)
+        {
+            var a=CoffeePrep.A;
+            if(!IsServerInitialized || !a || !IsOn || IsJammed || amount<1 || _queued.Value+amount>_hopperCapacity)return false;
+            bool fine=input==a.Coarse.Id;
+            if(!fine && input!=a.Roast.Id)return false;
+            _queue.Add(new Batch{Product=fine?a.Fine.Id:a.Coarse.Id,State=fine?FoodState.Dust:FoodState.Grated,
+                Cook=roast,Portions=amount});
+            _queued.Value=(ushort)(_queued.Value+amount);
+            return true;
+        }
+
         [Server]
         public void ServerAccept(FoodPiece piece)
         {
@@ -670,6 +694,12 @@ namespace CatCooks.Food.Tools
             _timer += Time.deltaTime;
             float lumpTime = _secondsPerPortion * _portionsPerLump;
             if (_timer < lumpTime) return;
+            if(!_outlet || !ActiveHeapPrefab)
+            {
+                _timer=lumpTime;
+                if(_outputting.Value)_outputting.Value=false;
+                return;
+            }
             _timer -= lumpTime;
 
             Batch b = _queue[0];

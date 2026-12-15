@@ -18,7 +18,7 @@ namespace CatCooks.Food.EditorTools
     /// </summary>
     public static class CatCooksProductCheck
     {
-        [MenuItem("CatCooks/Еда/Проверить выделенный продукт")]
+        [MenuItem("CatCooks/Диагностика/Проверить выделенный продукт")]
         private static void Run()
         {
             GameObject go = Selection.activeGameObject;

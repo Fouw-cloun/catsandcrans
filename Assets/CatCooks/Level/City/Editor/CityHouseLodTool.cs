@@ -119,7 +119,7 @@ namespace CatCooks.Level
         }
 
         // ══ всё три ══
-        [MenuItem("CatCooks/Застройка/Город: дома — облегчить (тени, LOD, окна)", priority = 975)]
+        [MenuItem("CatCooks/Мир/Оптимизация/Город: дома — облегчить (тени, LOD, окна)", priority = 975)]
         public static void All()
         {
             DetailShadows();
@@ -128,7 +128,7 @@ namespace CatCooks.Level
         }
 
         // ══ 1. тени только от крупных частей ══
-        [MenuItem("CatCooks/Застройка/Город: дома — тени только от крупных частей", priority = 976)]
+        [MenuItem("CatCooks/Мир/Оптимизация/Город: дома — тени только от крупных частей", priority = 976)]
         public static void DetailShadows()
         {
             string where;
@@ -146,7 +146,7 @@ namespace CatCooks.Level
         }
 
         // ══ 2. авто-LOD ══
-        [MenuItem("CatCooks/Застройка/Город: дома — авто-LOD (мелочь пропадает вдали)", priority = 977)]
+        [MenuItem("CatCooks/Мир/Оптимизация/Город: дома — авто-LOD (мелочь пропадает вдали)", priority = 977)]
         public static void AutoLod()
         {
             string where;
@@ -197,7 +197,7 @@ namespace CatCooks.Level
         }
 
         /// <summary>Снять авто-LOD со всех домов.</summary>
-        [MenuItem("CatCooks/Застройка/Город: дома — снять авто-LOD", priority = 979)]
+        [MenuItem("CatCooks/Мир/Оптимизация/Город: дома — снять авто-LOD", priority = 979)]
         public static void RemoveLod()
         {
             string where;
@@ -211,7 +211,7 @@ namespace CatCooks.Level
         }
 
         // ══ 3. окна: комнаты только у ближних домов ══
-        [MenuItem("CatCooks/Застройка/Город: дома — окна: комнаты только вблизи", priority = 978)]
+        [MenuItem("CatCooks/Мир/Оптимизация/Город: дома — окна: комнаты только вблизи", priority = 978)]
         public static void WindowRooms()
         {
             string where;

@@ -65,6 +65,8 @@ namespace CatCooks.Food
         private void OnDestroy()
         {
             ClearFilo();
+            if (_butterPaint != null) Destroy(_butterPaint);
+            if (_pasteRoot != null) Destroy(_pasteRoot.gameObject);
             if (_bun246 != null) Destroy(_bun246);
             if (_mesh != null) Destroy(_mesh);
             if (_fallback != null) Destroy(_fallback);
@@ -73,6 +75,8 @@ namespace CatCooks.Food
 
         private void LateUpdate()
         {
+            if (DrawNuts()) return;
+            if (_nutView) { EndFilo(); _nutView = false; }
             if (DrawFilo()) return;
             EndFilo();
             if (_tray == null || _tray.ViewCount == 0 || SherbetAssets.Get is not SherbetAssets art)
@@ -170,6 +174,7 @@ namespace CatCooks.Food
         }
         private void EndFilo()
         {
+            if(_pasteRoot!=null)_pasteRoot.gameObject.SetActive(false);
             if(!_using245)return;
             _using245=false;
             HideHeap(false);
@@ -221,6 +226,82 @@ namespace CatCooks.Food
             t.GetComponent<MeshRenderer>().sharedMaterial=mat;
             Place245(t,pos,size,rot);
         }
+        private Transform _pasteRoot;
+        private int _pasteSeen;
+        private bool _nutView;
+        private int _nutsSeen, _pistSeen, _butterSeen;
+        private Material _butterPaint;
+
+        // Use the same meshes as the delivered nuts. The transforms follow the tray,
+        // so only a change of contents needs a new layout.
+        private bool DrawNuts()
+        {
+            if (_tray == null || _box == null || _tray.ViewCount == 0) return false;
+            var nuts = new FiloLayers.Nuts();
+            if (!nuts.Read(_tray)) return false;
+            var art = FiloProducts.Get;
+            if (art == null || art.Walnut == null || art.Pistachio == null ||
+                art.Walnut.KernelMesh == null || art.Pistachio.KernelMesh == null ||
+                art.Walnut.KernelPaint == null || art.Pistachio.KernelPaint == null) return false;
+            if (_nutView && nuts.m > _pasteSeen && _nutsSeen >= 3 && _pistSeen >= 3)
+                CCPowderFx.Hit(_tray.MouthPoint, _box.transform.up, art.Pistachio.KernelPaint.color, .18f, .65f, .75f);
+            if (!_nutView)
+            {
+                EndFilo();
+                if (_lastN >= 0) ResetView();
+            }
+            if (_liquid245==null) _liquid245=transform.Find("LiquidAnchor");
+            if (_liquid245!=null)
+                for(int i=0;i<_liquid245.childCount;i++)
+                    Mute245(_liquid245.GetChild(i).GetComponent<Renderer>());
+            if (_nutView && _using245 && _pasteSeen==nuts.m && _nutsSeen == nuts.w && _pistSeen == nuts.p && _butterSeen == nuts.b) return true;
+            _using245 = _nutView = true;
+            _pasteSeen = nuts.m; _nutsSeen = nuts.w; _pistSeen = nuts.p; _butterSeen = nuts.b;
+            HideHeap(true);
+            Mute245(_native);
+            var basis = _box.transform;
+            var size = Vector3.Scale(_box.size,basis.lossyScale);
+            float width = Mathf.Abs(size.x), depth = Mathf.Abs(size.z);
+            var floor = basis.TransformPoint(_box.center) - basis.up * (.5f * Mathf.Abs(size.y));
+            if (nuts.m>0)
+            {
+                if(_pasteRoot==null)
+                {
+                    _pasteRoot=new GameObject("Ореховая паста").transform;
+                    _pasteRoot.SetParent(transform,false);
+                }
+                _pasteRoot.gameObject.SetActive(true);
+                Place245(_pasteRoot,floor+basis.up*.006f,
+                    new Vector3(width,Mathf.Abs(size.y),depth),basis.rotation);
+                FiloPasteView.Spread(_pasteRoot,nuts.m);
+            }
+            else if(_pasteRoot!=null)_pasteRoot.gameObject.SetActive(false);
+            int w = Mathf.Min(12,nuts.w), p = Mathf.Min(12,nuts.p), n = w+p+Mathf.Min(4,nuts.b);
+            float d = Mathf.Min(width/7f,depth/5f)*.86f;
+            _drawn245 = 0;
+            for (int i=0; i<n; i++)
+            {
+                int slot = nuts.m>0 ? (i*5)%28 : (i*11)%28;
+                var nut = i<w ? art.Walnut : i<w+p ? art.Pistachio : null;
+                var at = floor + basis.rotation * new Vector3((slot%7-3)*d*1.08f,0,(slot/7-1.5f)*d*1.12f);
+                var rotation = basis.rotation * Quaternion.Euler(0,i*137.5f,0);
+                if (nut != null)
+                {
+                    var bounds = nut.KernelMesh.bounds;
+                    float k = d * (i<w ? 1f : .81f) / Mathf.Max(.001f,bounds.size.x,bounds.size.y,bounds.size.z);
+                    Lump245(at-basis.up*(bounds.min.y*k),Vector3.one*k,rotation,nut.KernelPaint,nut.KernelMesh);
+                }
+                else
+                {
+                    if (_butterPaint == null)
+                        _butterPaint = Paint245(art.Walnut.KernelPaint.shader,new Color(1f,.88f,.49f),.35f);
+                    Lump245(at+basis.up*(.26f*d),new Vector3(d,.52f*d,.77f*d),rotation,_butterPaint);
+                }
+            }
+            for (int i=_drawn245; i<_food245.Count; i++) _food245[i].gameObject.SetActive(false);
+            return true;
+        }
+
         private bool DrawFilo()
         {
             if(_tray==null || _tray.ViewCount==0 || _box==null || FoodDatabase.Instance==null)return false;

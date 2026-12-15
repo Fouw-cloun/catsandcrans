@@ -14,7 +14,7 @@ namespace CatCooks.Food
     /// </summary>
     public static class CatCooksSlicerReadWrite
     {
-        [MenuItem("CatCooks/Овощи/Ровный срез: Read/Write моделям слайсеров (лук, лимон…)", priority = 60)]
+        [MenuItem("CatCooks/Кухня/Овощи/Ровный срез: Read-Write моделям слайсеров (лук, лимон…)", priority = 60)]
         public static void Run()
         {
             var log = new StringBuilder("[Слайсы] Read/Write моделям слайсеров\n");

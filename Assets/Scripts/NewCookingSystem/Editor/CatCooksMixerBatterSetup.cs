@@ -17,7 +17,7 @@ namespace CatCooks.Food
     /// </summary>
     public static class CatCooksMixerBatterSetup
     {
-        [MenuItem("CatCooks/Хлеб/Бетономешалка: точка для тары + уровень пониже (выдели её)", priority = 92)]
+        [MenuItem("CatCooks/Блюда/Выпечка и сладкое/Хлеб/Бетономешалка: точка для тары + уровень пониже (выдели её)", priority = 92)]
         public static void Setup()
         {
             var log = new StringBuilder();

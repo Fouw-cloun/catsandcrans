@@ -20,10 +20,10 @@ namespace CatCooks.Crews.Editor
     {
         private const string CraneCrewsName = "Бригады у кранов (v116)";
 
-        [MenuItem("CatCooks/Бригады/11. Бригады с ролями: по 4 кота на кран (с нуля)", priority = 11)]
+        [MenuItem("CatCooks/Стройка/Бригады/11. Бригады с ролями: по 4 кота на кран (с нуля)", priority = 11)]
         public static void RebuildRoleCrews() => Rebuild(true);
 
-        [MenuItem("CatCooks/Бригады/10. Пересобрать бригады по кранам (с нуля)", priority = 10)]
+        [MenuItem("CatCooks/Стройка/Бригады/10. Пересобрать бригады по кранам (с нуля)", priority = 10)]
         public static void RebuildByCranes() => Rebuild(false);
 
         /// <summary>roles — v130: одна бригада из 4 на кран (монтажник А, монтажник Б, сигнальщик, сварщик), без стремянок и подъёмников.</summary>

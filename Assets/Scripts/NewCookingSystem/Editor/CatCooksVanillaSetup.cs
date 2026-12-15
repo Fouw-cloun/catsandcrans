@@ -21,7 +21,7 @@ namespace CatCooks.Food
     {
         private const string Title = "Ваниль";
 
-        [MenuItem("CatCooks/Десерты/8. Ваниль: продукт, новый стручок (одним объектом), мороженое с ванилью", priority = 120)]
+        [MenuItem("CatCooks/Блюда/Выпечка и сладкое/Аляска/8. Ваниль: продукт, новый стручок (одним объектом), мороженое с ванилью", priority = 120)]
         public static void Setup()
         {
             var log = new StringBuilder();

@@ -19,7 +19,7 @@ namespace CatCooks.Crews.Editor
     /// </summary>
     public static partial class CCCrewSetup
     {
-        [MenuItem("CatCooks/Бригады/12. Снести всё бригадное и собрать заново (чисто)", priority = 0)]
+        [MenuItem("CatCooks/Архив/Пересборка бригад/12. Снести всё бригадное и собрать заново (чисто)", priority = 0)]
         public static void CleanRebuild()
         {
             if (EditorApplication.isPlayingOrWillChangePlaymode) { Debug.LogError("[Бригады] выйди из Play"); return; }

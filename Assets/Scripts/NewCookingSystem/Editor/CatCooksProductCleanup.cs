@@ -27,7 +27,7 @@ namespace CatCooks.Food
     /// </summary>
     public sealed class CatCooksProductCleanup : EditorWindow
     {
-        [MenuItem("CatCooks/Еда/Чистка: неиспользуемые продукты", priority = 30)]
+        [MenuItem("CatCooks/Архив/Массовые изменения/Чистка: неиспользуемые продукты", priority = 30)]
         public static void Open()
         {
             var w = GetWindow<CatCooksProductCleanup>("Чистка продуктов");

@@ -105,7 +105,7 @@ namespace CatCooks.Food
             var r=_recipes.Find(IsFilo243);
             if(r==null) return null;
             int n=cw.CountOf(r.Result.Id);
-            if(n>0) return "<b>Фило готово</b> · "+n+" порц.\nF — взять весь ком пустой рукой\nG — на подстилку · раскатай катком крест-накрест";
+            if(n>0) return "<b>Фило готово</b> · "+n+" порц.\nF — взять весь ком пустой рукой\nБрось ком на подстилку и раскатай крест-накрест";
             int pairs=Pairs245(cw,out int white,out int yolk);
             if(white+yolk>0 && cw.CountOf(r.Base.Id)==0 && cw.CountOf(r.Ingredients[0].Product.Id)==0)
             {

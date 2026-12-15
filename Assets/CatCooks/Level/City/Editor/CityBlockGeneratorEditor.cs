@@ -378,7 +378,7 @@ namespace CatCooks.Level
 
         // ───────────────────────── МЕНЮ ─────────────────────────
 
-        [MenuItem("CatCooks/Застройка/Окна ночью (мост к Day Cycle)", priority = 911)]
+        [MenuItem("CatCooks/Мир/Свет и стиль/Окна ночью (мост к Day Cycle)", priority = 911)]
         public static void CreateAtmosphere()
         {
             CityAtmosphere at = Object.FindFirstObjectByType<CityAtmosphere>(FindObjectsInactive.Include);
@@ -405,7 +405,7 @@ namespace CatCooks.Level
             return at;
         }
 
-        [MenuItem("CatCooks/Застройка/Дальние пояса 3 и 4 (кольцо модулей + стена высоток)", priority = 912)]
+        [MenuItem("CatCooks/Мир/Застройка/Дальние пояса 3 и 4 (кольцо модулей + стена высоток)", priority = 912)]
         public static void CreateFar()
         {
             CityBlockGenerator city = Object.FindFirstObjectByType<CityBlockGenerator>(FindObjectsInactive.Include);
@@ -416,7 +416,7 @@ namespace CatCooks.Level
             CityFarBuilder.Build(f);
         }
 
-        [MenuItem("CatCooks/Застройка/Создать генератор застройки (рядом с сеткой плиток)", priority = 910)]
+        [MenuItem("CatCooks/Мир/Застройка/Создать генератор застройки (рядом с сеткой плиток)", priority = 910)]
         public static void Create()
         {
             TileGridGenerator grid = null;

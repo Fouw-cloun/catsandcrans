@@ -24,7 +24,7 @@ namespace CatCooks.Food
                      Ground = "Тёртое какао", Paste = "Шоколадная паста", Choc = "Шоколад";
         static readonly string[] OldTitles = { "Какао-боб (половинка)", "Какао-крупка", "Обжаренное какао" };
 
-        [MenuItem("CatCooks/Шоколад/1. Создать продукты и рецепты", priority = 70)]
+        [MenuItem("CatCooks/Блюда/Выпечка и сладкое/Шоколад/1. Создать продукты и рецепты", priority = 70)]
         public static void CreateAll()
         {
             var log = new StringBuilder();
@@ -85,7 +85,7 @@ namespace CatCooks.Food
             EditorUtility.DisplayDialog("Шоколад", log.ToString(), "Ок");
         }
 
-        [MenuItem("CatCooks/Шоколад/2. Добавить пасту в выделенную тару", priority = 71)]
+        [MenuItem("CatCooks/Блюда/Выпечка и сладкое/Шоколад/2. Добавить пасту в выделенную тару", priority = 71)]
         public static void AddPaste()
         {
             var log = new StringBuilder();
@@ -111,7 +111,7 @@ namespace CatCooks.Food
             EditorUtility.DisplayDialog("Шоколад", log.ToString(), "Ок");
         }
 
-        [MenuItem("CatCooks/Шоколад/4. Настроить выделенные (боб, зёрна)", priority = 73)]
+        [MenuItem("CatCooks/Блюда/Выпечка и сладкое/Шоколад/4. Настроить выделенные (боб, зёрна)", priority = 73)]
         public static void SetupSelected()
         {
             var log = new StringBuilder();
@@ -206,7 +206,7 @@ namespace CatCooks.Food
             so.ApplyModifiedProperties();
         }
 
-        [MenuItem("CatCooks/Шоколад/3. Проверить шоколад", priority = 72)]
+        [MenuItem("CatCooks/Блюда/Выпечка и сладкое/Шоколад/3. Проверить шоколад", priority = 72)]
         public static void Check()
         {
             var sb = new StringBuilder();

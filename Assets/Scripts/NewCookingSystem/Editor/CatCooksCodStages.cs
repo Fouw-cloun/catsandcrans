@@ -22,7 +22,7 @@ namespace CatCooks.Food
         private const string PresetDir = "Assets/CatCooks/Supply/Presets";
         private const string CodPresetPath = PresetDir + "/Preset_Set2_Friture_Cod.asset";
 
-        [MenuItem(Menu + "1. Треска, разделка и доставка", false, 10)]
+        [MenuItem("CatCooks/Блюда/Фиш энд чипс/1. Треска, разделка и доставка", false, 10)]
         private static void Whole() => Run(log =>
         {
             FoodDatabase db = Object.FindFirstObjectByType<FoodDatabase>(FindObjectsInactive.Include);
@@ -74,7 +74,7 @@ namespace CatCooks.Food
             log.AppendLine("После доставки рыба распрыгивается. Наведи лопату на живую треску и нажми ЛКМ. Пила даёт два филе и остов.");
         });
 
-        [MenuItem(Menu + "1б. Доставка набора Фритюр", false, 15)]
+        [MenuItem("CatCooks/Блюда/Фиш энд чипс/1б. Доставка набора Фритюр", false, 15)]
         private static void DinnerDelivery() => Run(log =>
         {
             SupplyDelivery delivery = FindSceneDelivery();
@@ -88,7 +88,7 @@ namespace CatCooks.Food
             AssetDatabase.SaveAssets();
         });
 
-        [MenuItem(Menu + "2. Кляр и обмакивание клещами", false, 20)]
+        [MenuItem("CatCooks/Блюда/Фиш энд чипс/2. Кляр и обмакивание клещами", false, 20)]
         private static void Batter() => Run(log =>
         {
             GetAssets();
@@ -114,7 +114,7 @@ namespace CatCooks.Food
             log.AppendLine("ЛКМ по муке, ЛКМ по кляру, поводить клещами и ЛКМ поднять.");
         });
 
-        [MenuItem(Menu + "3. Жарка на сковороде", false, 30)]
+        [MenuItem("CatCooks/Блюда/Фиш энд чипс/3. Жарка на сковороде", false, 30)]
         private static void Pan() => Run(log =>
         {
             GetAssets();
@@ -133,7 +133,7 @@ namespace CatCooks.Food
             log.AppendLine($"Цель {CodOilPan.TargetFrom:0}–{CodOilPan.TargetTo:0} °C, около 15 с. ЛКМ клещами опустить. ПКМ по филе вынуть.");
         });
 
-        [MenuItem(Menu + "4. Подача и оценка", false, 40)]
+        [MenuItem("CatCooks/Блюда/Фиш энд чипс/4. Подача и оценка", false, 40)]
         private static void Serving() => Run(log =>
         {
             CodAssets a = GetAssets();

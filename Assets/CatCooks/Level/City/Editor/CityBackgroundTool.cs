@@ -27,7 +27,7 @@ namespace CatCooks.Level
         private Vector2 _scroll;
         private string _report = "";
 
-        [MenuItem("CatCooks/Застройка/Фон: диагностика, облегчение, слияние…", priority = 965)]
+        [MenuItem("CatCooks/Мир/Оптимизация/Фон: диагностика, облегчение, слияние…", priority = 965)]
         public static void Open()
         {
             CityBackgroundTool w = GetWindow<CityBackgroundTool>("Фон");

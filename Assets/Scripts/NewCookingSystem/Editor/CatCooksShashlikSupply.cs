@@ -36,7 +36,7 @@ namespace CatCooks.Food
         /// <summary>Блюда набора 1 (названия пресетов): тарт и квас — следующими шагами.</summary>
         public static readonly string[] Set1Dishes = { PresetTitle, "Тарт татен", "Квас" };
 
-        [MenuItem("CatCooks/Шашлык/2. Доставка: шея куском свиньи, пресет «Шашлык», ужин дня", priority = 341)]
+        [MenuItem("CatCooks/Блюда/Гриль/Шашлык/2. Доставка: шея куском свиньи, пресет «Шашлык», ужин дня", priority = 341)]
         public static void MakeSupply()
         {
             var log = new StringBuilder("ШАШЛЫК → 2. Доставка\n");
@@ -163,7 +163,7 @@ namespace CatCooks.Food
         /// каталог доставки, сетевые хеши, пресет, ужин дня в сцене, карточки рецепта и расчёт на 40 котов.
         /// Ничего не меняет — только пишет отчёт. Красное (✖) — чинится «Шашлык → 1» и «Шашлык → 2».
         /// </summary>
-        [MenuItem("CatCooks/Шашлык/4. Проверка: всё ли есть для шашлыка", priority = 343)]
+        [MenuItem("CatCooks/Блюда/Гриль/Шашлык/4. Проверка: всё ли есть для шашлыка", priority = 343)]
         public static void Check()
         {
             var log = new StringBuilder("ШАШЛЫК → 4. Проверка\n");

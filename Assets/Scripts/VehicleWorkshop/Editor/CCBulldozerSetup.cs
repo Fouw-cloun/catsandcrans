@@ -12,7 +12,7 @@ public static class CCBulldozerSetup
 {
     private const string MeshName = "WorkshopBulldozerDeepBucket";
 
-    [MenuItem("CatCooks/Vehicle Workshop/02 Fit deep bulldozer bucket")]
+    [MenuItem("CatCooks/Техника/Бульдозер/02 Fit deep bulldozer bucket")]
     public static void Install()
     {
         var selected = W.Selected();

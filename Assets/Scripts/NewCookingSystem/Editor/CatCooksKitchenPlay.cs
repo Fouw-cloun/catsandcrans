@@ -17,7 +17,7 @@ namespace CatCooks.Food
             EditorApplication.playModeStateChanged += RestoreStartScene;
         }
 
-        [MenuItem("CatCooks/Плов/2г. Запустить тест кухни без Steam", false, 123)]
+        [MenuItem("CatCooks/Диагностика/Запустить тест кухни без Steam", false, 123)]
         internal static void StartLocal()
         {
             if (EditorApplication.isPlayingOrWillChangePlaymode) return;

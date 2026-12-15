@@ -44,7 +44,7 @@ namespace CatCooks.Food
         private const string CrateTag = "Myaso_Sheya";
         private const string ModelName = "Model";
 
-        [MenuItem("CatCooks/Шашлык/3. Свиная шея: длинный кусок (пересобрать)", priority = 342)]
+        [MenuItem("CatCooks/Блюда/Гриль/Шашлык/3. Свиная шея: длинный кусок (пересобрать)", priority = 342)]
         public static void Menu()
         {
             var log = new StringBuilder("ШАШЛЫК → 3. Свиная шея — длинный кусок\n");
@@ -62,9 +62,9 @@ namespace CatCooks.Food
 
         // v154: масштаб мяса одной кнопкой — ставит Scale у «Model» шеи и куска, пересобирает ящик «МЯСО» и каталог
         private static float _forceScale;
-        [MenuItem("CatCooks/Шашлык/Масштаб мяса/×1 (обычный)", priority = 350)] public static void Scale1() => Rescale(1f);
-        [MenuItem("CatCooks/Шашлык/Масштаб мяса/×2", priority = 351)] public static void Scale2() => Rescale(2f);
-        [MenuItem("CatCooks/Шашлык/Масштаб мяса/×3", priority = 352)] public static void Scale3() => Rescale(3f);
+        [MenuItem("CatCooks/Блюда/Гриль/Шашлык/Масштаб мяса/×1 (обычный)", priority = 350)] public static void Scale1() => Rescale(1f);
+        [MenuItem("CatCooks/Блюда/Гриль/Шашлык/Масштаб мяса/×2", priority = 351)] public static void Scale2() => Rescale(2f);
+        [MenuItem("CatCooks/Блюда/Гриль/Шашлык/Масштаб мяса/×3", priority = 352)] public static void Scale3() => Rescale(3f);
         private static void Rescale(float k)
         {
             _forceScale = k;
@@ -494,7 +494,7 @@ namespace CatCooks.Food
 
         private static System.Reflection.MethodInfo _stableHash;
 
-        [MenuItem("CatCooks/Шашлык/Починить сетевые префабы (AssetPathHash)", priority = 360)]
+        [MenuItem("CatCooks/Блюда/Гриль/Шашлык/Починить сетевые префабы (AssetPathHash)", priority = 360)]
         public static void FixMenu()
         {
             var log = new StringBuilder("ШАШЛЫК → сетевые префабы\n");
