@@ -77,6 +77,26 @@ public class CraneOperatorSeat : NetworkVehicle
     private Quaternion _towerBaseRot, _boomBaseRot;
     private bool _baseCaptured;
 
+    public Transform TowerBase => _towerBase;
+    public Transform BoomBase => _boomBase;
+    public CCMobileCraneWinch WorkshopWinch => _workshopWinch;
+    public float CurrentRotate => _rotate.Value;
+    public float CurrentPitch => _pitch.Value;
+    public float CurrentExtend => _extend.Value;
+    public float CurrentHook => _hookLen.Value;
+    public Vector2 PitchLimit => _pitchLimit;
+    public Vector2 HookLimit => _hookLimit;
+
+    /// <summary>Сервер (для кота-оператора автокрана): плавно задать позу башни, стрелы, телескопа и крюка, если в кабине нет игрока.</summary>
+    public void ServerAiSetPose(float rotate, float pitch, float extend, float hook)
+    {
+        if (!IsServerInitialized || HasDriver || !CanOperate) return;
+        _rotate.Value = rotate;
+        _pitch.Value = Mathf.Clamp(pitch, _pitchLimit.x, _pitchLimit.y);
+        _extend.Value = Mathf.Clamp01(extend);
+        _hookLen.Value = Mathf.Clamp(hook, _hookLimit.x, _hookLimit.y);
+    }
+
     public override void OnStartServer()
     {
         base.OnStartServer();

@@ -114,6 +114,16 @@ namespace CatCooks.Food
 
         // ───────────────────────── РЫЧАГ ─────────────────────────
 
+        /// <summary>v181: прямое серверное управление механическим затвором рюмки (для бригады монолитчиков).</summary>
+        public void ServerSetGate(GateState target)
+        {
+            if (!IsServerInitialized) return;
+            byte val = (byte)target;
+            if (_state.Value == val) return;
+            _state.Value = val;
+            RpcClank(Outlet);
+        }
+
         /// <summary>F по рычагу (через RyumkaGateLever). Сервер.</summary>
         public void ServerToggle()
         {

@@ -197,8 +197,43 @@ namespace CatCooks.Food
             OwnerInput();
             Rebuild();
             if (base.IsServerInitialized) { ServerFryTick(Time.deltaTime); ServerCoreTick(Time.deltaTime); ServerTrayTick(Time.deltaTime); ServerSlipTick(); }
+            TickFryFx();
             BeamInput();
             SampleGraph();
+        }
+
+        private float _fryFxAt;
+
+        /// <summary>Клиентский визуал жарки: пар, шкворчащие капли масла, тёмный дым при пережарке/сухой сковороде.</summary>
+        private void TickFryFx()
+        {
+            byte fs = _fryState.Value;
+            if (fs != FS_Both && fs != FS_Dry && !_stuck.Value) return;
+            if (Time.time < _fryFxAt) return;
+            float bot = FryBot;
+            bool danger = fs == FS_Dry || _stuck.Value || bot > GoldTo || Burnt;
+            _fryFxAt = Time.time + (danger ? Random.Range(0.10f, 0.18f) : Random.Range(0.18f, 0.32f));
+            float r = _mesh != null ? Mathf.Max(0.08f, _mesh.bounds.extents.x * 0.75f) : 0.14f;
+            Vector2 rnd = Random.insideUnitCircle * r;
+            Vector3 at = transform.position + new Vector3(rnd.x, 0.04f, rnd.y);
+            if (danger)
+            {
+                // Предупреждающий дым пережарки / сухой сковороды
+                Color smoke = Burnt ? new Color(0.16f, 0.14f, 0.13f, 0.58f) : new Color(0.38f, 0.34f, 0.30f, 0.44f);
+                CCHeatFx.Wisp(at, Vector3.up * Random.Range(0.35f, 0.65f) + new Vector3(rnd.x * 0.4f, 0f, rnd.y * 0.4f),
+                              Random.Range(0.14f, 0.24f), smoke, Random.Range(0.75f, 1.25f));
+            }
+            else
+            {
+                // Аппетитный тёплый пар и редкие брызги золотистого масла
+                Color steam = bot >= GoldFrom ? new Color(1f, 0.94f, 0.80f, 0.34f) : new Color(1f, 0.98f, 0.95f, 0.24f);
+                CCHeatFx.Wisp(at, Vector3.up * Random.Range(0.24f, 0.48f), Random.Range(0.10f, 0.18f), steam, Random.Range(0.65f, 1.05f));
+                if (Random.value < 0.45f)
+                {
+                    Vector3 pop = new Vector3(Random.Range(-0.45f, 0.45f), Random.Range(0.75f, 1.35f), Random.Range(-0.45f, 0.45f));
+                    CCPowderFx.Crumb(at, pop, new Color(1f, 0.82f, 0.35f), Random.Range(0.008f, 0.015f), true);
+                }
+            }
         }
 
         private void OwnerInput()
@@ -323,6 +358,7 @@ namespace CatCooks.Food
         }
 
         private static readonly List<CutletPatty> _all = new List<CutletPatty>();
+        public static IReadOnlyList<CutletPatty> All => _all;
         private void OnEnable() { if (!_all.Contains(this)) _all.Add(this); }
         private void OnDisable() { _all.Remove(this); if (_shaping) StopShaping(); }
 
@@ -398,6 +434,7 @@ namespace CatCooks.Food
             int top = Mathf.Clamp(_coatTop.Value + Mathf.RoundToInt(add * 255f), 0, 255);
             bool wasBreaded = Breaded;
             _coatTop.Value = (byte)top;
+            RpcPatFx();
             if (_log) Debug.Log($"[Котлета] «{name}»: прихлопнул — сверху {Mathf.RoundToInt(CoatTop01 * 100f)}%, снизу {Mathf.RoundToInt(CoatBot01 * 100f)}%" +
                                 (CoatTop01 >= 0.8f && CoatBot01 < 0.8f ? " · переверни лопатой (ПКМ зажать, по дуге)" : ""), this);
             if (!wasBreaded && Breaded)
@@ -910,14 +947,40 @@ namespace CatCooks.Food
 
         private void AddWonk(float v) => _wonk.Value = (byte)Mathf.Clamp(_wonk.Value + Mathf.RoundToInt(v * 255f), 0, 255);
 
+        [ObserversRpc]
+        private void RpcPatFx()
+        {
+            Vector3 c = _mesh != null ? transform.TransformPoint(_mesh.bounds.center) : transform.position + Vector3.up * 0.05f;
+            Color crumbCol = new Color(0.95f, 0.72f, 0.34f);
+            CCPowderFx.Puff(c + Vector3.up * 0.03f, Vector3.up, crumbCol, 0.16f, 0.8f);
+            for (int i = 0; i < 6; i++)
+            {
+                Vector3 v = new Vector3(Random.Range(-0.8f, 0.8f), Random.Range(0.6f, 1.3f), Random.Range(-0.8f, 0.8f));
+                CCPowderFx.Crumb(c, v, crumbCol, Random.Range(0.012f, 0.022f), false);
+            }
+        }
+
         [ObserversRpc(ExcludeOwner = true)]
         private void RpcSlapFx(int side, bool good) { SlapFx(side, good); }
 
         private void SlapFx(int side, bool good)
         {
             _slapFxT = 0f; _slapSide = side; _slapGood = good;
-            if (!good && _mesh != null)
-                CCPowderFx.Hit(transform.TransformPoint(_mesh.bounds.center), Vector3.up, new Color(0.8f, 0.45f, 0.42f), 0.12f, 0.5f, 0.6f);   // брызги фарша
+            if (_mesh == null) return;
+            Vector3 c = transform.TransformPoint(_mesh.bounds.center);
+            Color meatCol = new Color(0.82f, 0.44f, 0.40f);
+            if (!good)
+            {
+                CCPowderFx.Hit(c, Vector3.up, meatCol, 0.12f, 0.5f, 0.6f);   // брызги фарша при промахе
+            }
+            else
+            {
+                for (int i = 0; i < 2; i++)
+                {
+                    Vector3 v = new Vector3(Random.Range(-0.55f, 0.55f), Random.Range(0.45f, 0.9f), Random.Range(-0.55f, 0.55f));
+                    CCPowderFx.Crumb(c, v, meatCol, Random.Range(0.008f, 0.014f), true);
+                }
+            }
         }
 
         /// <summary>Комок в лапах при шлепке: сплющивается и прыгает в ту лапу, которой шлёпнули.</summary>
@@ -1513,6 +1576,8 @@ namespace CatCooks.Food
             float radius = _pattyRadius * _sizeK * scale * mass;
             if (!_appearance.Draw(_mesh,radius,Shape01,CoatTop01,CoatBot01,_loose.Value,FryTop,FryBot,Wonk01))
                 BuildMesh(_mesh,radius,Shape01,CoatTop01,CoatBot01,_loose.Value,FryTop,FryBot,GetInstanceID(),Wonk01);
+            else
+                _appearance.Display(_model,radius,Shape01,CoatTop01,CoatBot01,_loose.Value,FryTop,FryBot,Wonk01);
             if (_box != null)
             {
                 Bounds b = _mesh.bounds;
@@ -1689,6 +1754,7 @@ namespace CatCooks.Food
         private void OnDestroy()
         {
             if (_shaping && _fpc != null) _fpc.SpeedMultiplier = 1f;
+            _appearance.Release();
             if (_mesh != null) Destroy(_mesh);
         }
 

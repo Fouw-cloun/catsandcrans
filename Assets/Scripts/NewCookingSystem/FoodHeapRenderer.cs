@@ -1046,9 +1046,23 @@ namespace CatCooks.Food
         /// Пересобрать горку с текущими настройками и тем же содержимым — после
         /// правки полей в инспекторе во время игры.
         /// </summary>
+        private bool UsesDedicatedSurface => _sub != null || _potato.Stage != PotatoStage.None;
+
         private void RebuildNow()
         {
             if (_shownPortions < 0f) return;
+            // OnValidate can enqueue a rebuild before Show assigns the actual profile.
+            // Never replace a painted mesh with the fallback preset and its unrelated UVs.
+            if (_potato.Stage != PotatoStage.None)
+            {
+                Build(_shownPortions, _shownColor, _shownSeed);
+                return;
+            }
+            if (_sub != null)
+            {
+                ShowSubstance(-1f, _shownPortions, _shownColor, _shownSeed);
+                return;
+            }
             if (_grain == Grain.Particles)
             {
                 if (_pile == null) return;
@@ -1384,6 +1398,12 @@ namespace CatCooks.Food
         /// <summary>Разложить объёмную стружку по текущей поверхности массы.</summary>
         private void RebuildStrands(float portions, int seed)
         {
+            if (UsesDedicatedSurface)
+            {
+                _strandField?.Clear();
+                if (_wormMr != null) _wormMr.enabled = false;
+                return;
+            }
             RebuildWorms(portions, seed);
             if (!_strands || _mesh == null) { _strandField?.Clear(); return; }
             if (_strandField == null) _strandField = new FoodStrandField();
@@ -1932,7 +1952,7 @@ namespace CatCooks.Food
         }
 
         private MaterialPropertyBlock _foldProps;
-        internal void SetCutletFold(float work, float pork, float bread)
+        internal void SetCutletFold(float work, float pork, float bread, Vector4 extras = default)
         {
             if (_mr == null) return;
             if (_foldProps == null) _foldProps = new MaterialPropertyBlock();
@@ -1940,6 +1960,7 @@ namespace CatCooks.Food
             _foldProps.SetFloat("_Fold",work);
             _foldProps.SetFloat("_PorkShare",pork);
             _foldProps.SetFloat("_BreadShare",bread);
+            _foldProps.SetVector("_MixExtras",extras);
             _mr.SetPropertyBlock(_foldProps);
         }
 
@@ -1959,6 +1980,7 @@ namespace CatCooks.Food
 
         private void ShowSubstance(float before, float portions, Color color, int seed)
         {
+            _rebuildPending = false;
             _subOn = true;
             _pile = null;
             _growScale = Vector3.one;
@@ -3110,7 +3132,7 @@ namespace CatCooks.Food
         /// </summary>
         private void OnBeginCamera(UnityEngine.Rendering.ScriptableRenderContext ctx, Camera cam)
         {
-            if (!_strands || _strandField == null || _strandField.Count == 0 || _mf == null || _shownPortions <= 0f) return;
+            if (UsesDedicatedSurface || !_strands || _strandField == null || _strandField.Count == 0 || _mf == null || _shownPortions <= 0f) return;
             if (cam.cameraType == CameraType.Preview || cam.cameraType == CameraType.Reflection) return;
             Material mat = _strandMaterial;
             if (mat == null) return;

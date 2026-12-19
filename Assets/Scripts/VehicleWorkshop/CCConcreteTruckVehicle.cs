@@ -147,6 +147,17 @@ public sealed class CCConcreteTruckVehicle : WheeledVehicle
         lever.localRotation = rest * Quaternion.AngleAxis(angle, Vector3.forward);
     }
 
+    /// <summary>v176: серверное управление барабаном и жёлобом от котов-монолитчиков (не ломает ручное управление игрока).</summary>
+    public void ServerAiSetMixer(int drumDir, int chuteStep, bool pourVisual)
+    {
+        if (!IsServerInitialized) return;
+        _direction.Value = Mathf.Clamp(drumDir, -1, 1);
+        _mixStep.Value = drumDir > 0 ? (byte)1 : drumDir < 0 ? (byte)3 : (byte)0;
+        _chuteStep.Value = Mathf.Clamp(chuteStep, 0, 2);
+        _pourOn.Value = pourVisual;
+        _pouring.Value = pourVisual;
+    }
+
     /// <summary>v76: что сейчас с рычагами (для подсказки).</summary>
     public int DrumDirection => _direction.Value;
     public bool PourOn => _pourOn.Value;

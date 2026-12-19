@@ -27,7 +27,13 @@ namespace CatCooks.Food
         public void ServerHammerHit(Vector3 point, Vector3 dir)
         {
             if (_cw == null) return;
-            _cw.ServerAgitate(0.8f);
+            _cw.ServerAgitate(0.85f);
+            // Визуальный «шмяк» при ударе кувалдой: разлёт ошмётков фарша и колыхание кучки в таре
+            FoodHeapRenderer heap = _cw.GetComponentInChildren<FoodHeapRenderer>();
+            if (heap != null) heap.Splash();
+            Vector3 fxAt = _cw.MouthPoint != Vector3.zero ? _cw.MouthPoint : point;
+            Color fxCol = new Color(0.78f, 0.36f, 0.33f);
+            CCPowderFx.Pound(fxAt, Vector3.up, fxCol, 0.24f, 0.85f);
             if (!CookRecipeBook.Wants(_cw, CookStepKind.Pound))
             {
                 if (_log) Debug.Log($"[Кувалда] по «{name}» — нечего отбивать (нужен «Фарш для котлет»)", this);

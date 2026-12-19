@@ -45,11 +45,23 @@ Shader "CatCooks/Food/Patty crust"
                 base=lerp(base,crust(4,uv,sideUV,edge),smoothstep(1.25,1.48,f));
                 base=lerp(base,crust(5,uv,sideUV,edge),smoothstep(1.48,1.60,f));
                 half3 n=normalize(i.n),v=GetWorldSpaceNormalizeViewDir(i.world);
+                // Микрорельеф корочки и хлопьев сухарей для живого аппетитного блеска
+                half luma=dot(base,half3(.299,.587,.114));
+                half3 dpdx=ddx(i.world),dpdy=ddy(i.world);
+                half3 bump=normalize(n-(dpdx*ddx(luma)+dpdy*ddy(luma))*6.0);
+                n=normalize(lerp(n,bump,.50));
                 Light l=GetMainLight(TransformWorldToShadowCoord(i.world));
-                half facing=.48+.31*dot(n,l.direction)+.23*dot(n,normalize(half3(-.50,.8,.3)));
-                half3 c=base*lerp(half3(.50,.48,.54),half3(1.03,1,.96),smoothstep(.29,.41,facing))*lerp(.79,1,l.shadowAttenuation);
-                half gleam=smoothstep(.928,.967,dot(n,SafeNormalize(v+l.direction)))*smoothstep(.35,.67,f)*(1-smoothstep(1.18,1.50,f));
-                return half4(MixFog(lerp(c,half3(1,.78,.46),gleam*.23),i.fog),1);
+                half facing=.46+.34*dot(n,l.direction)+.22*dot(n,normalize(half3(-.50,.8,.3)));
+                half band=smoothstep(.26,.42,facing);
+                half hiBand=smoothstep(.72,.90,facing);
+                half3 c=base*lerp(half3(.52,.44,.48),half3(1.05,1.01,.96),band)*lerp(.78,1,l.shadowAttenuation);
+                c=lerp(c,min(c*1.12+half3(.04,.025,.01),1),hiBand*.35);
+                half goldZone=smoothstep(.35,.75,f)*(1-smoothstep(1.22,1.52,f));
+                half fresnel=pow(1-saturate(dot(n,v)),3.1);
+                half3 rimCol=lerp(half3(1,.82,.72),half3(1,.78,.38),goldZone)*(1-smoothstep(1.42,1.62,f)*.8);
+                c+=rimCol*fresnel*(.16+.14*goldZone)*band;
+                half gleam=smoothstep(.895,.96,dot(n,SafeNormalize(v+l.direction)))*smoothstep(.28,.65,f)*(1-smoothstep(1.20,1.52,f));
+                return half4(MixFog(lerp(c,half3(1,.84,.52),gleam*.38),i.fog),1);
             }
             ENDHLSL
         }

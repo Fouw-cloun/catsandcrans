@@ -86,7 +86,7 @@ namespace CatCooks.Food
         private bool _shortcrustShown;
         private bool _chouxShown;
         private bool _cutletFolding;
-        private ProductDef _cutletResult;
+        private ProductDef _cutletResult, _badCutletResult;
         private void Update()
         {
             if (_cookware != null && (_phaseSeen != _cookware.PotatoVisualPhase || _cutletSeen != _cookware.CutletMixStep ||
@@ -130,17 +130,23 @@ namespace CatCooks.Food
                 var def = db.Get(entry.Product);
                 var state = entry.State;
                 int count = entry.Count;
-                int beef = 0, pork = 0, bread = 0;
+                int beef = 0, pork = 0, bread = 0, onion = 0, salt = 0, pepper = 0;
+                int badOffset = Cookware.BadMixStart - Cookware.MixStart;
+                bool badMix = _cutletSeen >= badOffset;
                 if (_cutletSeen >= 0)
                 {
                     if (_cutletResult == null) _cutletResult = CCStyleStandSlot.FindByTitle(db,CookRecipeBook.Cutlets.Mince);
-                    def = _cutletResult;
+                    if (badMix && _badCutletResult == null) _badCutletResult = CCStyleStandSlot.FindByTitle(db,CookRecipeBook.Cutlets.Bad);
+                    def = badMix ? _badCutletResult : _cutletResult;
                     state = FoodState.Minced;
                     count = 0;
                     for (int i=0;i<_cookware.ViewCount;i++)
                     {
                         var item = _cookware.GetView(i);
                         var kind = CutletPrepArt.Fresh(db.Get(item.Product),item.State);
+                        if (kind == PrepLook.Onion) onion += item.Count;
+                        if (kind == PrepLook.Salt) salt += item.Count;
+                        if (kind == PrepLook.Pepper) pepper += item.Count;
                         if (kind == PrepLook.Pork) pork += item.Count;
                         if (kind == PrepLook.Beef) beef += item.Count;
                         if (kind == PrepLook.Bread || kind == PrepLook.Soaked) bread += item.Count;
@@ -158,8 +164,9 @@ namespace CatCooks.Food
                     _heap.Show(count,sub.ColorFor(Color.white),_seed);
                     if (_cutletSeen >= 0)
                     {
-                        _heap.SetCutletFold(_cutletSeen/16f,(float)pork/Mathf.Max(1,pork+beef),
-                            Mathf.Clamp01((float)bread/Mathf.Max(1,count)));
+                        float progress = Mathf.Clamp01((_cutletSeen - (badMix ? badOffset : 0))/16f);
+                        _heap.SetCutletFold(progress,(float)pork/Mathf.Max(1,pork+beef),
+                            (float)bread/count,new Vector4((float)onion/count,(float)salt/count,(float)pepper/count,0));
                         _cutletFolding = true;
                     }
                     return;

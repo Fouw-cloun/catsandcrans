@@ -37,6 +37,8 @@ namespace CatCooks.Crews
         public List<Entry> Tools = new List<Entry>();
         [Tooltip("Модель стремянки (необязательно), стоящая: низ — в нуле, высота — по Y")]
         public GameObject Ladder;
+        [Tooltip("v159: визуальная копия ножничного подъёмника (ScissorLift_Workshop, без скриптов и коллайдеров)")]
+        public GameObject ScissorLift;
 
         private static CCToolKit s_kit;
         private static bool s_looked;

@@ -60,12 +60,14 @@ public class ConcreteMixer : NetworkBehaviour
     private readonly SyncVar<bool> _spinning = new(false);
     private readonly SyncVar<float> _turnAngle = new(0f);
     private readonly SyncVar<NetworkObject> _grabber = new(null);
+    private readonly SyncVar<float> _mortarFill = new(0f);
 
     // ───────── ЛОКАЛЬНОЕ ─────────
     private float _spinScale;         // 0..1 раскрутка барабана
     private Quaternion _barrelBaseRot; // базовый поворот пивота (готча #3)
     private float _localTurn;         // угол у грабера (без задержки)
     private float _displayTurn;       // сглаженный угол у остальных
+    private Transform _mortarVisual;
     private const float MaxDt = 0.05f;
 
     private void Awake()
@@ -105,6 +107,47 @@ public class ConcreteMixer : NetworkBehaviour
             GrabberDragHandle();
 
         UpdateTurnVisual();
+        UpdateMortarVisual();
+    }
+
+    private void UpdateMortarVisual()
+    {
+        if (_drum == null) return;
+        float fill = _mortarFill.Value;
+        if (fill <= 0.01f)
+        {
+            if (_mortarVisual != null && _mortarVisual.gameObject.activeSelf) _mortarVisual.gameObject.SetActive(false);
+            return;
+        }
+        if (_mortarVisual == null)
+        {
+            var g = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            g.name = "MortarFillVisual";
+            var col = g.GetComponent<Collider>();
+            if (col != null) Destroy(col);
+            g.transform.SetParent(_drum, false);
+            var mr = g.GetComponent<Renderer>();
+            if (mr != null)
+            {
+                Shader sh = Shader.Find("Universal Render Pipeline/Lit");
+                if (sh == null) sh = Shader.Find("Standard");
+                var mat = new Material(sh) { color = new Color(0.56f, 0.57f, 0.54f) };
+                mr.sharedMaterial = mat;
+            }
+            _mortarVisual = g.transform;
+        }
+        if (!_mortarVisual.gameObject.activeSelf) _mortarVisual.gameObject.SetActive(true);
+        // диск раствора внутри барабана (подстроен под масштаб меша _drum)
+        MeshFilter mf = _drum.GetComponent<MeshFilter>();
+        if (mf != null && mf.sharedMesh != null)
+        {
+            Bounds mb = mf.sharedMesh.bounds;
+            float rad = Mathf.Max(0.002f, Mathf.Min(mb.size.x, mb.size.y) * 0.62f);
+            float h = Mathf.Max(0.001f, mb.size.z * 0.35f * fill);
+            _mortarVisual.localPosition = mb.center + new Vector3(0f, 0f, -mb.extents.z * 0.25f + h * 0.5f);
+            _mortarVisual.localRotation = Quaternion.Euler(90f, 0f, 0f);
+            _mortarVisual.localScale = new Vector3(rad, h * 0.5f, rad);
+        }
     }
 
     /// <summary>Вращение барабана локально по флагу _spinning, плавный пуск/стоп.</summary>
@@ -174,13 +217,36 @@ public class ConcreteMixer : NetworkBehaviour
     public bool IsSpinning => _spinning.Value;
     /// <summary>Угол поворота бочки ручкой, градусы (0 — как стоит в сцене).</summary>
     public float TurnAngle => _turnAngle.Value;
+    public float MortarFill => _mortarFill.Value;
+    public bool IsPlayerGrabbing => _grabber.Value != null;
+    public Transform Drum => _drum;
+    public Transform BarrelPivot => _barrelPivot;
 
-    // ───────── ВЫЗЫВАЕТСЯ ЧАСТЯМИ (на сервере) ─────────
+    // ───────── ВЫЗЫВАЕТСЯ ЧАСТЯМИ И КОТАМИ (на сервере) ─────────
 
     /// <summary>Кнопки: пуск/стоп барабана.</summary>
     public void ServerSetSpinning(bool value)
     {
         if (_spinning.Value != value) _spinning.Value = value;
+    }
+
+    public void ServerToggleSpinning()
+    {
+        _spinning.Value = !_spinning.Value;
+    }
+
+    /// <summary>Сервер (для котов-растворщиков): повернуть бочку, если её не держит игрок.</summary>
+    public void ServerSetTurnAngle(float angle)
+    {
+        if (!IsServerInitialized || _grabber.Value != null) return;
+        _turnAngle.Value = Mathf.Clamp(angle, _turnMin, _turnMax);
+    }
+
+    /// <summary>Сервер: визуальный уровень раствора внутри барабана (0..1).</summary>
+    public void ServerSetMortarFill(float fill01)
+    {
+        if (!IsServerInitialized) return;
+        _mortarFill.Value = Mathf.Clamp01(fill01);
     }
 
     /// <summary>Ручка: захват. Записываем грабера (если свободна).</summary>

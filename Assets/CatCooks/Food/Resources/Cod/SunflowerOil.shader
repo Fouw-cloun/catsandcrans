@@ -20,7 +20,9 @@ Shader "CatCooks/Food/SunflowerOil"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
 
+            #include "Assets/Scripts/NewCookingSystem/KitchenLiquidInk.hlsl"
             CBUFFER_START(UnityPerMaterial)
+                float4 _Rings[4];
                 float _Agitation;
                 float _OilContamination;
             CBUFFER_END
@@ -74,14 +76,15 @@ Shader "CatCooks/Food/SunflowerOil"
                 half3 view = GetWorldSpaceNormalizeViewDir(i.world);
                 half grazing = pow(1 - saturate(dot(normal, view)), 3);
 
-                half3 amber = half3(.61,.32,.052);
-                half3 straw = half3(.92,.61,.18);
-                half3 oil = lerp(amber, straw, .60 + .11 * swell + .07 * drift - .26 * edge);
+                float impact=0;
+                [unroll] for(int j=0;j<4;j++)
+                    impact=max(impact,CCImpact(i.world.xz,_Rings[j],.185,.0038,.08));
+                half3 oil=CCAmber(p,t*.48,motion,i.rimAndFog.x,grazing,impact);
                 Light sun = GetMainLight();
                 half lit = saturate(dot(normal, sun.direction));
                 half glint = saturate(dot(normal, SafeNormalize(view + sun.direction)));
-                half reflection = .19 * pow(glint, 13) + .36 * pow(glint, 62);
-                half lip = smoothstep(.955, .99, i.rimAndFog.x) * (.20 + .19 * grazing);
+                half reflection = .065 * pow(glint, 13) + .21 * smoothstep(.967,.995,glint);
+                half lip = smoothstep(.955, .99, i.rimAndFog.x) * (.08 + .08 * grazing);
                 half3 color = oil * (.72 + .28 * lit) + half3(1,.83,.47) * (reflection + grazing * .12 + lip);
                 if (_OilContamination > 0.001)
                 {

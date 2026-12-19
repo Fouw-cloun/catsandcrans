@@ -40,7 +40,10 @@ namespace CatCooks.Crews
             public Routine Act(CCCrewActivity a, CCTool t, float sec, Vector3 face, string say)
             { Q.Enqueue(new RStep { K = 1, A = a, T = t, Sec = sec, Face = face, Say = say }); return this; }
             public Routine Put(Vector3 face, string say) { Q.Enqueue(new RStep { K = 2, Face = face, Say = say }); return this; }
-            public Routine BoxUp(string say) { Q.Enqueue(new RStep { K = 3, Say = say }); return this; }
+            /// <summary>v165: убрать сварочник в инвентарь/карман (чтобы не держать одновременно с болгаркой!).</summary>
+            public Routine StowBox(string say = null) { Q.Enqueue(new RStep { K = 8, Say = say }); return this; }
+            /// <summary>v163: мгновенно взять инструмент в лапу (и аппарат в левую, не ставя его на пол — чтобы идти с ним).</summary>
+            public Routine Equip(CCTool t, string say = null) { Q.Enqueue(new RStep { K = 7, T = t, Say = say }); return this; }
             /// <summary>v136: шагнуть вплотную к детали (с края навмеша), чтобы работать руками у самого стыка.</summary>
             public Routine Near(Vector3 p, string say) { Q.Enqueue(new RStep { K = 4, P = p, Say = say }); return this; }
             /// <summary>v138: по балке к точке (на высоте балки).</summary>
@@ -49,10 +52,58 @@ namespace CatCooks.Crews
             public Routine Climb(Vector3 top, Vector3 basePt, string say) { Q.Enqueue(new RStep { K = 6, P = top, Face = basePt, Say = say }); return this; }
         }
 
+        private static bool HasSolidFloor(Vector3 p) =>
+            Physics.Raycast(p + Vector3.up * 0.45f, Vector3.down, 0.9f, ~0, QueryTriggerInteraction.Ignore);
+
+        /// <summary>v170: проверяет, что от края плиты W до точки на балке S есть реальная твёрдая сталь (без ложного отказа на узкой щели у бортика плиты!).</summary>
+        private static bool BeamPathSolid(Vector3 fromSlab, Vector3 beamPoint)
+        {
+            Vector3 flat = new Vector3(beamPoint.x - fromSlab.x, 0f, beamPoint.z - fromSlab.z);
+            float dist = flat.magnitude;
+            if (dist > 6.5f) return false;
+            if (!HasSolidFloor(beamPoint)) return false;
+            // короткий спуск бочком с края плиты прямо на балку перед котом (1.0–2.95 м) — достаточно твёрдой стали под точкой на балке
+            if (dist <= 2.95f) return true;
+            // длинный проход вдоль боковой балки: проверяем точки вдоль балки (пропуская узкий вертикальный зазор у самого бортика плиты)
+            bool alongZ = Mathf.Abs(flat.z) >= Mathf.Abs(flat.x);
+            Vector3 entry = alongZ
+                ? new Vector3(beamPoint.x, beamPoint.y, fromSlab.z + Mathf.Sign(flat.z) * 0.75f)
+                : new Vector3(fromSlab.x + Mathf.Sign(flat.x) * 0.75f, beamPoint.y, beamPoint.z);
+            for (int k = 1; k <= 3; k++)
+            {
+                Vector3 sample = Vector3.Lerp(entry, beamPoint, k / 3f);
+                if (!HasSolidFloor(sample)) return false;
+            }
+            return true;
+        }
+
+        private static bool FindFreeNear(Vector3 want, float floor, CCCrewCat c, out Vector3 found)
+        {
+            found = want;
+            if (NavMesh.SamplePosition(want + Vector3.up * 0.15f, out NavMeshHit h0, 0.7f, NavMesh.AllAreas) &&
+                Mathf.Abs(h0.position.y - floor) <= 0.65f && HasSolidFloor(h0.position) && !CCCrewCat.AnyNear(h0.position, 0.80f, c))
+            { found = h0.position; return true; }
+            for (int ring = 0; ring < 2; ring++)
+            {
+                float rad = ring == 0 ? 0.9f : 1.45f;
+                for (int i = 0; i < 8; i++)
+                {
+                    float ang = i * 45f * Mathf.Deg2Rad;
+                    Vector3 cand = want + new Vector3(Mathf.Cos(ang), 0f, Mathf.Sin(ang)) * rad;
+                    if (NavMesh.SamplePosition(cand + Vector3.up * 0.15f, out NavMeshHit h, 0.65f, NavMesh.AllAreas) &&
+                        Mathf.Abs(h.position.y - floor) <= 0.65f && HasSolidFloor(h.position) && !CCCrewCat.AnyNear(h.position, 0.76f, c))
+                    { found = h.position; return true; }
+                }
+            }
+            return false;
+        }
+
         /// <summary>Шаг сценария. true — сценарий кончился (или кота/сценария нет).</summary>
         private static bool RunRoutine(CCCrewCat c, Routine rt, float floor, float now)
         {
             if (c == null || rt == null) return true;
+            // v159: пока кот уворачивается от техники (Busy), таймеры шага монтажа стоят на паузе — не срываем работу!
+            if (c.Busy) { if (rt.Has) rt.Until += Time.deltaTime; return false; }
             if (!rt.Has)
             {
                 if (rt.Q.Count == 0) return true;
@@ -63,32 +114,49 @@ namespace CatCooks.Crews
                 {
                     case 0:
                     {
-                        // точка не на полу котов (над дырой, за краем) — шаг пропустить
-                        if (!NavMesh.SamplePosition(st.P + Vector3.up * 0.1f, out NavMeshHit h, 0.6f, NavMesh.AllAreas) || Mathf.Abs(h.position.y - floor) > 0.6f)
+                        if (!FindFreeNear(st.P, floor, c, out Vector3 dst))
                         { rt.Has = false; return false; }
-                        Vector3 d = c.Position - h.position; d.y = 0f;
+                        Vector3 d = c.Position - dst; d.y = 0f;
                         if (d.sqrMagnitude < 0.05f) { rt.Has = false; return false; }
-                        if (CCCrewCat.AnyNear(h.position, 0.6f, c)) { rt.Has = false; return false; }   // v138: там стоит другой — шаг пропустить
-                        c.GoTo(h.position);
+                        c.GoTo(dst);
                         c.ServerSetActivity(CCCrewActivity.Walk);
                         rt.Until = now + 20f;
                         break;
                     }
                     case 1:
-                        if (st.T != CCTool.None) UseTool(c, st.T, floor);
+                        UseTool(c, st.T, floor, st.A == CCCrewActivity.Weld || st.A == CCCrewActivity.BoxDown);
                         c.FaceTo(st.Face);
                         c.ServerSetActivity(st.A);
                         rt.Until = now + st.Sec;
                         break;
+                    case 7:
+                        if (st.T == CCTool.Welder && c.BoxPlaced) c.ServerBoxUp();
+                        UseTool(c, st.T, floor, false);
+                        rt.Has = false;
+                        return false;
+                    case 8:
+                        c.ServerBoxUp();
+                        c.ServerSetBox(CCTool.None);
+                        rt.Has = false;
+                        return false;
+                    case 3:
+                        c.ServerBoxUp();
+                        c.ServerSetActivity(CCCrewActivity.BoxUp);
+                        rt.Until = now + 0.65f;
+                        break;
                     case 4:
                     {
-                        // вплотную — только на твёрдое (рядом с навмешем, не над дырой) и недалеко; иначе — обычный подход
-                        Vector3 d = st.P - c.Position; d.y = 0f;
-                        if (d.sqrMagnitude < 0.02f) { rt.Has = false; return false; }
-                        if (!NearOk(st.P, floor)) { rt.Has = false; return false; }
-                        if (CCCrewCat.AnyNear(new Vector3(st.P.x, floor, st.P.z), 0.6f, c)) { rt.Has = false; return false; }   // v138: точка занята — не лезть в другого
-                        if (d.magnitude > 2.5f) { c.GoTo(st.P); rt.Cur = new RStep { K = 0, P = st.P, Say = st.Say }; rt.Until = now + 20f; c.ServerSetActivity(CCCrewActivity.Walk); break; }
-                        c.ServerStepTo(new Vector3(st.P.x, floor, st.P.z));
+                        // v166: вплотную — только если под обеими лапами реальный твёрдый бетон (HasSolidFloor) и свободно от напарников!
+                        Vector3 target = new Vector3(st.P.x, floor, st.P.z);
+                        Vector3 d = target - c.Position; d.y = 0f;
+                        if (d.sqrMagnitude < 0.03f && HasSolidFloor(target)) { rt.Has = false; return false; }
+                        if (!NearOk(target, floor) || !HasSolidFloor(target) || CCCrewCat.AnyNear(target, 0.78f, c))
+                        {
+                            if (!FindFreeNear(target, floor, c, out target)) { rt.Has = false; return false; }
+                            d = target - c.Position; d.y = 0f;
+                        }
+                        if (d.magnitude > 2.2f) { c.GoTo(target); rt.Cur = new RStep { K = 0, P = target, Say = st.Say }; rt.Until = now + 20f; c.ServerSetActivity(CCCrewActivity.Walk); break; }
+                        c.ServerStepTo(target);
                         c.ServerSetActivity(CCCrewActivity.Walk);
                         rt.Until = now + 6f;
                         break;
@@ -97,8 +165,16 @@ namespace CatCooks.Crews
                     {
                         Vector3 d = st.P - c.Position; d.y = 0f;
                         if (d.sqrMagnitude < 0.02f && Mathf.Abs(st.P.y - c.Position.y) < 0.1f) { rt.Has = false; return false; }
-                        if (CCCrewCat.AnyNear(st.P, 0.6f, c)) { rt.Has = false; return false; }
-                        c.ServerBeamTo(st.P);
+                        // v169: не летим по пустоте; если точка на балке временно занята напарником — чуть смещаемся вдоль балки, а не пропускаем спуск!
+                        if (!BeamPathSolid(c.Position, st.P)) { rt.Has = false; return false; }
+                        Vector3 target = st.P;
+                        if (CCCrewCat.AnyNear(target, 0.52f, c))
+                        {
+                            Vector3 shift = new Vector3(0f, 0f, 0.55f);
+                            if (BeamPathSolid(c.Position, st.P + shift) && !CCCrewCat.AnyNear(st.P + shift, 0.45f, c)) target = st.P + shift;
+                            else if (BeamPathSolid(c.Position, st.P - shift) && !CCCrewCat.AnyNear(st.P - shift, 0.45f, c)) target = st.P - shift;
+                        }
+                        c.ServerBeamTo(target);
                         rt.Until = now + 8f;
                         break;
                     }
@@ -117,7 +193,7 @@ namespace CatCooks.Crews
                     default:
                         c.ServerBoxUp();
                         c.ServerSetActivity(CCCrewActivity.BoxUp);
-                        rt.Until = now + 0.8f;
+                        rt.Until = now + 0.65f;
                         break;
                 }
                 return false;
@@ -167,13 +243,23 @@ namespace CatCooks.Crews
                 float pa = Vector3.Dot(j.WA - ea, perp) >= 0f ? 1f : -1f, pb = Vector3.Dot(j.WB - eb, perp) >= 0f ? 1f : -1f;
                 if (j.Site.BeamStands(p.Cell, sa))
                 {
-                    j.BeamA = true; j.SA = ea + perp * pa * 0.7f - axis * (aIs1 ? 0.12f : -0.12f); j.SA2 = ea - perp * pa * 0.7f - axis * (aIs1 ? 0.12f : -0.12f);
-                    j.JA = ea;
+                    Vector3 sa1 = ea + perp * pa * 0.7f - axis * (aIs1 ? 0.12f : -0.12f);
+                    Vector3 sa2 = ea - perp * pa * 0.7f - axis * (aIs1 ? 0.12f : -0.12f);
+                    if (BeamPathSolid(j.WA, sa1) || BeamPathSolid(j.WA, sa2))
+                    {
+                        j.BeamA = true; j.SA = sa1; j.SA2 = sa2;
+                        j.JA = ea;
+                    }
                 }
                 if (j.Site.BeamStands(p.Cell, sb))
                 {
-                    j.BeamB = true; j.SB = eb + perp * pb * 0.7f + axis * (aIs1 ? 0.12f : -0.12f); j.SB2 = eb - perp * pb * 0.7f + axis * (aIs1 ? 0.12f : -0.12f);
-                    j.JB = eb;
+                    Vector3 sb1 = eb + perp * pb * 0.7f + axis * (aIs1 ? 0.12f : -0.12f);
+                    Vector3 sb2 = eb - perp * pb * 0.7f + axis * (aIs1 ? 0.12f : -0.12f);
+                    if (BeamPathSolid(j.WB, sb1) || BeamPathSolid(j.WB, sb2))
+                    {
+                        j.BeamB = true; j.SB = sb1; j.SB2 = sb2;
+                        j.JB = eb;
+                    }
                 }
             }
         }
@@ -215,35 +301,32 @@ namespace CatCooks.Crews
 
         // ───────── сценарии ─────────
 
-        /// <summary>Пока кран везёт деталь: подготовка места стыка.</summary>
+        private static float Jitter(float sec) => sec * UnityEngine.Random.Range(0.82f, 1.22f);
+
+        /// <summary>Пока кран везёт деталь: подготовка места стыка (только реальные инструменты, без кубиков рулетки).</summary>
         private static Routine PrepRoutine(Vector3 J, Vector3 W, bool second, float fl)
         {
             Vector3 F = FaceAt(J, fl + 0.3f);
-            Vector3 W2 = Around(J, W, second ? -1f : 1f, 0.8f, 0.9f);
+            Vector3 W2 = Around(J, W, second ? -1f : 1f, 0.85f, UnityEngine.Random.Range(0.75f, 1.15f));
             var r = new Routine();
             if (!second)
             {
-                r.Put(F, "кладёт инструмент у стыка");
-                r.Act(CCCrewActivity.Measure, CCTool.Tape, 2.5f, F, "размечает стык рулеткой");
+                r.Act(CCCrewActivity.Inspect, CCTool.Sledge, Jitter(1.4f), F, "осматривает опору");
                 r.Go(W2, "обходит стык");
-                r.Act(CCCrewActivity.Kneel, CCTool.None, 2f, F, "проверяет опорную пластину");
-                r.Act(CCCrewActivity.Measure, CCTool.Tape, 1.5f, F, "сверяет отметку");
+                r.Act(CCCrewActivity.Hammer, CCTool.Hammer, Jitter(1.4f), F, "простукивает закладную молотком");
                 r.Go(W, "встаёт на приём детали");
             }
             else
             {
-                r.Act(CCCrewActivity.Inspect, CCTool.None, 2f, F, "осматривает опору");
-                r.Put(F, "кладёт инструмент у стыка");
+                r.Act(CCCrewActivity.Inspect, CCTool.Hammer, Jitter(1.3f), F, "проверяет опору");
                 r.Go(W2, "заходит сбоку");
-                r.Act(CCCrewActivity.Measure, CCTool.Tape, 2.5f, F, "меряет вылет");
-                r.Act(CCCrewActivity.Kneel, CCTool.None, 1.5f, F, "чистит опору от мусора");
+                r.Act(CCCrewActivity.Inspect, CCTool.None, Jitter(1.2f), F, "готовится принять край");
                 r.Go(W, "встаёт на приём детали");
             }
             return r;
         }
 
-        /// <summary>После отцепки: монтажник крепит свой конец.</summary>
-        /// <summary>v138: монтажник на балке у торца средней балки: работает с балки, ходит по ней на другую сторону стыка.</summary>
+        /// <summary>v138/v161: монтажник на балке у торца средней балки: работает с балки реальными инструментами (кувалда, молоток, гвоздемёт).</summary>
         private static Routine BeamMountRoutine(Vector3 J, Vector3 S, Vector3 S2, bool second)
         {
             Vector3 F = J + Vector3.up * 0.15f;
@@ -251,115 +334,269 @@ namespace CatCooks.Crews
             r.Beam(S, "стоит на балке у стыка");
             if (!second)
             {
-                r.Act(CCCrewActivity.Sledge, CCTool.Sledge, 3f, F, "осаживает балку кувалдой");
-                r.Act(CCCrewActivity.Kneel, CCTool.None, 1.4f, F, "присел на балке, смотрит зазор");
+                r.Act(CCCrewActivity.Sledge, CCTool.Sledge, Jitter(2.6f), F, "осаживает балку кувалдой");
                 r.Beam(S2, "переходит по балке на другую сторону стыка");
-                r.Act(CCCrewActivity.Sledge, CCTool.Sledge, 2f, F, "добивает до упора");
-                r.Act(CCCrewActivity.Drill, CCTool.Drill, 3f, F, "сверлит отверстие под болт");
-                r.Act(CCCrewActivity.Bolt, CCTool.Wrench, 2.5f, F, "наживляет болты");
+                r.Act(CCCrewActivity.Hammer, CCTool.Hammer, Jitter(2.4f), F, "подбивает молотком");
                 r.Beam(S, "возвращается по балке");
-                r.Act(CCCrewActivity.Drill, CCTool.Drill, 2.5f, F, "второе отверстие");
-                r.Act(CCCrewActivity.Bolt, CCTool.Wrench, 3f, F, "затягивает болты ключом");
+                r.Act(CCCrewActivity.Sledge, CCTool.Sledge, Jitter(2.0f), F, "добивает кувалдой до упора");
             }
             else
             {
-                r.Act(CCCrewActivity.Dock, CCTool.Crowbar, 2f, F, "подводит ломом свой торец");
-                r.Act(CCCrewActivity.Drill, CCTool.Drill, 3f, F, "сверлит отверстие под болт");
-                r.Act(CCCrewActivity.Bolt, CCTool.Wrench, 2.5f, F, "наживляет болты");
+                r.Act(CCCrewActivity.Hammer, CCTool.Hammer, Jitter(2.5f), F, "лупит молотком по стыку");
                 r.Beam(S2, "переходит по балке");
-                r.Act(CCCrewActivity.Sledge, CCTool.Sledge, 2.5f, F, "подбивает кувалдой");
-                r.Act(CCCrewActivity.Kneel, CCTool.None, 1.2f, F, "присел, смотрит зазор");
+                r.Act(CCCrewActivity.Sledge, CCTool.Sledge, Jitter(2.4f), F, "подбивает край кувалдой");
                 r.Beam(S, "возвращается по балке");
-                r.Act(CCCrewActivity.Bolt, CCTool.Wrench, 3f, F, "затягивает болты ключом");
+                r.Act(CCCrewActivity.NailGun, CCTool.NailGun, Jitter(2.0f), F, "пристреливает крепёж гвоздемётом");
             }
-            r.Act(CCCrewActivity.Inspect, CCTool.None, 1.5f, F, "проверяет стык");
             return r;
         }
 
-        private static Routine MountRoutine(Vector3 J, Vector3 W, bool second, float fl, bool high, bool glass)
+        // ───────── v160: 3-этапный командный цикл монтажа для всех 4 котов ─────────
+        // Стадия 0: двое по краям бьют кувалдой/молотком/ломом; сварщик несёт и ставит аппарат; сигнальщик командует и меряет.
+        // Стадия 1: сварщик варит Край А, потом Край Б; ближайший монтажник отступает на шаг и «втыкает»/наблюдает рядом; сигнальщик контролирует.
+        // Стадия 2: сварщик И монтажник А ОБА берут болгарки и одновременно зачищают швы с двух краёв; монтажник Б проверяет; сигнальщик принимает работу.
+
+        /// <summary>Стадия 0 (монтажники А и Б): силовая осадка ЛЮБОЙ балки/колонны/плиты кувалдой, молотком и гвоздемётом (без ключей и муляжей).</summary>
+        private static Routine Stage0MountRoutine(Vector3 J, Vector3 W, bool second, float fl, bool high, bool glass, bool stayPut = false)
         {
-            Vector3 F = FaceAt(J, fl + 0.3f);
-            Vector3 W2 = Around(J, W, second ? -1f : 1f, 0.8f, 0.9f);
-            Vector3 T = Touch(J, W), T2 = Around(J, W, second ? -1f : 1f, 0.45f, 0.75f);   // v136: у самого стыка и с другой его стороны
+            Vector3 F = FaceAt(J, fl + 0.35f);
+            Vector3 T = Touch(J, W), T2 = Around(J, W, second ? -1f : 1f, 0.48f, 0.75f);
             var r = new Routine();
-            if (high)
-            {
-                Vector3 up = F + Vector3.up * 3f;
-                r.Act(CCCrewActivity.HoldUp, CCTool.None, 3f, up, "держит оттяжку");
-                r.Act(CCCrewActivity.Measure, CCTool.Tape, 2.5f, F, "сверяет отметку рулеткой");
-                r.Go(W2, "заходит с другой стороны");
-                r.Act(CCCrewActivity.Inspect, CCTool.None, 2.5f, up, "проверяет стык снизу");
-                r.Go(W, "возвращается");
-                r.Act(CCCrewActivity.Signal, CCTool.None, 1.5f, up, "показывает: готово");
-                return r;
-            }
             if (glass)
             {
-                r.Near(T, "подходит к раме");
-                r.Act(CCCrewActivity.HoldUp, CCTool.None, 2.5f, F, "придерживает раму");
-                r.Act(CCCrewActivity.Drill, CCTool.Drill, 3f, F, "сверлит под анкер");
-                r.Near(T2, "переходит к другому краю рамы");
-                r.Act(CCCrewActivity.Drill, CCTool.Drill, 2.5f, F, "второй анкер");
-                r.Act(CCCrewActivity.Bolt, CCTool.Wrench, 2.5f, F, "затягивает анкеры");
-                r.Act(CCCrewActivity.Glaze, CCTool.None, 3f, F, "проходит шов герметиком");
-                r.Near(T, "отходит");
-                r.Act(CCCrewActivity.Inspect, CCTool.None, 1.5f, F, "проверяет раму");
+                if (!stayPut) r.Near(T, "подходит к раме");
+                r.Act(CCCrewActivity.HoldUp, CCTool.None, Jitter(2.2f), F, "придерживает раму");
+                r.Act(CCCrewActivity.NailGun, CCTool.NailGun, Jitter(2.4f), F, "крепит раму гвоздемётом");
+                if (!stayPut) r.Near(T2, "переходит к другому краю рамы");
+                r.Act(CCCrewActivity.Glaze, CCTool.None, Jitter(2.4f), F, "выравнивает стекло");
+                r.Act(CCCrewActivity.Inspect, CCTool.None, 1.1f, F, "проверяет раму");
                 return r;
             }
             if (!second)
             {
-                r.Near(T, "подходит вплотную к стыку");
-                r.Act(CCCrewActivity.Sledge, CCTool.Sledge, 3f, F, "осаживает деталь кувалдой");
-                r.Act(CCCrewActivity.Kneel, CCTool.None, 1.4f, F, "смотрит зазор в стыке");
-                r.Near(T2, "заходит с другой стороны стыка");
-                r.Act(CCCrewActivity.Sledge, CCTool.Sledge, 2f, F, "добивает до упора");
-                r.Act(CCCrewActivity.Drill, CCTool.Drill, 3f, F, "сверлит отверстие под болт");
-                r.Act(CCCrewActivity.Bolt, CCTool.Wrench, 2.5f, F, "наживляет болты");
-                r.Near(T, "возвращается к торцу");
-                r.Act(CCCrewActivity.Drill, CCTool.Drill, 2.5f, F, "второе отверстие");
-                r.Act(CCCrewActivity.Bolt, CCTool.Wrench, 3f, F, "затягивает болты ключом");
-                r.Act(CCCrewActivity.Inspect, CCTool.None, 1.5f, F, "проверяет стык");
+                // Край А: кувалда → молоток → кувалда
+                if (!stayPut) r.Near(T, "подходит к стыку А");
+                r.Act(CCCrewActivity.Sledge, CCTool.Sledge, Jitter(2.8f), F, "осаживает балку кувалдой");
+                r.Act(CCCrewActivity.Hammer, CCTool.Hammer, Jitter(2.4f), F, "подбивает стык молотком");
+                if (!stayPut) r.Near(T2, "заходит с другой стороны стыка");
+                r.Act(CCCrewActivity.Sledge, CCTool.Sledge, Jitter(2.0f), F, "добивает кувалдой до упора");
             }
             else
             {
-                r.Near(T, "подходит вплотную к стыку");
-                r.Act(CCCrewActivity.Dock, CCTool.Crowbar, 2f, F, "подводит ломом свой конец");
-                r.Act(CCCrewActivity.Drill, CCTool.Drill, 3f, F, "сверлит отверстие под болт");
-                r.Act(CCCrewActivity.Bolt, CCTool.Wrench, 2.5f, F, "наживляет болты");
-                r.Near(T2, "заходит с другой стороны стыка");
-                r.Act(CCCrewActivity.Sledge, CCTool.Sledge, 2.5f, F, "подбивает кувалдой");
-                r.Act(CCCrewActivity.Kneel, CCTool.None, 1.2f, F, "смотрит зазор");
-                r.Act(CCCrewActivity.Drill, CCTool.Drill, 2.5f, F, "второе отверстие");
-                r.Near(T, "возвращается к торцу");
-                r.Act(CCCrewActivity.Bolt, CCTool.Wrench, 3f, F, "затягивает болты ключом");
-                r.Act(CCCrewActivity.Inspect, CCTool.None, 1.5f, F, "проверяет стык");
+                // Край Б: молоток → кувалда → гвоздемёт
+                if (!stayPut) r.Near(T, "подходит к стыку Б");
+                r.Act(CCCrewActivity.Hammer, CCTool.Hammer, Jitter(2.6f), F, "лупит молотком по стыку");
+                if (!stayPut) r.Near(T2, "заходит с другой стороны стыка");
+                r.Act(CCCrewActivity.Sledge, CCTool.Sledge, Jitter(2.5f), F, "осаживает свой край кувалдой");
+                r.Act(CCCrewActivity.NailGun, CCTool.NailGun, Jitter(2.0f), F, "пристреливает крепёж гвоздемётом");
             }
             return r;
         }
 
-        /// <summary>Сварщик: оба стыка по очереди (встаёт не на место монтажника, а с другой стороны от него).</summary>
-        private static Routine WeldRoutine(Vector3 JA, Vector3 WA, Vector3 JB, Vector3 WB, float fl)
+        /// <summary>Стадия 0 (сварщик): берёт сварочный аппарат + держак в лапы, несёт к краю плиты у стыка А, ставит аппарат на твёрдую плиту и готовится варить.</summary>
+        private static Routine Stage0WelderPrepRoutine(Vector3 JA, Vector3 WA, float fl)
+        {
+            Vector3 F = FaceAt(JA, fl + 0.15f);
+            Vector3 w0 = NearOk(Around(JA, WA, -1f, 0.72f, 0.75f), fl) ? Around(JA, WA, -1f, 0.72f, 0.75f) : WA;
+            var r = new Routine();
+            r.Equip(CCTool.Welder, "берёт сварочный аппарат");
+            r.Go(w0, "несёт сварочный аппарат к стыку А");
+            r.Act(CCCrewActivity.BoxDown, CCTool.Welder, 0.65f, F, "ставит сварочный аппарат на плиту у шва А");
+            r.Act(CCCrewActivity.Inspect, CCTool.Welder, 1.0f, F, "проверяет электрод у шва А");
+            return r;
+        }
+
+        /// <summary>Стадия 1 (сварщик): СПУСКАЕТСЯ прямо на балку к шву А (приоритет onBeam!), варит шов А,
+        /// затем возвращается на плиту, переносит аппарат к стыку Б, ставит на плиту и спускается на балку варить шов Б!</summary>
+        private static Routine Stage1WeldBothRoutine(Vector3 JA, Vector3 WA, bool beamA, Vector3 SA, Vector3 SA2, Vector3 JB, Vector3 WB, bool beamB, Vector3 SB, Vector3 SB2, float fl)
         {
             var r = new Routine();
             for (int k = 0; k < 2; k++)
             {
                 Vector3 J = k == 0 ? JA : JB, W = k == 0 ? WA : WB;
-                float side = k == 0 ? -1f : 1f;                                                    // монтажник обходит стык в другую сторону
-                Vector3 F = FaceAt(J, fl + 0.2f);
-                Vector3 w0 = Around(J, W, side, 0.9f, 1.1f);
-                Vector3 w1 = Around(J, W, side, 0.45f, 0.85f);                                    // v136: вплотную к шву
-                Vector3 w2 = Around(J, W, side, 0.45f, 1.35f);
-                string n = k == 0 ? "№1" : "№2";
-                r.Go(w0, "несёт сварочный аппарат к стыку " + n);
-                r.Near(w1, "подходит к шву вплотную");
-                r.Act(CCCrewActivity.BoxDown, CCTool.Welder, 0.9f, F, "ставит аппарат, тянет кабель");
-                r.Act(CCCrewActivity.Kneel, CCTool.None, 0.8f, F, "опускает маску");
-                r.Act(CCCrewActivity.Weld, CCTool.Welder, 4f, F, "варит корень шва " + n);
-                r.Near(w2, "переходит вдоль шва");
-                r.Act(CCCrewActivity.Weld, CCTool.Welder, 3f, F, "второй проход шва " + n);
-                r.Act(CCCrewActivity.Grind, CCTool.Grinder, 2.5f, F, "зачищает шов болгаркой");
-                r.Act(CCCrewActivity.Inspect, CCTool.None, 1.2f, F, "проверяет шов");
-                r.BoxUp("сматывает кабель, берёт аппарат");
+                bool onBeam = k == 0 ? beamA : beamB;
+                Vector3 S1 = k == 0 ? SA : SB, S2 = k == 0 ? SA2 : SB2;
+                float side = k == 0 ? -1f : 1f;
+                Vector3 seam1 = Touch(J, W, 0.42f);
+                Vector3 seam2 = Around(J, W, side, 0.44f, 0.50f);
+                bool slabAtSeam = NearOk(seam1, fl);
+                Vector3 F = FaceAt(J, (onBeam ? S1.y : fl) + 0.12f);
+                string n = k == 0 ? "А" : "Б";
+                if (k == 1)
+                {
+                    r.Equip(CCTool.Welder, "берёт сварочный аппарат ко второму краю");
+                    r.Go(W, "несёт сварочный аппарат к стыку " + n);
+                }
+                // v169: ПРИОРИТЕТ — спуститься прямо на стальную балку (onBeam)!
+                // На Крае А (k==0) сначала идём в S2 (противоположная от Монтажника А сторона — всегда свободна!), затем в S1!
+                if (onBeam)
+                {
+                    Vector3 firstS = k == 0 ? S2 : S1;
+                    Vector3 secondS = k == 0 ? S1 : S2;
+                    r.Go(W, "подходит к краю плиты у шва " + n);
+                    r.Act(CCCrewActivity.BoxDown, CCTool.Welder, 0.45f, F, "ставит аппарат на краю плиты у шва " + n);
+                    r.Beam(firstS, "спускается на балку прямо к шву " + n);
+                    r.Act(CCCrewActivity.Weld, CCTool.Welder, Jitter(3.2f), F, "варит шов " + n + " на балке");
+                    r.Beam(secondS, "переходит по балке вдоль шва " + n);
+                    r.Act(CCCrewActivity.Weld, CCTool.Welder, Jitter(2.6f), F, "проваривает край " + n);
+                    r.Go(W, "поднимается с балки к аппарату");
+                }
+                else if (slabAtSeam)
+                {
+                    r.Near(seam1, "подходит вплотную к шву " + n);
+                    r.Act(CCCrewActivity.BoxDown, CCTool.Welder, 0.45f, F, "ставит аппарат у шва " + n);
+                    r.Act(CCCrewActivity.Weld, CCTool.Welder, Jitter(3.2f), F, "варит шов " + n);
+                    if (NearOk(seam2, fl)) r.Near(seam2, "ведёт электрод вдоль шва " + n);
+                    r.Act(CCCrewActivity.Weld, CCTool.Welder, Jitter(2.6f), F, "проваривает край " + n);
+                }
+                else
+                {
+                    r.Go(W, "подходит к стыку " + n);
+                    r.Act(CCCrewActivity.BoxDown, CCTool.Welder, 0.45f, F, "ставит аппарат у шва " + n);
+                    r.Act(CCCrewActivity.Weld, CCTool.Welder, Jitter(4.2f), F, "варит шов " + n);
+                }
+            }
+            return r;
+        }
+
+        /// <summary>Стадия 1 (монтажник А): уступает балку А сварщику, страхует/следит за швом (БЕЗ битья в пустой бетон!), а как только сварщик ушёл к краю Б — сразу начинает зачистку реального шва А!</summary>
+        private static Routine Stage1HelpARoutine(Vector3 JA, Vector3 WA, bool beamA, Vector3 SA, Vector3 SA2, float fl)
+        {
+            Vector3 F = FaceAt(JA, (beamA ? SA.y : fl) + 0.15f);
+            Vector3 watch = NearOk(Around(JA, WA, 1f, 1.35f, 0.9f), fl) ? Around(JA, WA, 1f, 1.35f, 0.9f) : WA;
+            var r = new Routine();
+            r.Go(watch, "освобождает балку А сварщику");
+            r.Act(CCCrewActivity.Inspect, CCTool.None, Jitter(7.5f), F, "следит за сваркой стыка А");
+            return r;
+        }
+
+        /// <summary>Стадия 1 (монтажник Б): добивает РЕАЛЬНЫЙ стык Б прямо на балке Б пока сварщик на А, затем сходит на плиту (уступая балку Б) и страхует сварку без битья в пустоту.</summary>
+        private static Routine Stage1HelpBRoutine(Vector3 JB, Vector3 WB, bool beamB, Vector3 SB, float fl)
+        {
+            Vector3 F = FaceAt(JB, (beamB ? SB.y : fl) + 0.15f);
+            Vector3 watch = NearOk(Around(JB, WB, -1f, 1.35f, 0.9f), fl) ? Around(JB, WB, -1f, 1.35f, 0.9f) : WB;
+            var r = new Routine();
+            if (beamB)
+            {
+                r.Act(CCCrewActivity.Sledge, CCTool.Sledge, Jitter(2.4f), F, "подсаживает край Б кувалдой перед сваркой");
+                r.Act(CCCrewActivity.Hammer, CCTool.Hammer, Jitter(2.0f), F, "подбивает стык Б молотком");
+            }
+            r.Go(watch, "сходит с балки Б, уступая место сварщику");
+            r.Act(CCCrewActivity.Inspect, CCTool.None, Jitter(6.0f), F, "следит за сваркой стыка Б");
+            return r;
+        }
+
+        /// <summary>Стадия 1 (высокая верхняя балка на подъёмнике/лестнице): кот наверху прямо на высоте проваривает стык балки с колонной!</summary>
+        private static Routine Stage1HighWeldRoutine(Vector3 J, float catY, string tag)
+        {
+            Vector3 F = FaceAt(J, catY + 0.25f);
+            var r = new Routine();
+            r.Act(CCCrewActivity.Weld, CCTool.Welder, Jitter(5.2f), F, "варит верхний стык " + tag + " на высоте");
+            r.StowBox();
+            return r;
+        }
+
+        /// <summary>Стадия 1 (сварщик внизу при высотном монтаже): страхует подъёмник/лестницу и подаёт команды напарникам наверху.</summary>
+        private static Routine Stage1GroundAssistRoutine(Vector3 JA, Vector3 WA, float fl)
+        {
+            Vector3 F = FaceAt(JA, fl + 3.5f);
+            Vector3 spot = NearOk(Around(JA, WA, -1f, 1.8f, 1.0f), fl) ? Around(JA, WA, -1f, 1.8f, 1.0f) : WA;
+            var r = new Routine();
+            r.Go(spot, "страхует подъёмник снизу");
+            r.Act(CCCrewActivity.Inspect, CCTool.None, Jitter(3.0f), F, "проверяет подъёмник и страховку");
+            r.Act(CCCrewActivity.Point, CCTool.None, Jitter(2.5f), F, "показывает шов напарнику наверху");
+            return r;
+        }
+
+        /// <summary>Стадия 2 (сварщик внизу при высотном монтаже): принимает зачистку сверху.</summary>
+        private static Routine Stage2GroundPackRoutine(Vector3 JA, Vector3 WA, float fl)
+        {
+            Vector3 F = FaceAt(JA, fl + 3.5f);
+            var r = new Routine();
+            r.StowBox();
+            r.Act(CCCrewActivity.Inspect, CCTool.None, Jitter(3.8f), F, "следит за зачисткой наверху");
+            return r;
+        }
+
+        /// <summary>Стадия 2 (зачистка болгаркой): ОБА кота убирают лишнее (НИКАКОГО сварочника в руке с болгаркой!), спускаются на балку / вплотную к швам А и Б и зачищают их болгарками!</summary>
+        private static Routine Stage2GrindRoutine(Vector3 J, Vector3 W, bool onBeam, Vector3 S1, Vector3 S2, float side, float fl, bool stayPut, bool stowBoxBefore, string tag)
+        {
+            Vector3 g1 = Touch(J, W, 0.42f);
+            Vector3 g2 = Around(J, W, side, 0.44f, 0.50f);
+            bool slabAtSeam = NearOk(g1, fl);
+            Vector3 F = FaceAt(J, (onBeam && !stayPut ? S1.y : fl) + 0.12f);
+            var r = new Routine();
+            // v165: перед взятием болгарки всегда убираем сварочный аппарат (чтобы кот не держал в двух лапах одновременно болгарку и сварочник!)
+            if (stowBoxBefore) r.StowBox("убирает сварочный аппарат");
+            r.Equip(CCTool.Grinder, "берёт болгарку");
+            if (stayPut)
+            {
+                r.Act(CCCrewActivity.Grind, CCTool.Grinder, Jitter(4.4f), F, "зачищает шов " + tag + " болгаркой");
+            }
+            else if (onBeam)
+            {
+                r.Go(W, "подходит с болгаркой к балке " + tag);
+                r.Beam(S1, "спускается с болгаркой на балку к шву " + tag);
+                r.Act(CCCrewActivity.Grind, CCTool.Grinder, Jitter(3.0f), F, "зачищает шов " + tag + " болгаркой");
+                r.Beam(S2, "переходит по балке вдоль шва " + tag);
+                r.Act(CCCrewActivity.Grind, CCTool.Grinder, Jitter(2.2f), F, "полирует край " + tag + " болгаркой");
+                r.Go(W, "поднимается с балки на плиту");
+            }
+            else if (slabAtSeam)
+            {
+                r.Near(g1, "подходит с болгаркой к шву " + tag);
+                r.Act(CCCrewActivity.Grind, CCTool.Grinder, Jitter(3.0f), F, "зачищает шов " + tag + " болгаркой");
+                if (NearOk(g2, fl)) r.Near(g2, "ведёт болгарку вдоль шва " + tag);
+                r.Act(CCCrewActivity.Grind, CCTool.Grinder, Jitter(2.2f), F, "полирует край " + tag + " болгаркой");
+            }
+            else
+            {
+                r.Go(W, "подходит с болгаркой к шву " + tag);
+                r.Act(CCCrewActivity.Grind, CCTool.Grinder, Jitter(4.0f), F, "зачищает шов " + tag + " болгаркой");
+            }
+            return r;
+        }
+
+        /// <summary>Стадия 2 (монтажник Б): проверяет готовый шов и принимает работу (БЕЗ битья молотком/гвоздемётом по пустому бетону!).</summary>
+        private static Routine Stage2FastenRoutine(Vector3 JA, Vector3 WA, Vector3 JB, Vector3 WB, float fl, bool stayPut)
+        {
+            Vector3 F = FaceAt(JB, fl + 0.15f);
+            Vector3 workSpot = NearOk(Around(JB, WB, 1f, 1.15f, 0.9f), fl) ? Around(JB, WB, 1f, 1.15f, 0.9f) : WB;
+            var r = new Routine();
+            if (!stayPut) r.Go(workSpot, "осматривает шов сбоку");
+            r.Act(CCCrewActivity.Inspect, CCTool.None, Jitter(3.2f), F, "проверяет качество шва");
+            r.Act(CCCrewActivity.Signal, CCTool.None, 1.4f, F, "показывает: стык готов!");
+            return r;
+        }
+
+        /// <summary>Сигнальщик-командир: обходит монтаж, машет, командует и помогает на всех 3 стадиях (без кубиков рулетки).</summary>
+        private static Routine CommanderRoutine(Vector3 JA, Vector3 JB, Vector3 WA, float fl, int stage)
+        {
+            Vector3 mid = (JA + JB) * 0.5f;
+            Vector3 F = FaceAt(mid, fl + 0.4f);
+            Vector3 s1 = Around(mid, WA, -1f, 2.2f, UnityEngine.Random.Range(-0.9f, 0.9f));
+            Vector3 s2 = Around(mid, WA, 1f, 2.3f, UnityEngine.Random.Range(-0.9f, 0.9f));
+            var r = new Routine();
+            if (stage == 0)
+            {
+                r.Go(s1, "командует осадкой балки");
+                r.Act(CCCrewActivity.Point, CCTool.None, Jitter(2.4f), JA, "машет: бей край А!");
+                r.Act(CCCrewActivity.Talk, CCTool.None, Jitter(2.2f), JB, "командует напарникам");
+                r.Go(s2, "обходит посмотреть сбоку");
+                r.Act(CCCrewActivity.Signal, CCTool.None, Jitter(2.0f), F, "показывает уровень");
+            }
+            else if (stage == 1)
+            {
+                r.Go(s2, "контролирует сварку");
+                r.Act(CCCrewActivity.Point, CCTool.None, Jitter(3.2f), JA, "указывает на стык А");
+                r.Act(CCCrewActivity.Talk, CCTool.None, Jitter(3.0f), JB, "командует: переходи на край Б!");
+                r.Act(CCCrewActivity.Inspect, CCTool.None, Jitter(2.8f), F, "следит за сваркой");
+            }
+            else
+            {
+                r.Go(s1, "принимает зачистку швов");
+                r.Act(CCCrewActivity.Inspect, CCTool.None, Jitter(2.4f), F, "проверяет зачистку болгаркой");
+                r.Act(CCCrewActivity.Signal, CCTool.None, Jitter(1.8f), F, "машет: деталь готова!");
             }
             return r;
         }
@@ -379,7 +616,7 @@ namespace CatCooks.Crews
             {
                 if (!site.SlabStands(CCHouseBuild.NextCell(p.Cell, s))) continue;
                 Vector3 dir = site.SideDir(s), perp = site.SideDir(s < 2 ? 2 : 0);
-                for (int u = -2; u <= 2; u++) cand.Add(AtY(cc + dir * (half + 0.7f) + perp * (half * 0.4f * u), floor));
+                for (int u = -2; u <= 2; u++) cand.Add(AtY(cc + dir * (half + 1.05f) + perp * (half * 0.4f * u), floor));
             }
             if (cand.Count < 2) return false;
             PieceEnds(site, p, floor, out Vector3 e1, out Vector3 e2);

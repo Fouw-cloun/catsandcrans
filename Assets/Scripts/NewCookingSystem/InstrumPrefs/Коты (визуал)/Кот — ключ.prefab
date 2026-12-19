@@ -43,7 +43,7 @@ GameObject:
   - component: {fileID: 7096089376529732428}
   - component: {fileID: 8440875767596706340}
   - component: {fileID: 5258706084423431986}
-  m_Layer: 0
+  m_Layer: 6
   m_Name: "\u041C\u043E\u0434\u0435\u043B\u044C"
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -59,12 +59,12 @@ Transform:
   m_GameObject: {fileID: 4433753537695892314}
   serializedVersion: 2
   m_LocalRotation: {x: -0, y: -0, z: -0, w: 1}
-  m_LocalPosition: {x: -0.000000006892989, y: 0.0038452274, z: 0.0000007083872}
-  m_LocalScale: {x: 145.74849, y: 145.74849, z: 145.74849}
+  m_LocalPosition: {x: -0.000000011816551, y: 0.0065918188, z: 0.0000012143779}
+  m_LocalScale: {x: 249.85454, y: 249.85457, z: 249.85452}
   m_ConstrainProportionsScale: 0
   m_Children: []
   m_Father: {fileID: 8587737815984745511}
-  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 90}
 --- !u!33 &8440875767596706340
 MeshFilter:
   m_ObjectHideFlags: 0
@@ -81,13 +81,13 @@ MeshRenderer:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 4433753537695892314}
   m_Enabled: 1
-  m_CastShadows: 1
+  m_CastShadows: 0
   m_ReceiveShadows: 1
   m_DynamicOccludee: 1
   m_StaticShadowCaster: 0
-  m_MotionVectors: 1
-  m_LightProbeUsage: 1
-  m_ReflectionProbeUsage: 1
+  m_MotionVectors: 2
+  m_LightProbeUsage: 0
+  m_ReflectionProbeUsage: 0
   m_RayTracingMode: 2
   m_RayTraceProcedural: 0
   m_RayTracingAccelStructBuildFlagsOverride: 0
@@ -98,7 +98,7 @@ MeshRenderer:
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
-  - {fileID: 2100000, guid: 31321ba15b8f8eb4c954353edc038b1d, type: 2}
+  - {fileID: 2100000, guid: 6b2ddf2939772b247a592ffb2b197ef3, type: 2}
   m_StaticBatchInfo:
     firstSubMesh: 0
     subMeshCount: 0

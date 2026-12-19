@@ -14,6 +14,8 @@ public class MixerButtonPart : MonoBehaviour, IVehiclePart
     [SerializeField] private int _partId = 0;
     [Tooltip("ВКЛ = зелёная (пуск барабана). ВЫКЛ = красная (стоп).")]
     [SerializeField] private bool _turnOn = true;
+    [Tooltip("Если кнопка одна — переключает пуск/стоп по каждому нажатию F.")]
+    [SerializeField] private bool _toggleMode = false;
 
     private ConcreteMixer _mixer;
     private NetworkObject _owningNob;
@@ -29,6 +31,8 @@ public class MixerButtonPart : MonoBehaviour, IVehiclePart
 
     public void ServerUse(PlayerInteractor interactor)
     {
-        if (_mixer != null) _mixer.ServerSetSpinning(_turnOn);
+        if (_mixer == null) return;
+        if (_toggleMode) _mixer.ServerToggleSpinning();
+        else _mixer.ServerSetSpinning(_turnOn);
     }
 }

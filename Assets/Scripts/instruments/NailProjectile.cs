@@ -62,6 +62,43 @@ public class NailProjectile : NetworkBehaviour
     private void Update()
     {
         if (!base.IsServerInitialized) return;
+        if (CCPigeonMob.All.Count > 0) CCPigeonMob.ScatterNear(transform.position, 3.8f, "выстрел гвоздемёта рядом!");
         if (Time.time - _spawnTime >= _lifetime) base.Despawn();
+    }
+
+    private void OnTriggerEnter(Collider other)
+    {
+        if (!base.IsServerInitialized || other == null) return;
+        CCCrowMob crow = other.GetComponentInParent<CCCrowMob>();
+        if (crow != null)
+        {
+            crow.ServerOnShot(transform.position, _rb != null ? _rb.linearVelocity : transform.forward);
+            if (NetworkObject != null && NetworkObject.IsSpawned) Despawn();
+            return;
+        }
+        CCWaspNest waspNest = other.GetComponentInParent<CCWaspNest>();
+        if (waspNest != null)
+        {
+            waspNest.ServerHitByNail();
+            if (NetworkObject != null && NetworkObject.IsSpawned) Despawn();
+        }
+    }
+
+    private void OnCollisionEnter(Collision collision)
+    {
+        if (!base.IsServerInitialized || collision == null || collision.collider == null) return;
+        CCCrowMob crow = collision.collider.GetComponentInParent<CCCrowMob>();
+        if (crow != null)
+        {
+            crow.ServerOnShot(transform.position, _rb != null ? _rb.linearVelocity : transform.forward);
+            if (NetworkObject != null && NetworkObject.IsSpawned) Despawn();
+            return;
+        }
+        CCWaspNest waspNest = collision.collider.GetComponentInParent<CCWaspNest>();
+        if (waspNest != null)
+        {
+            waspNest.ServerHitByNail();
+            if (NetworkObject != null && NetworkObject.IsSpawned) Despawn();
+        }
     }
 }

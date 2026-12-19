@@ -39,58 +39,7 @@ namespace CatCooks.Food
         [Range(0.15f, 0.95f)] public float Fill = 0.6f;
 
         private bool _built;
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
-        private bool _potatoSamplesOnly;
 
-        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
-        private static void WatchForTestScene()
-        {
-            UnityEngine.SceneManagement.SceneManager.sceneLoaded -= OnTestSceneLoaded;
-            UnityEngine.SceneManagement.SceneManager.sceneLoaded += OnTestSceneLoaded;
-        }
-
-        private static void OnTestSceneLoaded(UnityEngine.SceneManagement.Scene scene, UnityEngine.SceneManagement.LoadSceneMode mode)
-        {
-            if (Application.isBatchMode || scene.name != "02_Game") return;
-            foreach (var root in scene.GetRootGameObjects())
-                if (root.GetComponentInChildren<CCStyleStand>(true) != null) return;
-            var owner = new GameObject("Образцы пюре (Play)");
-            UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(owner, scene);
-            owner.AddComponent<CCStyleStand>()._potatoSamplesOnly = true;
-        }
-
-        private System.Collections.IEnumerator ShowPortableSamples()
-        {
-            Camera cam = null;
-            while (cam == null || FoodDatabase.Instance == null)
-            {
-                yield return null;
-                cam = Camera.main;
-            }
-            Vector3 forward = Vector3.ProjectOnPlane(cam.transform.forward, Vector3.up).normalized;
-            if (forward.sqrMagnitude < 0.01f) forward = Vector3.forward;
-            transform.rotation = Quaternion.LookRotation(forward, Vector3.up);
-            PlateRowZ = 0f;
-            PlateStep = 0.53f;
-            Vector3 first = cam.transform.position + forward * 2.6f - transform.right * (2f * PlateStep);
-            first.y = FloorY(first, transform, out float floor) ? floor + 0.02f : first.y - 1.2f;
-            transform.position = first;
-            var shader = Shader.Find("Universal Render Pipeline/Lit");
-            if (shader == null) yield break;
-            var steel = new Material(shader) { name = "Полотно (превью)", hideFlags = HideFlags.DontSave };
-            steel.color = new Color(0.59f, 0.65f, 0.68f);
-            PlatePotato("Толчёный картофель", PotatoStage.Crushed, 0, steel);
-            PlatePotato("С комочками", PotatoStage.Lumpy, 1, steel);
-            PlatePotato("Гладкое пюре", PotatoStage.Smooth, 2, steel);
-            var db = FoodDatabase.Instance;
-            var butter = CCStyleStandSlot.FindByTitle(db, "Сливочное масло");
-            var salt = CCStyleStandSlot.FindByTitle(db, "Соль");
-            if (butter != null) Plate(butter, 3, steel);
-            if (salt != null) Plate(salt, 4, steel);
-            CutletPrepRow.Build(this, 0, steel, 2);
-            MorsSampleRow.Build(this, 0, steel);
-        }
-#endif
 
         /// <summary>v23.5b: вёдра стенда — дочерние объекты; выстроить их в ряд вдоль локальной X стенда.</summary>
         [ContextMenu("Выстроить вёдра в ряд")]
@@ -107,13 +56,7 @@ namespace CatCooks.Food
 
         private void Start()
         {
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
-            if (_potatoSamplesOnly)
-            {
-                StartCoroutine(ShowPortableSamples());
-                return;
-            }
-#endif
+
             PlaceOnFloor();                                   // v23.6: вёдра и мастерки — на полу, рядом друг с другом
             Invoke(nameof(Build), 1.5f);                      // база продуктов успевает собраться
             Invoke(nameof(PlaceOnFloor), 0.5f);               // ещё раз, когда сеть расставила объекты

@@ -1,4 +1,4 @@
-﻿// CatCooks 243.4 FiloTray
+// CatCooks 243.4 FiloTray
 using System;
 using System.Collections.Generic;
 using FishNet.Object;
@@ -1004,7 +1004,9 @@ namespace CatCooks.Food
         // v88: шаг отбойника из CookRecipeBook; этот байт читает только визуал.
         private readonly SyncVar<byte> _potatoVisualPhase = new SyncVar<byte>(0);
         internal byte PotatoVisualPhase => _potatoVisualPhase.Value < 64 ? _potatoVisualPhase.Value : (byte)0;
-        internal int CutletMixStep => _potatoVisualPhase.Value >= 64 ? _potatoVisualPhase.Value - 64 : -1;
+        // Disjoint ranges let clients see a change in recipe even at the same mixing progress.
+        internal const int MixStart = 64, BadMixStart = 96;
+        internal int CutletMixStep => _potatoVisualPhase.Value >= MixStart ? _potatoVisualPhase.Value - MixStart : -1;
         private readonly SyncVar<byte> _tatinMixProgress = new(0);
         private readonly SyncVar<uint> _tatinMixLoose = new(0);
         private float _tatinMixUntil;

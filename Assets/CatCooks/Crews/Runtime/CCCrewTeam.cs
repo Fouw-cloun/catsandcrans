@@ -560,7 +560,7 @@ namespace CatCooks.Crews
                 CCCrewCat c = Cat(i);
                 if (c == null) continue;
                 c.SimpleMove = true;                                                             // только по навмешу (лазают — нарочно)
-                c.HopItems = false;
+                c.HopItems = true;                                                               // v158: перепрыгивают/обходят физ. предметы, отталкивают мелочь лапой
                 c.ServerSetBrigade(HatColor);
                 c.ServerSetRank(RankOf(i));
                 c.BigTool = CCTool.None; c.Kit = 0;
@@ -706,6 +706,10 @@ namespace CatCooks.Crews
                 if (c == null) continue;
                 if (c is Collider col && col.isTrigger) { sources.RemoveAt(i); continue; }
                 if (c is CharacterController || c.GetComponentInParent<CCCrewCat>() != null) { sources.RemoveAt(i); continue; }
+                // v158: техника и краны/подъёмники не должны впекаться намертво в навмеш своей площадки
+                NetworkVehicle veh = c.GetComponentInParent<NetworkVehicle>();
+                if (veh != null && (veh.GetComponent<Rigidbody>() != null || veh.GetComponentInParent<Rigidbody>() != null)) { sources.RemoveAt(i); continue; }
+                if (c.GetComponentInParent<CCWorkCrane>() != null || c.GetComponentInParent<CCLiftGear>() != null) { sources.RemoveAt(i); continue; }
                 Rigidbody rb = c.GetComponentInParent<Rigidbody>();
                 if (rb != null && !rb.isKinematic) { sources.RemoveAt(i); continue; }
                 NavMeshBuildSource src = sources[i];
@@ -730,7 +734,7 @@ namespace CatCooks.Crews
             var local = new Bounds(bounds.center - _nm.position, bounds.size);
             if (async) _nmOp = NavMeshBuilder.UpdateNavMeshDataAsync(_nm, st, sources, local);
             else NavMeshBuilder.UpdateNavMeshData(_nm, st, sources, local);
-            _nmRefresh = Time.time + 30f;
+            _nmRefresh = Time.time + 30f + (Mathf.Abs(GetInstanceID()) % 7);
             if (!async && Log) Debug.Log($"[{TeamName}] своя площадка: навмеш {ZoneSize.x:0}×{ZoneSize.z:0} м, источников {sources.Count}", this);
         }
 

@@ -85,6 +85,13 @@ public class NozzleGunItem : InteractableItem
     public HoseRingItem Ring => _ring;
     public Transform HoseAttach => _hoseAttach != null ? _hoseAttach : transform;
 
+    /// <summary>Сервер (для котов-растворщиков): включить/выключить струю брандспойта, если его не держит игрок.</summary>
+    public void ServerCatSetFiring(bool on)
+    {
+        if (!IsServerInitialized || _holdingHand != null) return;
+        if (_firing.Value != on) _firing.Value = on;
+    }
+
     /// <summary>Напор: верхняя гайка гидранта, если подключено; иначе 0.</summary>
     public float SuppliedFlow
     {

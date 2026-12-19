@@ -16,6 +16,8 @@ public sealed class CCWorkshopCraneChassis : MobileCraneChassis
     private bool locked;
     private Vector3 lastVisualPosition, lastVisualForward;
     private bool visualPoseReady;
+    /// <summary>Сервер (для кота-водителя автокрана): когда включено и нет игрока-водителя, шасси едет кинематически по NavMesh.</summary>
+    [System.NonSerialized] public bool AiDriving;
     protected override void Awake()
     {
         base.Awake();
@@ -78,6 +80,19 @@ public sealed class CCWorkshopCraneChassis : MobileCraneChassis
 
     protected override void VehicleFixedUpdate()
     {
+        if (AiDriving && !HasDriver && !state.IsDeployed)
+        {
+            if (!_body.isKinematic)
+            {
+                _body.linearVelocity = Vector3.zero;
+                _body.angularVelocity = Vector3.zero;
+                _body.isKinematic = true;
+            }
+            return;
+        }
+        if (_body.isKinematic && !AiDriving)
+            _body.isKinematic = false;
+
         bool operating=state.IsDeployed;
         bool drive=IsDriving && Mathf.Abs(Input.GetAxisRaw("Vertical"))>.01f;
         bool slow=_body.linearVelocity.sqrMagnitude<.0324f && _body.angularVelocity.sqrMagnitude<.04f;

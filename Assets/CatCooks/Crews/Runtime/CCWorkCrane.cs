@@ -79,7 +79,8 @@ namespace CatCooks.Crews
         private readonly SyncVar<int> _instPiece = new SyncVar<int>(-1);      // деталь на крюке (монтаж) — у всех копия детали
 
         private enum St : byte { Idle, ToPallet, LowerPallet, Hooking, RaisePallet, ToPad, LowerPad, Unhooking, RaisePad,
-                                 InstToPiece, InstDown, InstHover, InstLower, InstDocked }
+                                 InstToPiece, InstDown, InstHover, InstLower, InstDocked,
+                                 CustomToPick, CustomLowerPick, CustomRaisePick, CustomToDrop, CustomLowerDrop, CustomHoldAtDrop }
 
         /// <summary>Монтаж: где кран сейчас (для котов-монтажников).</summary>
         public enum InstallState { None, Fetching, Coming, Hover, Lowering, Docked }
@@ -91,6 +92,19 @@ namespace CatCooks.Crews
         private Transform _clone;
         private int _shownPiece = -1;
         private float _cloneDrop;
+
+        // v181: перенос внешнего груза (рюмка бетона или сменный бетоновоз на TruckSwapZone) — не мешает монтажникам!
+        private bool _customActive, _customCarried, _customHoldAtDrop;
+        private Transform _customObj;
+        private Vector3 _customAttachLocal;
+        private Vector3 _customDropWorld;
+        private float _customTravelClearY;
+        private Quaternion _customSavedRot;
+
+        public bool CustomActive => _customActive;
+        public bool CustomCarrying => _customActive && _customCarried;
+        public bool CustomAtDrop => _customActive && _st == St.CustomHoldAtDrop;
+        public Vector3 HookWorldPos => _hookT != null ? _hookT.position : transform.position;
 
         public static readonly List<CCWorkCrane> All = new List<CCWorkCrane>();
         private void OnEnable() { if (!All.Contains(this)) All.Add(this); }
@@ -172,6 +186,7 @@ namespace CatCooks.Crews
             float top = transform.position.y;
             foreach (CCMaterialStock p in Pads) if (p != null) top = Mathf.Max(top, p.transform.position.y);
             if (_installing) top = Mathf.Max(top, _instTopY + 1f);
+            if (_customActive) top = Mathf.Max(top, _customTravelClearY);
             return Mathf.Max(1.5f, RopeTopY - (top + 3.5f));
         }
 
@@ -306,6 +321,50 @@ namespace CatCooks.Crews
                 case St.RaisePad:
                     if (Move(_slew.Value, _trolley.Value, TravelRope(), false)) { _st = St.Idle; _next = Time.time + 0.5f; }
                     break;
+
+                // ───────── v181: Перенос внешнего груза (рюмка бетона / сменный бетоновоз) ─────────
+                case St.CustomToPick:
+                    if (_customObj == null) { ServerCustomRelease(); break; }
+                    Aim(_customObj.TransformPoint(_customAttachLocal), out float cs1, out float ct1, out _);
+                    if (Move(cs1, ct1, TravelRope(), true)) _st = St.CustomLowerPick;
+                    break;
+                case St.CustomLowerPick:
+                {
+                    if (_customObj == null) { ServerCustomRelease(); break; }
+                    Vector3 pickPt = _customObj.TransformPoint(_customAttachLocal);
+                    float pickRope = Mathf.Max(1.0f, RopeTopY - (pickPt.y + 0.35f));
+                    if (Move(_slew.Value, _trolley.Value, pickRope, false))
+                    {
+                        _customCarried = true;
+                        _customSavedRot = _customObj.rotation;
+                        _st = St.CustomRaisePick;
+                    }
+                    break;
+                }
+                case St.CustomRaisePick:
+                    if (_customObj == null) { ServerCustomRelease(); break; }
+                    if (Move(_slew.Value, _trolley.Value, TravelRope(), false)) _st = St.CustomToDrop;
+                    break;
+                case St.CustomToDrop:
+                    if (_customObj == null) { ServerCustomRelease(); break; }
+                    Aim(_customDropWorld, out float cs2, out float ct2, out _);
+                    if (Move(cs2, ct2, TravelRope(), true)) _st = St.CustomLowerDrop;
+                    break;
+                case St.CustomLowerDrop:
+                {
+                    if (_customObj == null) { ServerCustomRelease(); break; }
+                    float dropRope = Mathf.Max(1.0f, RopeTopY - (_customDropWorld.y + 0.35f));
+                    if (Move(_slew.Value, _trolley.Value, dropRope, false) && Mathf.Abs(_dRope - dropRope) < 0.18f)
+                    {
+                        if (_customHoldAtDrop) _st = St.CustomHoldAtDrop;
+                        else ServerCustomRelease();
+                    }
+                    break;
+                }
+                case St.CustomHoldAtDrop:
+                    // держим груз в точке (например, рюмка льёт бетон над опалубкой или смена бетоновоза!)
+                    if (_customObj == null) ServerCustomRelease();
+                    break;
             }
         }
 
@@ -384,10 +443,46 @@ namespace CatCooks.Crews
 
         // ───────── монтаж: сервер, API для прораба ─────────
 
-        /// <summary>Свободен для монтажа (не возит материал и не монтирует).</summary>
-        public bool InstallFree => IsServerInitialized && _st == St.Idle && !_installing;
+        /// <summary>Свободен для монтажа (не возит материал, не монтирует и не занят спецпереносом).</summary>
+        public bool InstallFree => IsServerInitialized && _st == St.Idle && !_installing && !_customActive;
         /// <summary>v140: кран чем-то занят (везёт груз, монтирует, возвращается).</summary>
-        public bool Busy => _st != St.Idle || _installing;
+        public bool Busy => _st != St.Idle || _installing || _customActive;
+
+        /// <summary>v181: начать перенос реального объекта сцены (рюмка бетона / сменный бетоновоз) башенным краном.</summary>
+        public bool ServerBeginCustomCarry(Transform targetObj, Vector3 attachLocalPoint, Vector3 dropAttachWorldPos, float travelClearY, bool holdAtDrop)
+        {
+            if (!InstallFree || targetObj == null) return false;
+            if (!Reaches(targetObj.position, 1.0f) || !Reaches(dropAttachWorldPos, 1.0f)) return false;
+            _customActive = true;
+            _customCarried = false;
+            _customObj = targetObj;
+            _customAttachLocal = attachLocalPoint;
+            _customDropWorld = dropAttachWorldPos;
+            _customTravelClearY = travelClearY;
+            _customHoldAtDrop = holdAtDrop;
+            _st = St.CustomToPick;
+            if (Log) Debug.Log($"[Кран] «{name}»: спецперенос «{targetObj.name}»", this);
+            return true;
+        }
+
+        /// <summary>v181: перенаправить уже висящий на крюке объект в следующую точку (например, вернуть пустую рюмку или привезти свежий бетоновоз).</summary>
+        public void ServerCustomMoveTo(Vector3 nextDropAttachWorldPos, bool holdThere)
+        {
+            if (!_customActive || !_customCarried) return;
+            _customDropWorld = nextDropAttachWorldPos;
+            _customHoldAtDrop = holdThere;
+            _st = St.CustomRaisePick;
+        }
+
+        /// <summary>v181: отцепить внешний объект и вернуть крюк вверх в режим Idle.</summary>
+        public void ServerCustomRelease()
+        {
+            _customActive = false;
+            _customCarried = false;
+            _customObj = null;
+            _customHoldAtDrop = false;
+            _st = St.RaisePad;
+        }
 
         /// <summary>v140: можно ли привезти груз этого вида к точке (есть поддон с ним и стрела достаёт до точки).</summary>
         public bool CanDeliver(CCCargo c, Vector3 at)
@@ -630,6 +725,12 @@ namespace CatCooks.Crews
                 if (cs != null && _shownPiece < cs.Pieces.Count && cs.Pieces[_shownPiece].Built) { Destroy(_clone.gameObject); _clone = null; }
             }
             if (_clone != null) _clone.position = _hookT.position + Vector3.down * _cloneDrop;
+            if (IsServerInitialized && _customActive && _customCarried && _customObj != null)
+            {
+                Vector3 attachOffWorld = _customSavedRot * Vector3.Scale(_customAttachLocal, _customObj.lossyScale);
+                _customObj.position = _hookT.position + Vector3.down * 0.35f - attachOffWorld;
+                _customObj.rotation = _customSavedRot;
+            }
             if (_shownCargo != _cargo.Value || _shownUnits != _units.Value) ShowLoad();
         }
 

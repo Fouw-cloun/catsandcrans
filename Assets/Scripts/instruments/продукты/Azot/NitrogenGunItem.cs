@@ -106,6 +106,12 @@ namespace CatCooks.Food.Tools
         /// <summary>v19.5: дальность и холод струи — от давления на редукторе баллона.</summary>
         private float JetRange => _range * (_tank != null ? _tank.PressureK : 1f);
 
+        // v190: публичный доступ к параметрам струи азота для живности (заморозка ос и т.п.)
+        public bool IsFlowingNet => Flowing;
+        public Vector3 JetOriginWorld => Nozzle.position;
+        public Vector3 JetDirWorld => JetDir;
+        public float JetRangeWorld => JetRange;
+
         private void Update()
         {
             if (base.IsOwner) OwnerInput();

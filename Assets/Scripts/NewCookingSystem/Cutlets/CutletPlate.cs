@@ -46,7 +46,7 @@ namespace CatCooks.Food
             Bounds pb = PlateBounds();
             float rad = _radius > 0f ? _radius : Mathf.Max(pb.extents.x, pb.extents.z) * 1.05f;
             _best = null; int bestS = -1;
-            foreach (CutletPatty p in Object.FindObjectsByType<CutletPatty>(FindObjectsSortMode.None))
+            foreach (CutletPatty p in CutletPatty.All)
             {
                 if (p == null) continue;
                 FoodPiece fp = p.GetComponent<FoodPiece>();

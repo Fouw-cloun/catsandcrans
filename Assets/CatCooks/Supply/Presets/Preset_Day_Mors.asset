@@ -17,6 +17,9 @@ MonoBehaviour:
   IsDessert: 0
   InMenu: 1
   Portions: 40
+  ScaleTestByPlayers: 0
+  WholeBatches: 0
+  ExactBulkStock: 0
   BaseServings: 40
   ReservePercent: 15
   LimitedStock: 1
@@ -33,3 +36,4 @@ MonoBehaviour:
     Note: "\u043C\u043E\u0440\u0441: \u043F\u043E\u043B\u043C\u0430\u0441\u0442\u0435\u0440\u043A\u0430
       \u043D\u0430 \u043F\u043E\u0440\u0446\u0438\u044E (12 \u043F\u043E\u0440\u0446.
       \u2014 3 \u043C\u0430\u0441\u0442\u0435\u0440\u043A\u0430)"
+  Sides: []

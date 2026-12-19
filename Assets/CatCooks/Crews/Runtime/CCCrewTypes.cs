@@ -6,8 +6,8 @@ namespace CatCooks.Crews
     public enum CCCargo : byte
     {
         None = 0, Steel = 1, Slab = 2, Brick = 3, Glass = 4, Pipes = 5, Mortar = 6,   // v140: раствор (банка/вёдра)
-        // v150: новые бригады (бетонщики, электрики, сантехники, леса, начальство, подсобники)
-        Sand = 7, Concrete = 8, Pole = 9, Spool = 10, Blueprint = 11, Bag = 12, Scaffold = 13, Board = 14, Water = 15, Box = 16
+        // v150: новые бригады (бетонщики, электрики, сантехники, леса, начальство, подсобники, опалубщики)
+        Sand = 7, Concrete = 8, Pole = 9, Spool = 10, Blueprint = 11, Bag = 12, Scaffold = 13, Board = 14, Water = 15, Box = 16, FormworkPanel = 17
     }
 
     /// <summary>Стадия детали внутри клетки дома — порядок стройки.</summary>
@@ -120,11 +120,10 @@ namespace CatCooks.Crews
         /// <summary>Малый инструмент — всегда при себе (на поясе), за ним не ходят.</summary>
         public static bool Belt(CCTool t) => t == CCTool.Hammer || t == CCTool.Wrench || t == CCTool.Tape || t == CCTool.Trowel;
 
-        /// <summary>v112: у инструмента есть «коробка» — сварка (аппарат + ручка), пистолет (коробка гвоздей).
-        /// Носит и то и другое; работая — коробку ставит рядом и держит только ручку/пистолет, потом забирает.</summary>
-        public static bool HasBox(CCTool t) => t == CCTool.Welder || t == CCTool.NailGun;
+        /// <summary>v112/v172: у инструмента есть «коробка/ведро» — сварка (аппарат), пистолет (коробка гвоздей), мастерок (ведро раствора).</summary>
+        public static bool HasBox(CCTool t) => t == CCTool.Welder || t == CCTool.NailGun || t == CCTool.Trowel;
 
-        public static string BoxName(CCTool t) => t == CCTool.Welder ? "сварочный аппарат" : t == CCTool.NailGun ? "коробку гвоздей" : "ящик";
+        public static string BoxName(CCTool t) => t == CCTool.Welder ? "сварочный аппарат" : t == CCTool.NailGun ? "коробку гвоздей" : t == CCTool.Trowel ? "ведро раствора" : "ящик";
 
         public static string ToolName(CCTool t)
         {
@@ -194,6 +193,7 @@ namespace CatCooks.Crews
                 case CCCargo.Board: return "доска опалубки";
                 case CCCargo.Water: return "вода";
                 case CCCargo.Box: return "ящик";
+                case CCCargo.FormworkPanel: return "металлический щит опалубки";
                 default: return "—";
             }
         }
@@ -218,6 +218,7 @@ namespace CatCooks.Crews
                 case CCCargo.Board: return new Color(0.78f, 0.6f, 0.36f);
                 case CCCargo.Water: return new Color(0.25f, 0.55f, 0.9f);
                 case CCCargo.Box: return new Color(0.7f, 0.52f, 0.3f);
+                case CCCargo.FormworkPanel: return new Color(0.16f, 0.36f, 0.50f);
                 default: return Color.white;
             }
         }
@@ -244,6 +245,7 @@ namespace CatCooks.Crews
                 case CCCargo.Scaffold: return new Vector3(1.0f, 0.06f, 1.9f);                 // рама лесов — плашмя над головой
                 case CCCargo.Board: return new Vector3(0.3f, 0.05f, 3.0f);
                 case CCCargo.Box: return new Vector3(0.45f, 0.35f, 0.35f);
+                case CCCargo.FormworkPanel: return new Vector3(0.78f, 0.08f, 1.55f);
                 default: return Vector3.one * 0.3f;
             }
         }
@@ -440,6 +442,19 @@ namespace CatCooks.Crews
                     CCToolKit.Block(root, PrimitiveType.Cube, new Vector3(0f, 0f, s.z * 0.3f), new Vector3(s.x * 1.02f, s.y * 1.1f, 0.05f), new Color(0.55f, 0.4f, 0.22f));
                     CCToolKit.Block(root, PrimitiveType.Cube, new Vector3(0f, 0f, -s.z * 0.3f), new Vector3(s.x * 1.02f, s.y * 1.1f, 0.05f), new Color(0.55f, 0.4f, 0.22f));
                     break;
+                case CCCargo.FormworkPanel:
+                {
+                    // v175: наш фирменный металлический щит опалубки (синяя стальная палуба + жёлтая рама и 3 ребра жёсткости)
+                    Color yellow = new Color(0.95f, 0.72f, 0.10f);
+                    CCToolKit.Block(root, PrimitiveType.Cube, Vector3.zero, s, t);
+                    // боковые жёлтые профили
+                    CCToolKit.Block(root, PrimitiveType.Cube, new Vector3(-s.x * 0.48f, 0.02f, 0f), new Vector3(0.06f, 0.09f, s.z + 0.02f), yellow);
+                    CCToolKit.Block(root, PrimitiveType.Cube, new Vector3(s.x * 0.48f, 0.02f, 0f), new Vector3(0.06f, 0.09f, s.z + 0.02f), yellow);
+                    // 3 поперечных жёлтых ребра жёсткости
+                    for (int ri = -1; ri <= 1; ri++)
+                        CCToolKit.Block(root, PrimitiveType.Cube, new Vector3(0f, 0.03f, ri * s.z * 0.34f), new Vector3(s.x + 0.04f, 0.08f, 0.07f), yellow);
+                    break;
+                }
                 default:                                                                        // ящик
                     CCToolKit.Block(root, PrimitiveType.Cube, Vector3.zero, s, t);
                     CCToolKit.Block(root, PrimitiveType.Cube, new Vector3(0f, s.y * 0.5f, 0f), new Vector3(s.x * 1.01f, 0.01f, 0.06f), new Color(0.85f, 0.2f, 0.15f));

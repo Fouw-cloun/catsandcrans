@@ -23,17 +23,29 @@ namespace CatCooks.Food
         private Material _clumpMat;
         private float _clumpSize = 0.08f;
         private bool _needSample;
+        private int _confirmFrame;
+        private void BeginServing()
+        {
+            _serving = null;
+            _clumpMat = null;
+            _clumpSize = .08f;
+            _clumpColor = new Color(.90f,.85f,.75f,1);
+            _needSample = true;
+            // ScoopSubstanceView may refresh after PlayerHand in this frame.
+            _confirmFrame = Time.frameCount + 1;
+        }
 
-        public void Reset() { _lastLoad = -1; _scoopT = _tossT = -1f; }
+        public void Reset() { _serving = null; _needSample = false; _lastLoad = -1; _scoopT = _tossT = -1f; }
 
         /// <summary>load — сколько на полотне (−1 — неизвестно). point — полотно.</summary>
         public void Apply(Transform cam, Transform item, Transform point, int load)
         {
             if (!Enabled || cam == null || item == null || load < 0) return;
             float dt = Mathf.Min(Time.deltaTime, 0.05f);
+            if (load > 0 && _lastLoad < 0) BeginServing();
             if (_lastLoad >= 0)
             {
-                if (load > _lastLoad) { _scoopT = 0f; _tossT = -1f; _needSample = true; }
+                if (load > _lastLoad) { BeginServing(); _scoopT = 0f; _tossT = -1f; }
                 else if (load < _lastLoad) { _tossT = 0f; _scoopT = -1f; _flew = false; }
             }
             _lastLoad = load;
@@ -72,22 +84,82 @@ namespace CatCooks.Food
             item.SetPositionAndRotation(pos, rot);
         }
 
+        // Keep a managed copy. The source heap is cleared before the release frame.
+        internal sealed class Serving
+        {
+            private Vector3[] vertices, normals;
+            private Vector2[] uv;
+            private Color32[] colors;
+            private int[] triangles;
+            private MaterialPropertyBlock block;
+            private Material material;
+
+            internal static Serving Capture(MeshRenderer renderer)
+            {
+                if (renderer == null || !renderer.enabled || !renderer.gameObject.activeInHierarchy) return null;
+                var mat = renderer.sharedMaterial;
+                if (mat == null || mat.shader == null) return null;
+                string shader = mat.shader.name;
+                if (shader != "CatCooks/Food/Cutlet prep" && shader != "CatCooks/Food/Potato Surface" &&
+                    shader != "CatCooks/Food/Potato Ingredients") return null;
+                var filter = renderer.GetComponent<MeshFilter>();
+                var m = filter != null ? filter.sharedMesh : null;
+                if (m == null || !m.isReadable || m.vertexCount == 0) return null;
+                var copy = new Serving {
+                    vertices=m.vertices, normals=m.normals, colors=m.colors32, uv=m.uv,
+                    triangles=m.triangles, material=mat, block=new MaterialPropertyBlock()
+                };
+                renderer.GetPropertyBlock(copy.block);
+                var b = m.bounds;
+                float scale = 1f/Mathf.Max(.0001f,b.size.x,b.size.y,b.size.z);
+                for (int i=0;i<copy.vertices.Length;i++)
+                    copy.vertices[i]=(copy.vertices[i]-b.center)*scale;
+                return copy;
+            }
+
+            internal Mesh Create(MeshRenderer renderer)
+            {
+                var m = new Mesh { name="Порция в полёте",hideFlags=HideFlags.DontSave };
+                if (vertices.Length > 65535) m.indexFormat=UnityEngine.Rendering.IndexFormat.UInt32;
+                m.vertices=vertices;
+                m.triangles=triangles;
+                if (normals.Length==vertices.Length) m.normals=normals;
+                else m.RecalculateNormals();
+                if (colors.Length==vertices.Length) m.colors32=colors;
+                if (uv.Length==vertices.Length) m.uv=uv;
+                renderer.sharedMaterial=material;
+                renderer.SetPropertyBlock(block);
+                return m;
+            }
+        }
+
+        private Serving _serving;
+
         private void Sample(Transform point)
         {
-            foreach (MeshFilter mf in point.GetComponentsInChildren<MeshFilter>(true))
+            MeshRenderer fallback = null;
+            foreach (MeshRenderer mr in point.GetComponentsInChildren<MeshRenderer>(true))
             {
-                Mesh m = mf.sharedMesh;
-                if (m == null || m.vertexCount == 0) continue;
-                MeshRenderer mr = mf.GetComponent<MeshRenderer>();
-                if (mr == null || !mr.enabled) continue;
-                var cols = m.colors32;
-                if (cols != null && cols.Length > 0) _clumpColor = cols[cols.Length / 2];
-                _clumpMat = mr.sharedMaterial;
-                Bounds b = mr.bounds;
-                _clumpSize = Mathf.Clamp(Mathf.Max(b.size.x, b.size.z) * 0.55f, 0.03f, 0.6f);
-                _needSample = false;
-                return;
+                if (!mr.enabled || !mr.gameObject.activeInHierarchy) continue;
+                var filter=mr.GetComponent<MeshFilter>();
+                if (filter==null || filter.sharedMesh==null || filter.sharedMesh.vertexCount==0) continue;
+                if (fallback==null) fallback=mr;
+                _serving=Serving.Capture(mr);
+                if (_serving==null) continue;
+                fallback=mr;
+                break;
             }
+            if (fallback==null) return;
+            var m=fallback.GetComponent<MeshFilter>().sharedMesh;
+            if (_serving==null && m.isReadable)
+            {
+                var cols=m.colors32;
+                if (cols.Length>0) _clumpColor=cols[cols.Length/2];
+            }
+            _clumpMat=fallback.sharedMaterial;
+            var b=fallback.bounds;
+            _clumpSize=Mathf.Clamp(Mathf.Max(b.size.x,b.size.z)*.55f,.03f,.6f);
+            _needSample = Time.frameCount < _confirmFrame;
         }
 
         private readonly RaycastHit[] _hits = new RaycastHit[16];
@@ -112,14 +184,20 @@ namespace CatCooks.Food
             go.name = "ScoopClump (auto)";
             go.hideFlags = HideFlags.DontSave;
             MeshFilter f = go.GetComponent<MeshFilter>();
-            f.sharedMesh = ClumpMesh(f.sharedMesh, _clumpColor);
+
             MeshRenderer mr = go.GetComponent<MeshRenderer>();
-            if (_clumpMat != null) mr.sharedMaterial = _clumpMat;
+            if (_serving != null)
+                f.sharedMesh = _serving.Create(mr);
+            else
+            {
+                f.sharedMesh = ClumpMesh(f.sharedMesh, _clumpColor);
+                if (_clumpMat != null) mr.sharedMaterial = _clumpMat;
+            }
             mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             go.AddComponent<FlyingClump>().Init(from, to, _clumpSize);
         }
 
-        private static Mesh ClumpMesh(Mesh src, Color c)
+        internal static Mesh ClumpMesh(Mesh src, Color c)
         {
             if (src == null) return null;
             Mesh m = Object.Instantiate(src);

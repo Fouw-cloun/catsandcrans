@@ -241,29 +241,31 @@ namespace CatCooks.Crews.Editor
 
         // ───────── 9. инструменты из папки ─────────
 
-        // v112: коробки (вторая часть инструмента) — проверяются раньше инструментов
+        // v112/v173: коробки/вёдра (чуть крупнее — мультяшно-выразительные в лапах котов!)
         private static readonly (string[] keys, CCTool tool, float size)[] BoxKeys =
         {
-            (new[] { "welding machine", "weldingmachine", "welding_machine", "weld machine", "сварочный аппарат", "сварочник" }, CCTool.Welder, 0.45f),
-            (new[] { "nailbox", "nail box", "nail_box", "коробка гвозд" }, CCTool.NailGun, 0.22f),
+            (new[] { "welding machine", "weldingmachine", "welding_machine", "weld machine", "сварочный аппарат", "сварочник" }, CCTool.Welder, 0.62f),
+            (new[] { "nailbox", "nail box", "nail_box", "коробка гвозд" }, CCTool.NailGun, 0.34f),
+            (new[] { "bucket", "ведро" }, CCTool.Trowel, 0.58f),
         };
 
         private static readonly (string[] keys, CCTool tool, float size)[] ToolKeys =
         {
-            (new[] { "sledge", "кувалд" }, CCTool.Sledge, 0.85f),
-            (new[] { "jackhammer", "jack hammer", "jack_hammer", "отбойн" }, CCTool.Jackhammer, 0.9f),                // v150
-            (new[] { "shovel", "spade", "лопат" }, CCTool.Shovel, 1.25f),                                              // v150
-            (new[] { "broom", "метл", "метёл", "швабр" }, CCTool.Broom, 1.3f),                                         // v150
-            (new[] { "vibrator", "вибратор", "вибробулав" }, CCTool.Vibrator, 0.9f),                                   // v150
-            (new[] { "perforator", "перфорат", "drill", "дрел", "шуруп", "screwdriver" }, CCTool.Drill, 0.45f),
-            (new[] { "grinder", "болгар", "угловая шлиф" }, CCTool.Grinder, 0.36f),
-            (new[] { "nailgun", "nail_gun", "nail gun", "гвоздезаб", "гвоздепист", "nailer" }, CCTool.NailGun, 0.35f),
-            (new[] { "weld", "свар", "torch", "держак" }, CCTool.Welder, 0.3f),
-            (new[] { "crowbar", "pry", "монтировк", "лом" }, CCTool.Crowbar, 0.7f),
-            (new[] { "wrench", "spanner", "ключ" }, CCTool.Wrench, 0.28f),
-            (new[] { "trowel", "мастерок", "мастерк", "шпател" }, CCTool.Trowel, 0.28f),
-            (new[] { "tape", "рулетк", "level", "уровень" }, CCTool.Tape, 0.15f),
-            (new[] { "hammer", "hummer", "молот" }, CCTool.Hammer, 0.35f),
+            (new[] { "sledge", "кувалд" }, CCTool.Sledge, 1.18f),
+            (new[] { "jackhammer", "jack hammer", "jack_hammer", "отбойн" }, CCTool.Jackhammer, 1.15f),
+            (new[] { "shovel", "spade", "лопат" }, CCTool.Shovel, 1.58f),
+            (new[] { "broom", "метл", "метёл", "швабр" }, CCTool.Broom, 1.55f),
+            (new[] { "vibrator", "вибратор", "вибробулав" }, CCTool.Vibrator, 1.12f),
+            (new[] { "perforator", "перфорат", "drill", "дрел", "шуруп", "screwdriver" }, CCTool.Drill, 0.64f),
+            (new[] { "grinder", "болгар", "угловая шлиф" }, CCTool.Grinder, 0.66f),
+            (new[] { "nailgun", "nail_gun", "nail gun", "гвоздезаб", "гвоздепист", "nailer" }, CCTool.NailGun, 0.62f),
+            (new[] { "weld", "свар", "torch", "держак" }, CCTool.Welder, 0.58f),
+            (new[] { "crowbar", "pry", "монтировк", "лом" }, CCTool.Crowbar, 0.96f),
+            (new[] { "wrench", "spanner", "ключ" }, CCTool.Wrench, 0.48f),
+            (new[] { "trowel", "shelma", "кельм", "мастерок", "мастерк", "шпател" }, CCTool.Trowel, 0.48f),
+            (new[] { "брандспойт", "nozzle", "шланг" }, CCTool.Hose, 0.66f),
+            (new[] { "tape", "рулетк", "level", "уровень" }, CCTool.Tape, 0.24f),
+            (new[] { "hammer", "hummer", "молот" }, CCTool.Hammer, 0.64f),
         };
 
         private static readonly string[] LadderKeys = { "ladder", "стремян", "лестн" };

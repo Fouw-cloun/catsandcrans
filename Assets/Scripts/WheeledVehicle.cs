@@ -82,6 +82,11 @@ public class WheeledVehicle : NetworkVehicle
     private float _throttle;
     private float _steer;
 
+    // v178: визуал вращения и поворота передних колёс при кинематическом вождении котами (не влияет на езду игрока!)
+    [System.NonSerialized] public bool aiVisualOverride;
+    [System.NonSerialized] public float aiForwardSpeed;
+    [System.NonSerialized] public float aiSteerAngle;
+
     /// <summary>Активна ли физика колёс (подвеска+тяга). База — да. Автокран
     /// переопределяет: при опущенных опорах колёса замирают/поднимаются,
     /// чтобы не растягивались и не отрывались, пока корпус стоит на опорах.</summary>
@@ -219,11 +224,13 @@ public class WheeledVehicle : NetworkVehicle
     protected override void ApplyVisuals()
     {
         if (wheels == null) return;
-        float speed = _body != null ? Vector3.Dot(_body.linearVelocity, transform.forward) : 0f;
+        float speed = aiVisualOverride ? aiForwardSpeed : (_body != null ? Vector3.Dot(_body.linearVelocity, transform.forward) : 0f);
 
         foreach (Wheel w in wheels)
         {
             if (w == null || w.visual == null) continue;
+            if (aiVisualOverride)
+                w.steerAngle = w.steering ? Mathf.Lerp(w.steerAngle, aiSteerAngle, steerSpeed * Time.deltaTime) : 0f;
 
             // Захватываем базовый (импортный) поворот меша один раз — это твой
             // ручной оффсет из редактора (например Rotation 0,-90,90 на колесе).

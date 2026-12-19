@@ -195,11 +195,40 @@ namespace CatCooks.Food.Tools
         public override void ServerPrimaryUse(UseContext ctx)
         {
             if (ctx.Hand == null || ctx.Hand.HeldItem != this || Time.time < _nextFishStrike) return;
+            // v184: Лопатой в руке можно лупануть живую или дохлую крысу — улетает далеко!
+            CCRatMob rat = CCRatMob.FindInCone(ctx.Origin, ctx.Direction, _range + 1.25f, 52f, true);
+            if (rat != null && rat.ServerShovelBat(ctx.Direction, ctx.Hand.transform.position))
+            {
+                _nextFishStrike = Time.time + _scoopCooldown;
+                return;
+            }
+            CCDeadRatItem deadRat = CCDeadRatItem.FindInCone(ctx.Origin, ctx.Direction, _range + 1.25f, 52f, true);
+            if (deadRat != null && deadRat.ServerLaunchByShovel(ctx.Direction, ctx.Hand.transform.position))
+            {
+                _nextFishStrike = Time.time + _scoopCooldown;
+                return;
+            }
             if (!CodAssets.Aim(ctx, transform, FishStrikeReach, out RaycastHit hit) ||
                 !(hit.collider.GetComponentInParent<CodWhole>() is CodWhole fish) || !fish.CanBeStunned) return;
 
             _nextFishStrike = Time.time + _scoopCooldown;
             fish.ServerHammerHit(hit.point, ctx.Direction);
+        }
+
+        [ServerRpc]
+        private void CmdBatRat(Vector3 origin, Vector3 direction)
+        {
+            if (ServerHolder == null || ServerHolder.HeldItem != this || Time.time < _nextFishStrike) return;
+            if ((origin - ServerHolder.transform.position).sqrMagnitude > 16f) origin = ServerHolder.transform.position + Vector3.up;
+            CCRatMob rat = CCRatMob.FindInCone(origin, direction, _range + 1.35f, 54f, true);
+            if (rat != null && rat.ServerShovelBat(direction, ServerHolder.transform.position))
+            {
+                _nextFishStrike = Time.time + _scoopCooldown;
+                return;
+            }
+            CCDeadRatItem deadRat = CCDeadRatItem.FindInCone(origin, direction, _range + 1.35f, 54f, true);
+            if (deadRat != null && deadRat.ServerLaunchByShovel(direction, ServerHolder.transform.position))
+                _nextFishStrike = Time.time + _scoopCooldown;
         }
 
         protected override void Awake()
@@ -522,6 +551,15 @@ namespace CatCooks.Food.Tools
             // Paste is spread by strokes, never flung as a loose heap.
             if (FiloProducts.Get?.Filling is ProductDef filling && CarriesFilo(filling.Id)) return;
             bool primaryDown = Input.GetMouseButtonDown(0);
+            // v184/v187: Если перед лопатой живая или дохлая крыса — ЛКМ смачно отправляет её в дальний полёт!
+            if (primaryDown && Time.time >= _nextScoop &&
+                (CCRatMob.FindInCone(ray.origin, ray.direction, _range + 1.25f, 50f, false) != null ||
+                 CCDeadRatItem.FindInCone(ray.origin, ray.direction, _range + 1.25f, 50f, false) != null))
+            {
+                _nextScoop = Time.time + _scoopCooldown;
+                CmdBatRat(ray.origin, ray.direction);
+                return;
+            }
             if (primaryDown && Time.time >= _nextScoop && CondensedMilkCan.Aim(ray, _range, transform, out Vector3 canPoint) is CondensedMilkCan can)
             {
                 _nextScoop = Time.time + _scoopCooldown;

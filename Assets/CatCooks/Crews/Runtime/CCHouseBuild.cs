@@ -552,9 +552,10 @@ namespace CatCooks.Crews
                 if (!Ready(i) || Claimed(i)) continue;
                 Piece p = _pieces[i];
                 if (filter != null && !filter(p)) continue;
-                // ниже — раньше: сперва нижние этажи, потом ближние (или вразнобой)
+                // ниже — раньше: сперва нижние этажи; внутри этажа — если в клетке уже готовы колонны, СРАЗУ ставим горизонтальные балки и плиту (не строим 25 пустых колонн подряд!)
                 float near = _order == CCBuildStyle.Order.Scatter ? (float)_scatter.NextDouble() * 1e4f : (p.Bounds.center - from).sqrMagnitude;
-                float d = near + p.Cell.y * 1e6f;
+                float stageBonus = p.Stage == CCPieceStage.Slab ? -900f : (p.Stage == CCPieceStage.Beams ? -600f : 0f);
+                float d = near + stageBonus + p.Cell.y * 1e6f;
                 if (d < bestD) { bestD = d; best = i; }
             }
             return best;

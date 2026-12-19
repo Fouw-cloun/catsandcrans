@@ -177,6 +177,13 @@ public class HydrantNut : NetworkBehaviour
             _angle.Value = open ? Mathf.Max(1f, _turnsToOpen * 360f) : 0f;
     }
 
+    /// <summary>Сервер (для котов): открыть боковой выход трубы ключом, чтобы подключить шланг.</summary>
+    public void ServerCatOpenOutlet()
+    {
+        if (!IsServerInitialized || _kind != NutKind.SideOutlet) return;
+        if (!_capOff.Value) _capOff.Value = true;
+    }
+
     private void Awake()
     {
         if (_nutPivot != null) _baseRot = _nutPivot.localRotation;

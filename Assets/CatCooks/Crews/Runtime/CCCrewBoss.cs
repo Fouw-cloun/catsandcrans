@@ -22,6 +22,10 @@ namespace CatCooks.Crews
         public bool StayInZone = true;
         [Tooltip("v113: свой кран (пусто — прораб сам раздаст бригады по ближайшим кранам поровну)")]
         public CCWorkCrane Crane;
+        [Tooltip("v175: разделение высот — свой рабочий этаж (-1 = авто снизу вверх; 2 = верхний ярус уголков +10.4 м; 3 = башни +20.8 м)")]
+        public int PreferredFloor = -1;
+        [Tooltip("v176: своя прямоугольная зона по X и Z (если Max > Min — бригада берёт детали строго внутри зоны, не бегая на другой край крыши)")]
+        public float ZoneMinX = 0f, ZoneMaxX = 0f, ZoneMinZ = 0f, ZoneMaxZ = 0f;
         [Tooltip("v140: каменщики — куча кирпича у стены (кран привозит, подсобник подаёт)")]
         public CCMaterialStock BrickPile;
         [Tooltip("v140: каменщики — банка раствора у стены (кран привозит, подсобник носит вёдрами)")]
@@ -140,10 +144,11 @@ namespace CatCooks.Crews
             public bool HasPlan; public SpotPlan PA, PB;        // v128: места пары, проверенные при выдаче задания
             public int Swaps; public float WaitFrom;            // v128: сколько раз меняли кота; с какого времени ждут на месте
             public Pack PL, PH;
-            // v134: сварщик бригады — приходит к поставленной детали и проваривает оба стыка (у монтажника А, потом у Б)
-            public CCCrewCat Weld;
-            // v135: сценарии монтажа (монтажник А, Б, сварщик) и стыки
-            public Routine RA, RB, RW; public bool HasJ; public Vector3 JA, JB, WA, WB;
+            // v134/v160: сварщик [3] и сигнальщик-командир [2] участвуют в 3-этапном монтаже каждой детали
+            public CCCrewCat Weld, Sig;
+            // v135/v160: сценарии монтажа (монтажник А, Б, сварщик, сигнальщик) и стадии работы (0 осадка → 1 сварка → 2 болгарки)
+            public Routine RA, RB, RW, RS; public bool HasJ; public Vector3 JA, JB, WA, WB;
+            public int WorkStage; public bool HighWork, GlassWork, StayA, StayB;
             public Vector3 TA, TB; public bool SteppedIn;      // v136: точки у самого стыка; пара уже шагнула к детали
             public float T0;                                    // v137: когда выдано задание
             public bool BeamA, BeamB; public Vector3 SA, SA2, SB, SB2;   // v138: монтажник работает с балки (точки на балке у стыка)
@@ -156,6 +161,8 @@ namespace CatCooks.Crews
             public float IdleUntil; public CCCrewActivity IdleAct; public Vector3 IdleFace; public bool HasFace;
             // v113: подсобная работа у своего крана (сигнальщик, доварить/проверить, рядом с точкой)
             public Sup Sup; public float SupUntil, SupFrom; public Vector3 SupSpot, SupFace; public int SupPiece = -1; public CCWorkCrane SupCrane;
+            // v160: индивидуальное рандомное поведение при ожидании (без синхронного нагибания!)
+            public CCCrewActivity HangAct; public float HangNextAt, HangRoamAt;
             public float HopAt;                                 // v133: когда можно снова перебрасывать с «островка»
         }
 
@@ -245,7 +252,7 @@ namespace CatCooks.Crews
                         c.ServerSetTool(c.BigTool);
                         SyncBox(c);
                         c.SimpleMove = ModuleOnly && FixedCrews && (Brigades[b].Role == CCCrewRole.Builders || Brigades[b].Role == CCCrewRole.Masons);   // v131 (v140: и каменщики)
-                        if (c.SimpleMove) c.HopItems = false;                                             // v137: не скачут через кружки и инструмент
+                        c.HopItems = true;                                                                 // v158: перепрыгивают/обходят бидоны и кастрюли, отталкивают мелочь лапой
                         c.ServerSetRank(2);
                     }
 
@@ -259,8 +266,8 @@ namespace CatCooks.Crews
                 if (!br.Site.Arena.Ok) continue;
                 // v133: «только монтаж» — всегда «клетка за клеткой» снизу вверх (кубик «волной/вразнобой» запирал этажи)
                 if (ModuleOnly && ordered.Add(br.Site)) br.Site.ServerSetOrder(CCBuildStyle.Order.ByCell);
-                // v133: точка сбора под готовой клеткой этажа выше («под крышей в углу») или на дыре — перенести на открытую крышу ближе к крану
-                if (br.RestPoint != null && br.Site.House != null && !CCArena.OpenRoof(br.Site.House, br.Site.Arena.Floor, br.RestPoint.position))
+                // v133/v175: точку сбора высотной бригады (PreferredFloor >= 0) НЕ спускаем на нижнюю крышу!
+                if (br.PreferredFloor < 0 && br.RestPoint != null && br.Site.House != null && !CCArena.OpenRoof(br.Site.House, br.Site.Arena.Floor, br.RestPoint.position))
                 {
                     Vector3 toward = br.Crane != null ? br.Crane.Tower : br.RestPoint.position;
                     if (CCArena.NearestOpenRoof(br.Site.House, br.Site.Arena.Floor, toward, out Vector3 np))
@@ -628,7 +635,8 @@ namespace CatCooks.Crews
                         float tol = FixedCrews ? 1.0f : 2f;
                         if (dd.sqrMagnitude > tol * tol) { r.Tries++; c.GoTo(r.Spot); return false; }
                     }
-                    if (c.Arrived || c.LostPath) { r.Done = true; c.FaceTo(r.Face); if (r.Box && r.Elev <= GearFrom) BoxAtBase(c, r); }
+                    if (c.LostPath) { r.Failed = true; r.Done = true; return true; }          // v168: не дошёл — честно ставим Failed, не висим 75 с в InstWait!
+                    if (c.Arrived) { r.Done = true; c.FaceTo(r.Face); if (r.Box && r.Elev <= GearFrom) BoxAtBase(c, r); }
                     return r.Done;
                 case 1:
                     c.GoTo(r.Gear.GrabPoint(c.Position));
@@ -642,44 +650,110 @@ namespace CatCooks.Crews
                 case 3:
                 {
                     if (now < r.Until) return false;
-                    r.Gear.ServerCarry(c);
                     bool ladder = r.Gear.Kind == CCLiftGear.GearKind.Ladder;
-                    Vector3 dir = Vector3.ProjectOnPlane((r.Top ? r.Spot : r.Face) - r.Base, Vector3.up);
-                    dir = dir.sqrMagnitude > 0.01f ? dir.normalized : Vector3.forward;
-                    c.GoTo(ladder ? r.Base - dir * 0.35f : r.Base - dir * 1.1f);
-                    c.ServerSetActivity(ladder ? CCCrewActivity.LadderCarry : CCCrewActivity.LiftDrive);
-                    c.Status = ladder ? "несёт стремянку" : "ведёт подъёмник";
+                    if (ladder)
+                    {
+                        r.Gear.ServerCarry(c);
+                        Vector3 dir = Vector3.ProjectOnPlane((r.Top ? r.Spot : r.Face) - r.Base, Vector3.up);
+                        dir = dir.sqrMagnitude > 0.01f ? dir.normalized : Vector3.forward;
+                        c.GoTo(r.Base - dir * 0.45f);
+                        c.ServerSetActivity(CCCrewActivity.LadderCarry);
+                        c.Status = "несёт сложенную лестницу";
+                    }
+                    else
+                    {
+                        // v170: кот ЗАХОДИТ НА ПЛОЩАДКУ подъёмника к пульту и САМ ведёт его по крыше (как игрок!)
+                        c.ServerAttach(r.Gear.PlatformT, r.Gear.DriverLocalOffset, r.Base);
+                        r.Gear.ServerRide(c);
+                        r.Gear.ServerDriveTo(c, r.Base, r.Top ? r.Spot : r.Face);
+                        c.ServerSetActivity(CCCrewActivity.LiftDrive);
+                        c.Status = "едет на подъёмнике к месту";
+                    }
                     r.Step = 4; return false;
                 }
                 case 4:
                 {
                     bool ladder = r.Gear.Kind == CCLiftGear.GearKind.Ladder;
-                    if (!c.Arrived) { c.ServerSetActivity(ladder ? CCCrewActivity.LadderCarry : CCCrewActivity.LiftDrive); if (c.LostPath) { r.Gear.ServerRelease(c); r.Gear = null; r.Spot = r.Top ? r.Spot : r.Base; r.Step = r.Top ? 40 : 10; } return false; }
-                    r.Gear.ServerSetDown(r.Base, r.Top ? r.Spot : r.Face);
-                    if (r.Box) BoxAtBase(c, r);
-                    if (ladder && r.Top) { c.ServerClimbTo(r.Spot, r.Base); r.Step = 42; c.Status = "лезет по стремянке наверх"; }
-                    else if (ladder)
+                    if (ladder)
                     {
-                        // v116: ровно по стремянке на верхнюю ступеньку (не «в воздух» рядом)
-                        Vector3 f = Vector3.ProjectOnPlane(r.Face - r.Base, Vector3.up);
-                        f = f.sqrMagnitude > 0.01f ? f.normalized : c.transform.forward;
-                        float hh = Mathf.Clamp(r.Elev, 0.3f, Mathf.Max(0.3f, r.Gear.MaxHeight - 0.35f));
-                        c.ServerClimbTo(r.Base + f * 0.2f + Vector3.up * hh, r.Base);
-                        r.Step = 5; c.Status = "лезет на стремянку";
+                        if (!c.Arrived)
+                        {
+                            c.ServerSetActivity(CCCrewActivity.LadderCarry);
+                            if (c.LostPath) { r.Gear.ServerRelease(c); r.Gear = null; r.Spot = r.Top ? r.Spot : r.Base; r.Step = r.Top ? 40 : 10; }
+                            return false;
+                        }
+                        r.Gear.ServerSetDown(r.Base, r.Top ? r.Spot : r.Face);
+                        if (r.Box) BoxAtBase(c, r);
+                        if (r.Top) { c.ServerClimbTo(r.Spot, r.Base); r.Step = 42; c.Status = "лезет по лестнице наверх"; }
+                        else
+                        {
+                            // v170: раскладываем реальный шарнир 2-секционной лестницы (без растягивания по Y!)
+                            float hh = Mathf.Clamp(r.Elev - 0.85f, 0.4f, Mathf.Max(0.5f, r.Gear.UnfoldedLength * 0.88f));
+                            r.Gear.ServerRaise(hh);
+                            c.FaceTo(r.Face);
+                            c.ServerSetActivity(CCCrewActivity.Inspect);
+                            r.Step = 7; c.Status = "раскладывает лестницу";
+                        }
+                        return false;
                     }
                     else
                     {
-                        c.ServerAttach(r.Gear.PlatformT, Vector3.zero, r.Base);
-                        r.Gear.ServerRide(c);
-                        r.Gear.ServerRaise(Mathf.Max(0f, r.Elev - 0.45f));
-                        c.ServerSetActivity(CCCrewActivity.Idle);
+                        if (r.Gear == null) { r.Done = true; return true; }
+                        if (r.Gear.Driving)
+                        {
+                            c.FaceTo(r.Gear.transform.position + r.Gear.transform.forward * 5f);
+                            c.ServerSetActivity(CCCrewActivity.LiftDrive);
+                            return false;
+                        }
+                        if (r.Gear.DriveFailed)
+                        {
+                            c.ServerDetach();
+                            r.Gear.ServerRelease(c); r.Gear = null;
+                            r.Spot = r.Top ? r.Spot : r.Base; r.Step = r.Top ? 40 : 10;
+                            return false;
+                        }
+                        // доехали — поднимаем площадку ровно сбоку от балки (каска ниже нижней полки, руки на шве!)
+                        if (r.Box) BoxAtBase(c, r);
+                        float liftNeed = Mathf.Max(0f, r.Elev - 1.60f);
+                        r.Gear.ServerRaise(liftNeed);
+                        c.FaceTo(r.Face);
+                        c.ServerSetActivity(CCCrewActivity.LiftDrive);
                         c.Status = "поднимается на подъёмнике";
                         r.Step = 6;
+                        return false;
                     }
+                }
+                case 7:
+                {
+                    if (r.Gear == null) { r.Done = true; return true; }
+                    c.FaceTo(r.Face);
+                    if (!r.Gear.AtTarget) return false;
+                    float hh = Mathf.Clamp(r.Elev - 0.90f, 0.4f, Mathf.Max(0.5f, r.Gear.UnfoldedLength * 0.86f));
+                    Vector3 topPt = r.Gear.LadderClimbPoint(hh);
+                    Vector3 baseClimb = r.Gear.LadderClimbPoint(0.2f);
+                    c.ServerClimbTo(topPt, baseClimb, true);
+                    r.Step = 5; c.Status = "лезет по разложенной лестнице";
                     return false;
                 }
                 case 5: if (c.Arrived || c.LostPath) { r.Done = true; c.FaceTo(r.Face); } return r.Done;
-                case 6: if (r.Gear.AtTarget) { r.Done = true; c.FaceTo(r.Face); } return r.Done;
+                case 6:
+                    c.FaceTo(r.Face);
+                    if (r.Gear == null) { r.Done = true; return true; }
+                    if (r.Gear.AtTarget)
+                    {
+                        if (r.Top && (r.Spot - c.Position).sqrMagnitude < 4.5f * 4.5f)
+                        {
+                            // доехали подъёмником до соседней плиты/этажа — шагаем на плиту
+                            c.ServerDetach();
+                            c.ServerStepTo(r.Spot);
+                            r.Step = 42;
+                            c.Status = "выходит с подъёмника на этаж";
+                            return false;
+                        }
+                        r.Done = true;
+                        c.ServerSetActivity(CCCrewActivity.Idle);
+                    }
+                    return r.Done;
             }
             return r.Done;
         }
@@ -732,31 +806,69 @@ namespace CatCooks.Crews
             return CCTool.None;
         }
 
-        /// <summary>Инструмент под движение: обе лапы — положить рядом; нужный лежит — поднять; иначе — в лапу (нет — молоток).</summary>
-        private static void UseTool(CCCrewCat c, CCTool t, float floorY)
+        /// <summary>Инструмент под движение: None — убрать; иначе — точно нужный инструмент.
+        /// v165: НИКОГДА не держит болгарку и сварочник одновременно — при смене инструмента со сварки аппарат в руке убирается!</summary>
+        private static void UseTool(CCCrewCat c, CCTool t, float floorY, bool placeBox = true)
         {
             if (t == CCTool.None)
             {
-                if (c.Tool == CCTool.None) return;
-                if (Mathf.Abs(c.Position.y - floorY) < 0.35f)
-                {
-                    Vector3 at = c.Position + c.transform.right * 0.45f + c.transform.forward * 0.15f;
-                    at.y = floorY;
-                    c.ServerToolDown(at);
-                }
-                else c.ServerSetTool(CCTool.None);                                        // на высоте — за пояс
+                if (c.Tool != CCTool.None) c.ServerSetTool(CCTool.None);
+                if (c.BoxTool != CCTool.None && !c.BoxPlaced) c.ServerSetBox(CCTool.None);
                 return;
             }
             if (c.ToolLying == t) { c.ServerToolUp(); return; }
-            if (!c.HasTool(t)) t = CCTool.Hammer;
+            if (!c.HasTool(t)) c.Kit |= 1 << (int)t;
+            // v165: берём НЕ сварку (например, болгарку/молоток) — если сварочник всё ещё в лапе, сразу убираем (стоящий на плите остаётся стоять!)
+            if (t != CCTool.Welder && c.BoxTool != CCTool.None && !c.BoxPlaced)
+                c.ServerSetBox(CCTool.None);
             c.ServerSetTool(t);
-            // v112: сварка / пистолет — аппарат или коробку гвоздей поставить рядом, в лапе только ручка
-            if (CCCrew.HasBox(t) && c.BoxTool == t && !c.BoxPlaced && Mathf.Abs(c.Position.y - floorY) < 0.35f)
+            // v112/v165: сварка — выдаём сварочный аппарат в левую лапу; при работе ставим на реальную поверхность (плиту или балку, не в воздух!)
+            if (t == CCTool.Welder)
             {
-                Vector3 at = c.Position - c.transform.right * 0.5f + c.transform.forward * 0.1f;
-                at.y = floorY;
-                c.ServerBoxDown(at);
+                if (c.BoxTool != CCTool.Welder) c.ServerSetBox(CCTool.Welder);
+                if (placeBox && !c.BoxPlaced && !c.Attached && !c.OnBeam)
+                {
+                    if (FindSolidBoxSpot(c, floorY, out Vector3 at))
+                        c.ServerBoxDown(at);
+                }
             }
+        }
+
+        /// <summary>v164: найти твёрдую точку (плита или балка) рядом с котом для установки сварочного аппарата — никогда не вешать в воздухе!</summary>
+        private static bool FindSolidBoxSpot(CCCrewCat c, float floorY, out Vector3 at)
+        {
+            Vector3 p = c.Position;
+            Vector3 fwd = c.transform.forward; fwd.y = 0f;
+            if (fwd.sqrMagnitude < 0.01f) fwd = Vector3.forward;
+            fwd.Normalize();
+            Vector3 right = Vector3.Cross(Vector3.up, fwd);
+            Vector3[] cands =
+            {
+                p - fwd * 0.42f - right * 0.45f,
+                p - fwd * 0.45f + right * 0.45f,
+                p - right * 0.42f,
+                p + right * 0.42f,
+                p - fwd * 0.35f,
+            };
+            for (int i = 0; i < cands.Length; i++)
+            {
+                Vector3 q = cands[i];
+                if (Physics.Raycast(new Vector3(q.x, p.y + 0.5f, q.z), Vector3.down, out RaycastHit hit, 1.1f, ~0, QueryTriggerInteraction.Ignore))
+                {
+                    if (hit.collider != null && hit.collider.GetComponentInParent<CCCrewCat>() == null && Mathf.Abs(hit.point.y - p.y) < 0.45f)
+                    {
+                        at = hit.point;
+                        return true;
+                    }
+                }
+            }
+            if (Mathf.Abs(p.y - floorY) < 0.35f && NavMesh.SamplePosition(new Vector3(p.x, floorY + 0.1f, p.z), out NavMeshHit nh, 0.7f, NavMesh.AllAreas))
+            {
+                at = nh.position;
+                return true;
+            }
+            at = p;
+            return false;
         }
 
         private static void PutToolsAway(CCCrewCat c)
@@ -764,7 +876,8 @@ namespace CatCooks.Crews
             if (c == null) return;
             if (c.ToolLying != CCTool.None) c.ServerToolUp();
             c.ServerBoxUp();
-            c.ServerSetTool(c.BigTool);
+            c.ServerSetBox(CCTool.None);
+            c.ServerSetTool(CCTool.None);
         }
 
         // ───────── v112: набор инструментов, коробка, уборка, только монтаж ─────────
@@ -1013,6 +1126,9 @@ namespace CatCooks.Crews
             if (j.Site == null || j.Piece < 0) return j.Lead.Position.y;
             float f = j.Site.CellFloor(j.Site.Pieces[j.Piece].Cell).y;
             if (j.Site.Arena.Ok && f < j.Site.Arena.Rest.y - 0.5f) f = j.Site.Arena.Rest.y;
+            // v159: на уровне текущей крыши используем фактическую физическую высоту пола (v157), чтобы коты и инструменты не тонули в настиле
+            if (CCCrewNavMesh.HasRoofFloorY && j.Site.Arena.Ok && Mathf.Abs(f - j.Site.Arena.Rest.y) < 0.9f)
+                f = CCCrewNavMesh.LastRoofFloorY;
             return f;
         }
 
@@ -1063,10 +1179,12 @@ namespace CatCooks.Crews
             else PlanStands(j, out a, out b);
             j.SpotL = a.Spot; j.SpotH = b.Spot;
             float floor = FloorY(j);
-            Vector3 face = j.Site.Pieces[j.Piece].Bounds.center;
-            bool box = NeedsBox(j.Site.Pieces[j.Piece]);
-            if (!helperOnly && j.RL == null) { j.RL = ReachFor(j.Lead, a, face, floor, box); j.Lead.Status = "к месту монтажа" + a.Note; }
-            if (j.Help != null && j.RH == null) { j.RH = ReachFor(j.Help, b, face, floor, box); j.Help.Status = "к месту монтажа" + b.Note; }
+            CCHouseBuild.Piece p = j.Site.Pieces[j.Piece];
+            Vector3 face = p.Bounds.center;
+            float pieceMinY = p.Stage == CCPieceStage.Walls ? floor : p.Bounds.min.y;
+            bool box = NeedsBox(p);
+            if (!helperOnly && j.RL == null) { j.RL = ReachFor(j.Lead, a, face, floor, box, pieceMinY); j.Lead.Status = "к месту монтажа" + a.Note; }
+            if (j.Help != null && j.RH == null) { j.RH = ReachFor(j.Help, b, face, floor, box, pieceMinY); j.Help.Status = "к месту монтажа" + b.Note; }
             if (!helperOnly) { j.P = Phase.InstSpots; j.Deadline = now + 150f; }
         }
 
@@ -1088,10 +1206,10 @@ namespace CatCooks.Crews
             if (j.Kind == Kind.Install && j.Crane == null) { Abort(j, "нет крана"); return; }
             if (j.Kind == Kind.Install && !j.Begun && j.P != Phase.GetTool)
             {
-                // v140: бригада с ролями — коты заняли места → заказ крану «подай деталь» (кран берёт заказы по очереди)
-                if (FixedCrews) { if (!Pending(j.Req) && now >= j.ReqAt + 5f && (j.P == Phase.InstWait || now - j.T0 > 40f)) j.Req = Enqueue(j.Crane, new CraneReq { Kind = ReqKind.Install, Job = j, Who = j.B.Name + ": подай " + j.Site.Pieces[j.Piece].Label }); }
+                // v161: заказываем кран СРАЗУ, как только коты пошли к месту (не ждём 15–20 с на месте, пока кран только поедет за деталью!)
+                if (FixedCrews) { if (!Pending(j.Req) && now >= j.ReqAt + 2f) j.Req = Enqueue(j.Crane, new CraneReq { Kind = ReqKind.Install, Job = j, Who = j.B.Name + ": подай " + j.Site.Pieces[j.Piece].Label }); }
                 else TryBegin(j, now);
-            }   // v137: или через 15 с — кран тоже едет не мгновенно   // v124: кран едет за деталью, пока коты идут (v133: когда пара уже почти на местах)
+            }
             if (j.Kind == Kind.Install && j.RH != null && j.P == Phase.GetTool) StepReach(j.RH, now);
 
             switch (j.P)
@@ -1140,26 +1258,39 @@ namespace CatCooks.Crews
                         bool hover = j.Begun && j.Crane.Install == CCWorkCrane.InstallState.Hover;
                         if (hover)
                         {
-                            // v136: деталь над местом — шагнуть вплотную к своему стыку и принять её руками
+                            // v136/v159: деталь над местом — шагнуть вплотную к своему стыку (если кот на полу, а не на подъёмнике/лестнице)
                             CCHouseBuild.Piece hp = j.Site.Pieces[j.Piece];
                             if (!j.SteppedIn && hp.Bounds.min.y - fl0 < 2.2f)
                             {
                                 j.SteppedIn = true;
-                                // v138: средняя балка — спуститься на боковую балку у своего торца; иначе — шаг к стыку с края плиты
-                                if (j.BeamA && !CCCrewCat.AnyNear(j.SA, 0.6f, j.Lead)) { j.Lead.ServerDescendTo(j.SA); j.Lead.Status = "спускается на балку у стыка"; }
-                                else if (NearOk(j.TA, fl0) && !CCCrewCat.AnyNear(new Vector3(j.TA.x, fl0, j.TA.z), 0.6f, j.Lead)) j.Lead.ServerStepTo(new Vector3(j.TA.x, fl0, j.TA.z));
-                                if (j.BeamB && !CCCrewCat.AnyNear(j.SB, 0.6f, j.Help)) { j.Help.ServerDescendTo(j.SB); j.Help.Status = "спускается на балку у стыка"; }
-                                else if (NearOk(j.TB, fl0) && !CCCrewCat.AnyNear(new Vector3(j.TB.x, fl0, j.TB.z), 0.6f, j.Help)) j.Help.ServerStepTo(new Vector3(j.TB.x, fl0, j.TB.z));
+                                if (!j.Lead.Attached && (j.RL == null || j.RL.Gear == null))
+                                {
+                                    Vector3 ta = new Vector3(j.TA.x, fl0, j.TA.z);
+                                    if (j.BeamA && BeamPathSolid(j.Lead.Position, j.SA) && !CCCrewCat.AnyNear(j.SA, 0.7f, j.Lead)) { j.Lead.ServerDescendTo(j.SA); j.Lead.Status = "спускается на балку у стыка"; }
+                                    else if (NearOk(j.TA, fl0) && HasSolidFloor(ta) && !CCCrewCat.AnyNear(ta, 0.75f, j.Lead)) j.Lead.ServerStepTo(ta);
+                                }
+                                if (j.Help != null && !j.Help.Attached && (j.RH == null || j.RH.Gear == null))
+                                {
+                                    Vector3 tb = new Vector3(j.TB.x, fl0, j.TB.z);
+                                    if (j.BeamB && BeamPathSolid(j.Help.Position, j.SB) && !CCCrewCat.AnyNear(j.SB, 0.7f, j.Help)) { j.Help.ServerDescendTo(j.SB); j.Help.Status = "спускается на балку у стыка"; }
+                                    else if (NearOk(j.TB, fl0) && HasSolidFloor(tb) && !CCCrewCat.AnyNear(tb, 0.75f, j.Help)) j.Help.ServerStepTo(tb);
+                                }
                             }
-                            j.Lead.FaceTo(face); j.Help.FaceTo(face);
-                            j.Lead.ServerSetActivity(CCCrewActivity.HoldUp); j.Help.ServerSetActivity(CCCrewActivity.HoldUp);
-                            j.Lead.Status = "готов принять деталь"; j.Help.Status = "готов принять деталь";
+                            if (j.Lead.Arrived) { j.Lead.FaceTo(face); j.Lead.ServerSetActivity(CCCrewActivity.HoldUp); j.Lead.Status = "готов принять деталь"; }
+                            if (j.Help != null && j.Help.Arrived) { j.Help.FaceTo(face); j.Help.ServerSetActivity(CCCrewActivity.HoldUp); j.Help.Status = "готов принять деталь"; }
                         }
                         else
                         {
-                            if (j.RA == null) { j.RA = PrepRoutine(j.JA, j.WA, false, fl0); j.RB = PrepRoutine(j.JB, j.WB, true, fl0); }
-                            if (RunRoutine(j.Lead, j.RA, fl0, now)) { j.Lead.FaceTo(FaceAt(j.JA, fl0 + 0.3f)); j.Lead.ServerSetActivity(near ? CCCrewActivity.HoldUp : CCCrewActivity.WaitPartner); }
-                            if (RunRoutine(j.Help, j.RB, fl0, now)) { j.Help.FaceTo(FaceAt(j.JB, fl0 + 0.3f)); j.Help.ServerSetActivity(near ? CCCrewActivity.HoldUp : CCCrewActivity.WaitPartner); }
+                            // если кот стоит на подъёмнике/стремянке — не гоняем его по полу PrepRoutine, ждёт на высоте
+                            bool lElevated = j.Lead.Attached || (j.RL != null && j.RL.Gear != null);
+                            bool hElevated = j.Help != null && (j.Help.Attached || (j.RH != null && j.RH.Gear != null));
+                            if (j.RA == null)
+                            {
+                                j.RA = lElevated ? null : PrepRoutine(j.JA, j.WA, false, fl0);
+                                j.RB = hElevated ? null : PrepRoutine(j.JB, j.WB, true, fl0);
+                            }
+                            if (j.RA == null || RunRoutine(j.Lead, j.RA, fl0, now)) { j.Lead.FaceTo(FaceAt(j.JA, j.Lead.Position.y + 0.3f)); j.Lead.ServerSetActivity(near ? CCCrewActivity.HoldUp : CCCrewActivity.WaitPartner); }
+                            if (j.Help != null && (j.RB == null || RunRoutine(j.Help, j.RB, fl0, now))) { j.Help.FaceTo(FaceAt(j.JB, j.Help.Position.y + 0.3f)); j.Help.ServerSetActivity(near ? CCCrewActivity.HoldUp : CCCrewActivity.WaitPartner); }
                         }
                     }
                     else
@@ -1186,7 +1317,7 @@ namespace CatCooks.Crews
                     if (j.HoverAt <= 0f) j.HoverAt = now;                                              // v140: ждать пару — от момента, как кран завис над местом
                     if (!AtPlace(j.Lead, j.RL) || !AtPlace(j.Help, j.RH))
                     {
-                        if (now - j.HoverAt > 75f) { Abort(j, "пара так и не встала по местам"); return; }
+                        if (now - j.HoverAt > 18f) { Abort(j, "пара так и не встала по местам"); return; }
                         j.Lead.Status = "кран ждёт: напарник не на месте";
                         return;
                     }
@@ -1195,7 +1326,8 @@ namespace CatCooks.Crews
                     break;
                 }
                 case Phase.InstGuide:
-                    UseTool(j.Lead, CCTool.None, FloorY(j)); UseTool(j.Help, CCTool.None, FloorY(j));
+                    if (j.Lead.Tool != CCTool.None) UseTool(j.Lead, CCTool.None, FloorY(j));
+                    if (j.Help != null && j.Help.Tool != CCTool.None) UseTool(j.Help, CCTool.None, FloorY(j));
                     if (FixedCrews)
                     {
                         Vector3 pf = j.Site.Pieces[j.Piece].Bounds.center;
@@ -1214,19 +1346,22 @@ namespace CatCooks.Crews
                 case Phase.InstDock:
                 {
                     CCHouseBuild.Piece p = j.Site.Pieces[j.Piece];
-                    bool column = p.Stage == CCPieceStage.Columns, glass = p.Stage == CCPieceStage.Walls;
-                    UseTool(j.Lead, column ? CCTool.Sledge : glass ? CCTool.None : CCTool.Crowbar, FloorY(j));
-                    j.Lead.ServerSetActivity(column ? CCCrewActivity.Sledge : glass ? CCCrewActivity.Glaze : CCCrewActivity.Dock);
-                    j.Help.ServerSetActivity(glass ? CCCrewActivity.Glaze : CCCrewActivity.HoldUp);   // стекло — оба руками, в присоски
-                    if (FixedCrews && !glass)
+                    bool glass = p.Stage == CCPieceStage.Walls;
+                    // v169: бьём кувалдой/молотком ТОЛЬКО когда кот уже дошёл до стыка (на бегу молотком не машем!)
+                    if (j.Lead.Arrived || j.Lead.Attached)
                     {
-                        // v134: стыкуют оба, каждый свой конец: колонна — кувалдой, балка/плита — ломом
-                        UseTool(j.Help, column ? CCTool.Sledge : CCTool.Crowbar, FloorY(j));
-                        j.Help.ServerSetActivity(column ? CCCrewActivity.Sledge : CCCrewActivity.Dock);
-                        j.Lead.FaceTo(p.Bounds.center); j.Help.FaceTo(p.Bounds.center);
-                        j.Help.Status = "стыкует свой конец: " + p.Label;
+                        UseTool(j.Lead, glass ? CCTool.None : CCTool.Sledge, FloorY(j));
+                        j.Lead.ServerSetActivity(glass ? CCCrewActivity.Glaze : CCCrewActivity.Sledge);
+                        j.Lead.FaceTo(p.Bounds.center);
+                        j.Lead.Status = "стыкует кувалдой: " + p.Label;
                     }
-                    j.Lead.Status = "стыкует: " + p.Label;
+                    if (j.Help != null && (j.Help.Arrived || j.Help.Attached))
+                    {
+                        UseTool(j.Help, glass ? CCTool.None : CCTool.Hammer, FloorY(j));
+                        j.Help.ServerSetActivity(glass ? CCCrewActivity.Glaze : CCCrewActivity.Hammer);
+                        j.Help.FaceTo(p.Bounds.center);
+                        j.Help.Status = "стыкует молотком: " + p.Label;
+                    }
                     if (now < j.Until) return;
                     // v139: деталь появляется ТОЛЬКО если кран сейчас держит именно её и опустил на место
                     if (j.Crane == null || j.Crane.InstallSite != j.Site || j.Crane.InstallPiece != j.Piece || j.Crane.Install != CCWorkCrane.InstallState.Docked)
@@ -1250,16 +1385,29 @@ namespace CatCooks.Crews
                     j.Lead.Status = "крепит: " + p.Label;
                     if (FixedCrews)
                     {
-                        // v135: каждый — по своему сценарию; сварщик — только для металла на полу котов
+                        // v161: полный 3-этапный цикл на ВСЕХ балках, колоннах и плитах (не пропускаем верхние балки из-за HighWork!)
                         EnsureJoints(j);
                         float fl1 = FloorY(j);
-                        bool glassW = p.Stage == CCPieceStage.Walls;
-                        bool high = !glassW && p.Bounds.min.y - fl1 > 2.2f;
-                        j.RA = j.BeamA ? BeamMountRoutine(j.JA, j.SA, j.SA2, false) : MountRoutine(j.JA, j.WA, false, fl1, high, glassW);
-                        j.RB = j.BeamB ? BeamMountRoutine(j.JB, j.SB, j.SB2, true) : MountRoutine(j.JB, j.WB, true, fl1, high, glassW);
-                        j.RW = null;
-                        if (!glassW && !high) { CallWelder(j); if (j.Weld != null) j.RW = WeldRoutine(j.JA, j.WA, j.JB, j.WB, fl1); }
-                        j.Deadline = now + 150f;
+                        j.GlassWork = p.Stage == CCPieceStage.Walls;
+                        j.StayA = j.Lead.Attached || (j.RL != null && j.RL.Gear != null);
+                        j.StayB = j.Help != null && (j.Help.Attached || (j.RH != null && j.RH.Gear != null));
+                        j.HighWork = false;
+                        j.WorkStage = 0;
+
+                        j.RA = j.BeamA ? BeamMountRoutine(j.JA, j.SA, j.SA2, false)
+                                       : Stage0MountRoutine(j.JA, j.WA, false, j.StayA ? j.Lead.Position.y : fl1, false, j.GlassWork, j.StayA);
+                        j.RB = j.Help == null ? null
+                                              : (j.BeamB ? BeamMountRoutine(j.JB, j.SB, j.SB2, true)
+                                                         : Stage0MountRoutine(j.JB, j.WB, true, j.StayB ? j.Help.Position.y : fl1, false, j.GlassWork, j.StayB));
+                        j.RW = null; j.RS = null;
+                        CallCommander(j);
+                        if (j.Sig != null) j.RS = CommanderRoutine(j.JA, j.JB, j.WA, fl1, 0);
+                        if (!j.GlassWork)
+                        {
+                            CallWelder(j);
+                            if (j.Weld != null) j.RW = Stage0WelderPrepRoutine(j.JA, j.WA, fl1);
+                        }
+                        j.Deadline = now + 180f;
                     }
                     else WorkMoves(j, p, now);
                     break;
@@ -1326,12 +1474,80 @@ namespace CatCooks.Crews
                 {
                     if (FixedCrews && j.Kind == Kind.Install)
                     {
-                        // v135: монтажники крепят каждый свой конец, сварщик проваривает оба стыка; готово — когда закончили все
+                        // v161: плотные переходы без пустых пауз между стадиями!
+                        // Стадия 0 → 1 сразу как монтажники добили (da && db); Стадия 1 → 2 сразу как сварщик проварил оба края (dw); Стадия 2 → готово сразу как обе болгарки закончили (da && dw)
                         float flw = FloorY(j);
-                        bool da = RunRoutine(j.Lead, j.RA, flw, now), db = RunRoutine(j.Help, j.RB, flw, now), dw = RunRoutine(j.Weld, j.RW, flw, now);
-                        if (da) { j.Lead.FaceTo(FaceAt(j.JA, flw + 0.3f)); j.Lead.ServerSetActivity(CCCrewActivity.WaitPartner); if (!(db && dw)) j.Lead.Status = "ждёт, пока доварят"; }
-                        if (db && j.Help != null) { j.Help.FaceTo(FaceAt(j.JB, flw + 0.3f)); j.Help.ServerSetActivity(CCCrewActivity.WaitPartner); }
-                        if (!(da && db && dw) && now < j.WorkFrom + 140f) return;
+                        bool da = RunRoutine(j.Lead, j.RA, j.StayA ? j.Lead.Position.y : flw, now);
+                        bool db = j.Help == null || RunRoutine(j.Help, j.RB, j.StayB ? j.Help.Position.y : flw, now);
+                        bool dw = j.Weld == null || RunRoutine(j.Weld, j.RW, flw, now);
+                        bool ds = j.Sig == null || RunRoutine(j.Sig, j.RS, flw, now);
+
+                        if (ds && j.Sig != null) { j.Sig.FaceTo(FaceAt((j.JA + j.JB) * 0.5f, flw + 0.3f)); j.Sig.ServerSetActivity(CCCrewActivity.Point); }
+
+                        // v169/v174: предзаказ — только если на этом кране одна бригада (при 2+ бригадах кран и так загружен их реальной очередью!)
+                        if (j.Released && j.WorkStage == 2 && BrigadesOnCrane(j.Crane) < 2)
+                        {
+                            if (j.Crane != null && j.Crane.InstallFree && !_pre.ContainsKey(j.Crane))
+                                StartPrefetch(j.Crane, j.B);
+                        }
+
+                        bool timeout = now >= j.WorkFrom + 165f;
+                        if (j.WorkStage == 0)
+                        {
+                            if (da && !db) { j.Lead.FaceTo(FaceAt(j.JA, j.Lead.Position.y + 0.3f)); j.Lead.ServerSetActivity(CCCrewActivity.Inspect); }
+                            if (db && !da && j.Help != null) { j.Help.FaceTo(FaceAt(j.JB, j.Help.Position.y + 0.3f)); j.Help.ServerSetActivity(CCCrewActivity.Inspect); }
+                            if (dw && j.Weld != null) { j.Weld.FaceTo(FaceAt(j.JA, flw + 0.15f)); UseTool(j.Weld, CCTool.Welder, flw, true); j.Weld.ServerSetActivity(CCCrewActivity.Inspect); }
+                            if (!(da && db) && !timeout) return;
+                            if (!j.GlassWork && j.Weld != null && !timeout)
+                            {
+                                j.WorkStage = 1;
+                                if (j.StayA || j.StayB)
+                                {
+                                    // v169: верхняя горизонтальная балка на 2 колоннах — монтажники наверху (на подъёмнике и выдвижной лестнице) варят прямо наверху!
+                                    j.RA = Stage1HighWeldRoutine(j.JA, j.Lead.Position.y, "А");
+                                    j.RB = j.Help != null ? Stage1HighWeldRoutine(j.JB, j.Help.Position.y, "Б") : null;
+                                    j.RW = Stage1GroundAssistRoutine(j.JA, j.WA, flw);
+                                }
+                                else
+                                {
+                                    j.RW = Stage1WeldBothRoutine(j.JA, j.WA, j.BeamA, j.SA, j.SA2, j.JB, j.WB, j.BeamB, j.SB, j.SB2, flw);
+                                    j.RA = Stage1HelpARoutine(j.JA, j.WA, j.BeamA, j.SA, j.SA2, flw);
+                                    j.RB = j.Help != null ? Stage1HelpBRoutine(j.JB, j.WB, j.BeamB, j.SB, flw) : null;
+                                }
+                                j.RS = j.Sig != null ? CommanderRoutine(j.JA, j.JB, j.WA, flw, 1) : null;
+                                return;
+                            }
+                        }
+                        else if (j.WorkStage == 1)
+                        {
+                            // на высокой балке (StayA/StayB) ждём верхних сварщиков (da && db); на обычной — сварщика (dw)
+                            bool stage1Done = (j.StayA || j.StayB) ? (da && db) : dw;
+                            if (!stage1Done && !timeout) return;
+                            if (!j.GlassWork && !timeout)
+                            {
+                                j.WorkStage = 2;
+                                if (j.StayA || j.StayB)
+                                {
+                                    j.RA = Stage2GrindRoutine(j.JA, j.WA, false, j.SA, j.SA2, 1f, j.Lead.Position.y, true, false, "А");
+                                    j.RB = j.Help != null ? Stage2GrindRoutine(j.JB, j.WB, false, j.SB, j.SB2, -1f, j.Help.Position.y, true, false, "Б") : null;
+                                    j.RW = j.Weld != null ? Stage2GroundPackRoutine(j.JA, j.WA, flw) : null;
+                                }
+                                else
+                                {
+                                    j.RA = Stage2GrindRoutine(j.JA, j.WA, j.BeamA, j.SA, j.SA2, 1f, flw, false, false, "А");
+                                    j.RW = j.Weld != null ? Stage2GrindRoutine(j.JB, j.WB, j.BeamB, j.SB, j.SB2, 1f, flw, false, true, "Б") : null;
+                                    j.RB = j.Help != null ? Stage2FastenRoutine(j.JA, j.WA, j.JB, j.WB, flw, false) : null;
+                                }
+                                j.RS = j.Sig != null ? CommanderRoutine(j.JA, j.JB, j.WA, flw, 2) : null;
+                                return;
+                            }
+                        }
+                        else
+                        {
+                            // Стадия 2: обе болгарки закончили — переходим дальше!
+                            bool stage2Done = (j.StayA || j.StayB) ? (da && db) : (da && dw);
+                            if (!stage2Done && !timeout) return;
+                        }
                     }
                     else
                     {
@@ -1343,7 +1559,7 @@ namespace CatCooks.Crews
                     if (!j.Installed && !j.Site.ServerComplete(j.Piece, j)) { Abort(j, "деталь уже не наша"); return; }
                     if (j.Kind == Kind.Install && j.Crane != null) { _focus[j.Crane] = j.Site.Pieces[j.Piece].Bounds.center; _recent.Add((j.Site, j.Piece)); }
                     j.Piece = -1;
-                    j.P = Phase.Cheer; j.Until = now + 1.2f;
+                    j.P = Phase.Cheer; j.Until = now + 0.45f;
                     CCCrewActivity done = FixedCrews ? CCCrewActivity.Inspect : CCCrewActivity.Cheer;   // v134: не прыгают — осматривают работу
                     j.Lead.ServerSetActivity(done); j.Lead.Status = "готово!";
                     if (j.Help != null) j.Help.ServerSetActivity(done);
@@ -1406,6 +1622,20 @@ namespace CatCooks.Crews
             }
         }
 
+        /// <summary>v160: позвать сигнальщика-командира бригады (кот №3) руководить монтажом.</summary>
+        private void CallCommander(Job j)
+        {
+            j.Sig = null;
+            if (j.B == null || j.B.Cats.Count < 3) return;
+            CCCrewCat s = j.B.Cats[2];
+            if (s == null || !s.IsServerInitialized || s == j.Lead || s == j.Help || s.Attached) return;
+            CatState ss = S(s);
+            if (ss.Job != null) return;
+            ss.Job = j; ss.Sup = Sup.None; ss.SupUntil = 0f;
+            j.Sig = s; s.ServerSetRank(1);
+            s.Status = "командует монтажом: " + j.Site.Pieces[j.Piece].Label;
+        }
+
         /// <summary>v134: позвать сварщика бригады (кот №4) к поставленной детали.</summary>
         private void CallWelder(Job j)
         {
@@ -1417,7 +1647,7 @@ namespace CatCooks.Crews
             if (ws.Job != null) return;
             ws.Job = j; ws.Sup = Sup.None; ws.SupUntil = 0f;
             j.Weld = w; w.ServerSetRank(0);
-            w.Status = "идёт варить: " + j.Site.Pieces[j.Piece].Label;
+            w.Status = "идёт со сваркой: " + j.Site.Pieces[j.Piece].Label;
         }
 
         private void Finish(Job j, float now, bool failed)
@@ -1425,11 +1655,21 @@ namespace CatCooks.Crews
             _jobs.Remove(j);
             CancelReq(j.Req); j.Req = null;                                                          // v140: снять заказ из очереди крана
             EndReach(j.RL); EndReach(j.RH);
-            if (j.Weld != null)                                                                    // v134: сварщик свободен (аппарат — с собой)
+            if (j.Sig != null)
+            {
+                CatState ssd = S(j.Sig);
+                if (ssd.Job == j) ssd.Job = null;
+                PutToolsAway(j.Sig); j.Sig.ServerSetActivity(CCCrewActivity.Idle); j.Sig.ServerSetRank(2);
+                ssd.IdleUntil = 0f;
+                j.Sig = null;
+            }
+            if (j.Weld != null)                                                                    // v134/v165: сварщик свободен, убирает аппарат и сходит с балки на плиту
             {
                 CatState wsd = S(j.Weld);
                 if (wsd.Job == j) wsd.Job = null;
-                j.Weld.ServerBoxUp(); j.Weld.ServerSetTool(j.Weld.BigTool); j.Weld.ServerSetActivity(CCCrewActivity.Idle); j.Weld.ServerSetRank(2);
+                PutToolsAway(j.Weld);
+                if (!j.Weld.OnMesh && !j.Weld.Attached) j.Weld.GoTo(j.Weld.ClimbBase);
+                j.Weld.ServerSetActivity(CCCrewActivity.Idle); j.Weld.ServerSetRank(2);
                 wsd.IdleUntil = 0f;
                 j.Weld = null;
             }
@@ -1441,8 +1681,9 @@ namespace CatCooks.Crews
                 s.Job = null;
                 c.StopFollow();
                 PutToolsAway(c);
+                if (!c.OnMesh && !c.Attached) c.GoTo(c.ClimbBase);                                     // v165: сходим с балки обратно на плиту, чтобы не блокировать следующий монтаж!
                 if (!ModuleOnly && Bits(c.Kit) > 3) { c.Kit = c.BigTool != CCTool.None ? 1 << (int)c.BigTool : 0; SyncBox(c); }
-                if (!failed && ++s.Done % JobsBeforeRest == 0) s.RestUntil = now + RestSeconds;
+                if (!failed && !FixedCrews && ++s.Done % JobsBeforeRest == 0) s.RestUntil = now + RestSeconds;
                 c.ServerSetActivity(failed ? CCCrewActivity.Lost : CCCrewActivity.Idle);
                 if (failed) s.RestUntil = now + 2f;
                 s.IdleUntil = 0f;
@@ -1586,11 +1827,16 @@ namespace CatCooks.Crews
                 {
                     if (j.Crane != cr) continue;
                     string piece = j.Piece >= 0 && j.Site != null ? j.Site.Pieces[j.Piece].Label : "готово";
-                    lines.Append("   ").Append(j.Begun ? "▶ " : "… ").Append(piece).Append(" | ").Append(j.P).Append('\n');
+                    string stg = j.P == Phase.Work ? (j.WorkStage == 0 ? " [1/3 осадка]" : j.WorkStage == 1 ? " [2/3 сварка]" : " [3/3 болгарки]") : "";
+                    lines.Append("   ").Append(j.Begun ? "▶ " : "… ").Append(piece).Append(" | ").Append(j.P).Append(stg).Append('\n');
                     lines.Append("      ").Append(j.Lead != null ? j.Lead.name + ": " + j.Lead.Status : "—").Append("  [").Append(ReachInfo(j.RL)).Append("]\n");
                     lines.Append("      ").Append(j.Help != null ? j.Help.name + ": " + j.Help.Status : "—").Append("  [").Append(ReachInfo(j.RH)).Append("]\n");
+                    if (j.Weld != null) lines.Append("      ").Append(j.Weld.name).Append(": ").Append(j.Weld.Status).Append('\n');
+                    if (j.Sig != null) lines.Append("      ").Append(j.Sig.name).Append(": ").Append(j.Sig.Status).Append('\n');
                 }
             }
+            if (_jobs.Count == 0 && !string.IsNullOrEmpty(_idleReason))
+                lines.Append("⚠ Причина простоя: ").Append(_idleReason).Append('\n');
             foreach (var mk in _mw)                                                                    // v140: каменщики
             {
                 MasonWork mw = mk.Value;

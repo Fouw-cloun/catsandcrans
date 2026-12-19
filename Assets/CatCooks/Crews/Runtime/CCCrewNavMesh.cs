@@ -18,7 +18,7 @@ namespace CatCooks.Crews
         public Vector3 Size = new Vector3(80f, 40f, 80f);
         public LayerMask Layers = ~0;
         [Tooltip("Обновить не чаще, с")]
-        [Min(0.2f)] public float UpdateDelay = 1f;
+        [Min(0.15f)] public float UpdateDelay = 0.25f;
         [Tooltip("v113b: ещё и просто раз в столько секунд (в фоне) — подхватит то, что появилось в игре: площадку доставки продуктов, " +
                  "передвинутые предметы. 0 — только когда коты что-то построили")]
         [Min(0f)] public float RefreshEvery = 15f;
@@ -30,12 +30,21 @@ namespace CatCooks.Crews
         public Vector2 RoofBand = new Vector2(1.2f, 2.5f);
         [Tooltip("v133: пол крыши — из плана дома (ровные плиты по клеткам), из коллайдеров — только колонны и предметы на крыше")]
         public bool RoofFromPlan = true;
+        [Tooltip("v175: печь навмеш также на готовых верхних плитах уголков (+1/+2 этажа выше крыши), чтобы верхолазы работали на разных высотах!")]
+        public bool IncludeUpperCorners = true;
 
         private NavMeshData _data;
         private NavMeshDataInstance _instance;
         private AsyncOperation _op;
         private float _dirtyAt = -1f, _nextRefresh;
-        private bool _built;
+        private bool _built, _earlyDeliveryRefreshDone;
+
+        /// <summary>v158: фактическая высота физического пола крыши (для точного монтажа и выкладки инструментов).</summary>
+        public static float LastRoofFloorY { get; private set; }
+        public static bool HasRoofFloorY { get; private set; }
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatics() { LastRoofFloorY = 0f; HasRoofFloorY = false; }
 
         private static bool Server => InstanceFinder.IsServerStarted;
 
@@ -46,8 +55,15 @@ namespace CatCooks.Crews
                 if (_built) Clear();
                 return;
             }
-            if (!_built) { Build(false); Subscribe(true); _nextRefresh = Time.time + Mathf.Min(6f, RefreshEvery > 0f ? RefreshEvery : 6f); return; }
-            if (RefreshEvery > 0f && Time.time >= _nextRefresh && _dirtyAt < 0f) { _nextRefresh = Time.time + RefreshEvery; _dirtyAt = Time.time; }
+            if (!_built) { Build(false); Subscribe(true); _earlyDeliveryRefreshDone = false; _nextRefresh = Time.time + 4.2f; return; }
+            if (!_earlyDeliveryRefreshDone && Time.time >= _nextRefresh && _dirtyAt < 0f)
+            {
+                // v173: площадка доставки продуктов спавнится ~через 3 с после старта — пересобираем навмеш сразу после неё!
+                _earlyDeliveryRefreshDone = true;
+                _nextRefresh = Time.time + Mathf.Min(10f, RefreshEvery > 0f ? RefreshEvery : 10f);
+                _dirtyAt = Time.time;
+            }
+            else if (RefreshEvery > 0f && Time.time >= _nextRefresh && _dirtyAt < 0f) { _nextRefresh = Time.time + RefreshEvery; _dirtyAt = Time.time; }
             if (_dirtyAt >= 0f && Time.time >= _dirtyAt && (_op == null || _op.isDone)) { _dirtyAt = -1f; Build(true); }
         }
 
@@ -80,22 +96,27 @@ namespace CatCooks.Crews
                 {
                     if (hb == null || !hb.Arena.Ok) continue;
                     roofY = hb.Arena.Rest.y;
-                    float y0 = roofY - Mathf.Max(0.3f, RoofBand.x), y1 = roofY + Mathf.Max(1.2f, RoofBand.y);
+                    float topSpan = IncludeUpperCorners ? Mathf.Max(26f, RoofBand.y) : Mathf.Max(1.2f, RoofBand.y);
+                    float y0 = roofY - Mathf.Max(0.3f, RoofBand.x), y1 = roofY + topSpan;
                     bounds = new Bounds(new Vector3(transform.position.x, (y0 + y1) * 0.5f, transform.position.z), new Vector3(Size.x, y1 - y0, Size.z));
                     band = $", слой {y0:0.0}…{y1:0.0}";
                     if (RoofFromPlan && hb.House != null) plan = hb;
                     break;
                 }
             CityModuleHouse house = plan != null ? plan.House : null;
-            // v157: пол котов — по ФИЗИКЕ (там, где стоит игрок), посчитан заранее: по нему же решаем, что «пол», а что «препятствие»
-            List<Vector3> floor = plan != null ? RoofFloor(plan) : null;
+            // v157/v175: пол котов по ФИЗИКЕ (основная крыша + верхние готовые уголки при IncludeUpperCorners)
+            List<Vector3> floor = plan != null ? RoofFloor(plan, IncludeUpperCorners) : null;
             float floorY = roofY;
             if (floor != null && floor.Count > 0)
             {
+                // медиану считаем по основной крыше (близкой к roofY), чтобы LastRoofFloorY оставался точным уровнем игрока
                 var ys = new List<float>(floor.Count);
-                foreach (Vector3 f in floor) ys.Add(f.y);
+                foreach (Vector3 f in floor) if (Mathf.Abs(f.y - roofY) < 2.5f) ys.Add(f.y);
+                if (ys.Count == 0) foreach (Vector3 f in floor) ys.Add(f.y);
                 ys.Sort();
                 floorY = ys[ys.Count / 2];
+                LastRoofFloorY = floorY;
+                HasRoofFloorY = true;
             }
             var sources = new List<NavMeshBuildSource>();
             NavMeshBuilder.CollectSources(bounds, Layers, NavMeshCollectGeometry.PhysicsColliders, 0, new List<NavMeshBuildMarkup>(), sources);
@@ -109,7 +130,8 @@ namespace CatCooks.Crews
                 if (c is CharacterController || c.GetComponentInParent<CCCrewCat>() != null) { sources.RemoveAt(i); continue; }
                 // техника с корпусом ездит — её обходят «на ходу» (CCCrewHazards → NavMeshObstacle), в навмеш не впекаем
                 NetworkVehicle veh = c.GetComponentInParent<NetworkVehicle>();
-                if (veh != null && veh.GetComponent<Rigidbody>() != null) { sources.RemoveAt(i); continue; }
+                if (veh != null && (veh.GetComponent<Rigidbody>() != null || veh.GetComponentInParent<Rigidbody>() != null)) { sources.RemoveAt(i); continue; }
+                if (c.GetComponentInParent<CCLiftGear>() != null) { sources.RemoveAt(i); continue; }
                 Rigidbody rb = c.GetComponentInParent<Rigidbody>();
                 if (rb != null && !rb.isKinematic) { sources.RemoveAt(i); continue; }
                 if (c.GetComponentInParent<CCWorkCrane>() != null) { sources.RemoveAt(i); continue; }   // кран котам не пол и не препятствие
@@ -127,20 +149,54 @@ namespace CatCooks.Crews
                     sources[i] = src;
                 }
                 if (plan == null) continue;
-                // v133: пол крыши строим из плана дома (ниже), а из коллайдеров берём только ПРЕПЯТСТВИЯ, стоящие на крыше:
-                // колонны дома и предметы. Стены, балки, плиты дома, бортики — не берём (они и резали крышу на островки).
+                // v158: пол крыши строим из плана дома (ниже), а из коллайдеров берём ПРЕПЯТСТВИЯ на крыше:
+                // колонны, готовые стены (тонкие и высокие) и предметы/столы кухни. Горизонтальные плиты и общие коробки каркаса отсекаем.
                 Collider oc = c as Collider;
                 if (oc == null) { sources.RemoveAt(i); continue; }
                 Bounds ob = oc.bounds;
-                if (ob.max.y < floorY + 0.3f || ob.min.y > floorY + 1.1f) { sources.RemoveAt(i); continue; }   // v157: ниже настоящего пола / выше головы кота
-                float foot = Mathf.Max(ob.size.x, ob.size.z);
-                bool ofHouse = house != null && oc.transform.IsChildOf(house.transform);
-                if ((ofHouse && foot > 1.6f) || (!ofHouse && foot > 6f))
+                // v169/v175: проверяем пересечение препятствия с основной крышей ИЛИ верхними ярусами уголков!
+                float stepH = house != null ? house.Height * Mathf.Abs(house.transform.lossyScale.y) : 10.4f;
+                bool hitsAnyLevel = (ob.max.y >= floorY + 0.14f && ob.min.y <= floorY + 1.15f);
+                if (!hitsAnyLevel && IncludeUpperCorners)
                 {
-                    if (!ofHouse && skipped.Length < 400) skipped.Append(oc.name).Append(' ').Append(foot.ToString("0.0")).Append("м; ");
-                    sources.RemoveAt(i); continue;
+                    for (int lv = 1; lv <= 2; lv++)
+                    {
+                        float ly = floorY + stepH * lv;
+                        if (ob.max.y >= ly + 0.14f && ob.min.y <= ly + 1.15f) { hitsAnyLevel = true; break; }
+                    }
+                }
+                if (!hitsAnyLevel) { sources.RemoveAt(i); continue; }
+                float maxFoot = Mathf.Max(ob.size.x, ob.size.z);
+                float minFoot = Mathf.Min(ob.size.x, ob.size.z);
+                bool ofHouse = house != null && oc.transform.IsChildOf(house.transform);
+                if (ofHouse)
+                {
+                    // оставляем колонны (<= 1.6 м) И вертикальные стены (тонкие по одной оси <= 1.1 м и выше 0.7 м),
+                    // но по-прежнему отсекаем широкие плиты пола и целиковые коробки каркаса
+                    bool isWall = minFoot <= 1.1f && ob.size.y >= 0.7f && maxFoot <= 8f;
+                    bool isColumn = maxFoot <= 1.6f;
+                    if (!isColumn && !isWall) { sources.RemoveAt(i); continue; }
+                }
+                else
+                {
+                    // не дом: столы, верстаки, ограждения до 12 м, если это не гигантская плоская плита/земля
+                    bool isThinBarrier = minFoot <= 3.5f && maxFoot <= 12f && ob.size.y >= 0.35f;
+                    bool isNormalProp = maxFoot <= 6f;
+                    if (!isNormalProp && !isThinBarrier)
+                    {
+                        if (skipped.Length < 400) skipped.Append(oc.name).Append(' ').Append(maxFoot.ToString("0.0")).Append("м; ");
+                        sources.RemoveAt(i); continue;
+                    }
                 }
                 src = sources[i];
+                // v171: вырезаем с небольшим запасом (+0.14 м) только компактные вертикальные колонны, не раздувая широкие стены/проёмы
+                if (ofHouse && maxFoot <= 1.45f)
+                {
+                    src.shape = NavMeshBuildSourceShape.Box;
+                    src.sourceObject = null;
+                    src.transform = Matrix4x4.TRS(ob.center, Quaternion.identity, Vector3.one);
+                    src.size = new Vector3(ob.size.x + 0.14f, ob.size.y, ob.size.z + 0.14f);
+                }
                 src.area = 1;                                                                        // «не ходить»: только мешает, сверху не стоять
                 sources[i] = src;
                 obstacles++;
@@ -188,20 +244,21 @@ namespace CatCooks.Crews
             return floor.Count;
         }
 
-        /// <summary>v157: верх пола каждой клетки, где плита стоит (точка — центр клетки на высоте пола).</summary>
-        private static List<Vector3> RoofFloor(CCHouseBuild site)
+        /// <summary>v157/v175: верх пола каждой клетки крыши + готовых верхних плит уголков (+1/+2 этажа), где плита уже стоит.</summary>
+        private static List<Vector3> RoofFloor(CCHouseBuild site, bool includeUpper)
         {
             var res = new List<Vector3>();
             CityModuleHouse h = site.House;
             if (h == null) return res;
             Physics.SyncTransforms();                                                  // коллайдеры деталей могли добавиться в этом кадре
             int F = site.Arena.Floor;
+            int maxCellY = includeUpper ? F + 1 : F - 1;
             float pitch = h.Pitch * Mathf.Abs(h.transform.lossyScale.x);
             foreach (CityModuleHouse.Cell cell in h.Cells)
             {
-                if (cell == null || cell.Y != F - 1) continue;
+                if (cell == null || cell.Y < F - 1 || cell.Y > maxCellY) continue;
                 if (!site.SlabStands(new Vector3Int(cell.X, cell.Y, cell.Z))) continue;
-                Vector3 top = h.transform.TransformPoint(h.LocalPos(cell.X, F, cell.Z));
+                Vector3 top = h.transform.TransformPoint(h.LocalPos(cell.X, cell.Y + 1, cell.Z));
                 top.y = FloorAt(h, top, top.y, pitch);
                 res.Add(top);
             }
